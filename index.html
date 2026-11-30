@@ -714,9 +714,15 @@ blockquote.note p{margin:.3em 0}
   const b64 = u => btoa(String.fromCharCode(...u)), unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
   if (/[?&]lock\b/.test(location.search)) { try { localStorage.removeItem(LS); } catch (e) {} history.replaceState(null, '', location.pathname + location.hash); }
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
-    // a new version finished downloading while the app is open: it opens next time (no reload in the middle of a set)
-    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if (typeof toast === 'function') toast('New version downloaded - it opens next time you start StudyHub'); });
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
+    // a new version finished downloading while the app is open: show a reload button in the menu (never interrupts a set)
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => {
+      window.STUDYHUB_UPDATE_READY = true;
+      if (typeof toast === 'function') toast('New version ready — tap "Update ready" in the menu to reload');
+      if (typeof showUpdateBanner === 'function') showUpdateBanner();
+    });
   }
   let blob = null;
   const getBlob = () => blob || (blob = fetch('data.enc', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('could not load the data (' + r.status + ')'); return r.arrayBuffer(); }).then(b => new Uint8Array(b)));
@@ -2311,6 +2317,10 @@ function parseRoute() {
 let lastHash = null;
 // Navigate and draw right away; the hashchange this causes is then skipped, so the page is drawn once.
 let skipHash = null;
+function showUpdateBanner() {
+  const sb = $('#sidebar'); if (!sb || $('#app-update-btn')) return;
+  sb.insertAdjacentHTML('beforeend', `<button id="app-update-btn" class="btn sm primary" data-action="app-reload" style="margin:6px 12px 0;width:calc(100% - 24px);justify-content:center">Update ready — Reload</button>`);
+}
 function go(h) { if (location.hash !== h) { skipHash = h; location.hash = h; } render(); }
 function render() {
   const r = parseRoute();
@@ -2321,6 +2331,7 @@ function render() {
   if (session && session.noRecord && r.name !== 'play') session = null;
   renderSidebar(r);
   if (ghCfg()) $('#sidebar').insertAdjacentHTML('beforeend', `<div id="gh-status" class="gh-status small muted">${ghStatusText()}</div>`);
+  if (window.STUDYHUB_UPDATE_READY) showUpdateBanner();
   document.body.classList.remove('nav-open');
   window.scrollTo({ top: 0, behavior: 'instant' });
   docLeave();
@@ -4841,6 +4852,8 @@ function handleClick(ev) {
     case 'nb-paper': nbSetPaper(d.p); break;
     case 'nb-finger': nbToggleFinger(); break;
     case 'nb-zoom': nbZoomStep(d.z); break;
+    case 'nb-sync': nbSyncNow(true); break;
+    case 'app-reload': location.reload(); break;
     case 'nb-del-page': nbDelPage(+d.i); break;
     case 'nb-export': nbExportJson(); break;
     case 'nb-print': nbPrint(); break;
@@ -6731,7 +6744,7 @@ function libSearchStep(delta) {
 /* ===================================================================
    Handwritten Notebooks (Apple Pencil low-latency canvas + Notability tools)
    =================================================================== */
-const LS_NBLIST = 'studyhub.nblist.v1';
+const LS_NBLIST = 'studyhub.nblist.v1', LS_NBDEL = 'studyhub.nbdel.v1';
 const NB_W = 820, NB_H = 1120;
 const NB_PEN_COLORS = [
   { id: 'ink', name: 'Black / White', light: '#161a23', dark: '#edf0f7' },
@@ -6770,6 +6783,7 @@ const NB = {
   penSize: Number(UI.nbPenSize) || 2.6, hiSize: Number(UI.nbHiSize) || 22,
   zoom: 1,
   styleOpen: false,
+  syncing: false, syncAgain: false, syncTimer: 0, syncAt: 0, syncErr: '', remoteSha: null,
   undo: [], redo: [],
   active: null, // active pointer stroke / eraser / lasso
   penDown: false,
@@ -6793,8 +6807,182 @@ function nbColorHex(tool, cid, dark) {
 const nbDarkOn = () => isDark();
 const nbLocalIdx = () => { const a = ls.get(LS_NBLIST, []); return Array.isArray(a) ? a : []; };
 const saveNbLocalIdx = arr => ls.set(LS_NBLIST, arr);
+const nbDelMap = () => { const d = ls.get(LS_NBDEL, {}); return d && typeof d === 'object' ? d : {}; };
+const saveNbDelMap = d => ls.set(LS_NBDEL, d);
 const nbUid = () => 'nb_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
 const nbStatus = t => { const el = $('#nb-status'); if (el) el.textContent = t; };
+
+async function nbPack(obj) {
+  const raw = new TextEncoder().encode(JSON.stringify(obj));
+  const gz = await ghZip(raw, 'pack');
+  const body = new Uint8Array(1 + (gz || raw).length);
+  body[0] = gz ? 1 : 0; body.set(gz || raw, 1);
+  return ghB64(await (await ghCrypt()).enc(body));
+}
+async function nbUnpack(b64) {
+  const d = await (await ghCrypt()).dec(ghUnB64(b64));
+  const raw = d[0] === 1 ? await ghZip(d.slice(1), 'unpack') : d.slice(1);
+  return JSON.parse(new TextDecoder().decode(raw));
+}
+function nbSyncLabel() {
+  if (!ghCfg()) return '';
+  if (NB.syncing) return 'Syncing…';
+  if (NB.syncErr) return 'Sync failed: ' + NB.syncErr;
+  if (!NB.syncAt) return 'Not synced yet';
+  const m = Math.round((Date.now() - NB.syncAt) / 60000);
+  return 'Synced ' + (m < 1 ? 'just now' : m === 1 ? '1 min ago' : m + ' min ago');
+}
+function nbUpdateSyncUi() {
+  const el = $('#nb-sync-msg'); if (el) el.textContent = nbSyncLabel();
+  if (NB.cur && !NB.dirty && !NB.saving && ghCfg()) {
+    nbStatus(NB.syncing ? 'Syncing…' : NB.syncErr ? 'Saved locally (sync error)' : NB.syncAt ? 'Synced' : 'Saved');
+  }
+}
+function nbSyncSoon(ms = 1800) {
+  if (!ghCfg() || window.STUDYHUB_ONLY_ZH) return;
+  clearTimeout(NB.syncTimer);
+  NB.syncTimer = setTimeout(() => nbSyncNow(false), ms);
+}
+async function nbRemoveLocal(id) {
+  if (NB.serverOk) { try { await nbApi('delete', 'POST', { id }); } catch (e) {} }
+  else { try { await idb.del('nb:' + id); } catch (e) {} saveNbLocalIdx(nbLocalIdx().filter(x => x.id !== id)); }
+}
+async function nbSyncNow(manual = false) {
+  if (!ghCfg() || window.STUDYHUB_ONLY_ZH) return;
+  if (NB.syncing) { NB.syncAgain = true; return; }
+  NB.syncing = true; clearTimeout(NB.syncTimer); nbUpdateSyncUi();
+  try {
+    await nbListRefresh();
+    const localMap = {}, delMap = nbDelMap();
+    NB.list.forEach(it => { localMap[it.id] = it; });
+
+    // Read remote notebooks branch (refs/heads/notebooks) in studyhub-sync
+    let branchExists = false, remoteSha = null, remoteIndex = {}, remoteBlobs = {};
+    try {
+      const ref = await ghApi('git/ref/heads/notebooks');
+      branchExists = true; remoteSha = ref.object.sha;
+      const commit = await ghApi('git/commits/' + remoteSha);
+      const tree = await ghApi('git/trees/' + commit.tree.sha + '?recursive=1');
+      let idxSha = null;
+      for (const e of (tree.tree || [])) {
+        if (e.type !== 'blob') continue;
+        if (e.path === 'index.enc') idxSha = e.sha;
+        else if (e.path.startsWith('nb/') && e.path.endsWith('.enc')) remoteBlobs[e.path.slice(3, -4)] = e.sha;
+      }
+      if (idxSha) {
+        try {
+          const idxObj = await nbUnpack((await ghApi('git/blobs/' + idxSha)).content);
+          remoteIndex = (idxObj && idxObj.items) || {};
+        } catch (e) { remoteIndex = {}; }
+      }
+    } catch (e) {
+      if (e.status !== 404) throw e;
+    }
+
+    const allIds = new Set([...Object.keys(localMap), ...Object.keys(remoteIndex), ...Object.keys(delMap)]);
+    if (!allIds.size && !branchExists) {
+      NB.syncAt = Date.now(); NB.syncErr = ''; NB.remoteSha = null;
+      return;
+    }
+
+    const nextIndex = {}, nextTree = [];
+    let needPush = false, localChanged = false;
+
+    for (const id of [...allIds].sort()) {
+      const loc = localMap[id] || null, locDel = delMap[id] || 0, rem = remoteIndex[id] || null;
+      const locT = loc ? (loc.updated || 0) : 0;
+      const lt = Math.max(locT, locDel), isLocDel = locDel > 0 && locDel >= locT;
+      const rt = rem ? (rem.updated || 0) : 0, isRemDel = !!(rem && rem.del);
+
+      if (rt > lt) {
+        // Remote is newer -> pull down to this device
+        if (isRemDel) {
+          if (loc) { await nbRemoveLocal(id); localChanged = true; }
+          delMap[id] = rt; saveNbDelMap(delMap);
+          nextIndex[id] = { del: true, updated: rt };
+        } else if (remoteBlobs[id]) {
+          try {
+            const remoteNb = await nbUnpack((await ghApi('git/blobs/' + remoteBlobs[id])).content);
+            if (remoteNb && remoteNb.id) {
+              remoteNb.updated = rt;
+              await nbPersistDoc(remoteNb, true);
+              if (delMap[id]) { delete delMap[id]; saveNbDelMap(delMap); }
+              localChanged = true;
+              // If this notebook is open and idle, refresh it in place
+              if (NB.cur && NB.cur.id === id && !NB.active && !NB.dirty) {
+                const vp = $('#nb-vp'), sy = vp ? vp.scrollTop : 0;
+                if (!remoteNb.pages || !remoteNb.pages.length) remoteNb.pages = [{ id: nbUid(), strokes: [] }];
+                if (remoteNb.pages[remoteNb.pages.length - 1].strokes.length) remoteNb.pages.push({ id: nbUid(), strokes: [] });
+                NB.cur = remoteNb; nbMountPages(); nbRefreshBar();
+                if (vp) vp.scrollTop = sy;
+              }
+            }
+          } catch (e) { /* unreadable blob with another key: skip */ }
+          nextIndex[id] = rem;
+          nextTree.push({ path: 'nb/' + id + '.enc', mode: '100644', type: 'blob', sha: remoteBlobs[id] });
+        }
+      } else if (lt > rt) {
+        // Local is newer -> push up to notebooks branch
+        needPush = true;
+        if (isLocDel) {
+          nextIndex[id] = { del: true, updated: locDel };
+        } else {
+          const full = await nbLoadDoc(id);
+          if (!full) continue;
+          const b64 = await nbPack(full);
+          const blob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: b64, encoding: 'base64' }) });
+          nextTree.push({ path: 'nb/' + id + '.enc', mode: '100644', type: 'blob', sha: blob.sha });
+          nextIndex[id] = { title: full.title || id, paper: full.paper || 'lined', pages: (full.pages || []).length, updated: full.updated || locT };
+        }
+      } else {
+        // In sync -> keep existing remote blob sha without re-uploading
+        if (rem) nextIndex[id] = rem;
+        if (rem && !rem.del && remoteBlobs[id]) {
+          nextTree.push({ path: 'nb/' + id + '.enc', mode: '100644', type: 'blob', sha: remoteBlobs[id] });
+        }
+      }
+    }
+
+    if (needPush) {
+      const idxB64 = await nbPack({ v: 1, items: nextIndex });
+      const idxBlob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: idxB64, encoding: 'base64' }) });
+      nextTree.unshift({ path: 'index.enc', mode: '100644', type: 'blob', sha: idxBlob.sha });
+      const tree = await ghApi('git/trees', { method: 'POST', body: JSON.stringify({ tree: nextTree }) });
+      const commit = await ghApi('git/commits', { method: 'POST', body: JSON.stringify({ message: 'StudyHub notebooks', tree: tree.sha, parents: [] }) });
+      if (branchExists) {
+        await ghApi('git/refs/heads/notebooks', { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: true }) });
+      } else {
+        await ghApi('git/refs', { method: 'POST', body: JSON.stringify({ ref: 'refs/heads/notebooks', sha: commit.sha }) });
+      }
+      NB.remoteSha = commit.sha;
+    } else {
+      NB.remoteSha = remoteSha;
+    }
+
+    NB.syncAt = Date.now(); NB.syncErr = '';
+    if (localChanged) {
+      await nbListRefresh();
+      if (parseRoute().name === 'notes' && !parseRoute().nb) renderNbList();
+    }
+    if (manual) toast('Notebooks synced');
+  } catch (e) {
+    NB.syncErr = e.message || String(e);
+    if (manual) toast('Notebook sync failed: ' + NB.syncErr);
+  } finally {
+    NB.syncing = false;
+    nbUpdateSyncUi();
+    if (NB.syncAgain) { NB.syncAgain = false; nbSyncSoon(1000); }
+  }
+}
+function nbSyncStart() {
+  if (!ghCfg() || window.STUDYHUB_ONLY_ZH) return;
+  setTimeout(() => nbSyncNow(false), 2500);
+  setInterval(() => { if (document.visibilityState === 'visible') nbSyncNow(false); }, 60000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') nbSyncSoon(800);
+    else if (NB.cur && NB.dirty) nbFlushSave();
+  });
+}
 
 async function nbApi(path, method = 'GET', body) {
   const r = await fetch('/notebooks-api/' + path, method === 'GET' ? { cache: 'no-store' } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -6824,8 +7012,8 @@ async function nbLoadDoc(id) {
   return d || null;
 }
 
-async function nbPersistDoc(nb) {
-  nb.updated = Date.now();
+async function nbPersistDoc(nb, preserveUpdated = false) {
+  if (!preserveUpdated || !nb.updated) nb.updated = Date.now();
   if (NB.serverOk) {
     await nbApi('file', 'PUT', { id: nb.id, nb });
     return;
@@ -6849,7 +7037,8 @@ async function nbSaveNow() {
   NB.saving = true; NB.dirty = false; clearTimeout(NB.saveT);
   try {
     await nbPersistDoc(NB.cur);
-    nbStatus('Saved');
+    nbStatus(ghCfg() ? 'Saved · syncing…' : 'Saved');
+    nbSyncSoon(1600);
   } catch (e) {
     NB.dirty = true;
     nbStatus('Save failed: ' + e.message);
@@ -6874,16 +7063,18 @@ function viewNotes(r) {
   if (r.nb) return viewNoteOpen(r.nb);
   main.innerHTML = `<div class="row" style="align-items:center;margin-bottom:6px">
       <h1 style="margin:.1em 0;flex:1">Notebooks</h1>
-      <button class="btn primary" data-action="nb-new" data-paper="lined">＋ New notebook</button>
+      <button class="btn primary" data-action="nb-new" data-paper="lined">+ New notebook</button>
+      ${ghCfg() ? `<button class="btn" data-action="nb-sync">Sync now</button>` : ''}
       <button class="btn" data-action="nb-import-btn">Import</button>
       <input type="file" id="nb-import-file" accept=".json,.ink.json,application/json" hidden>
     </div>
     <p class="small muted" id="nb-sub" style="margin-top:0">Loading notebooks…</p>
-    <div class="row" style="gap:6px;margin-bottom:14px">
-      <button class="btn sm" data-action="nb-new" data-paper="lined">＋ Lined</button>
-      <button class="btn sm" data-action="nb-new" data-paper="grid">＋ Grid</button>
-      <button class="btn sm" data-action="nb-new" data-paper="dotted">＋ Dotted</button>
-      <button class="btn sm" data-action="nb-new" data-paper="blank">＋ Blank</button>
+    <div class="row" style="gap:6px;margin-bottom:14px;align-items:center">
+      <button class="btn sm" data-action="nb-new" data-paper="lined">+ Lined</button>
+      <button class="btn sm" data-action="nb-new" data-paper="grid">+ Grid</button>
+      <button class="btn sm" data-action="nb-new" data-paper="dotted">+ Dotted</button>
+      <button class="btn sm" data-action="nb-new" data-paper="blank">+ Blank</button>
+      <span class="small muted" id="nb-sync-msg" style="margin-left:auto">${esc(nbSyncLabel())}</span>
     </div>
     <div class="card list-card" id="nb-list"><div class="empty small">Loading…</div></div>`;
   const imp = $('#nb-import-file');
@@ -6891,6 +7082,7 @@ function viewNotes(r) {
   nbListRefresh().then(() => {
     if (parseRoute().name !== 'notes' || parseRoute().nb) return;
     renderNbList();
+    nbSyncSoon(300);
   });
 }
 
@@ -6898,12 +7090,14 @@ function renderNbList() {
   const sub = $('#nb-sub'), list = $('#nb-list');
   if (!list) return;
   if (sub) {
+    const syncNote = ghCfg() ? ' Encrypted two-way sync across your iPad and Mac is active.' : '';
     sub.innerHTML = NB.serverOk
-      ? `Handwritten notes with Apple Pencil support (palm rejection, pressure ink, highlighter, stroke eraser, lasso, hold-to-snap). Saved in <code>Notebooks/</code>.`
-      : `Handwritten notes with Apple Pencil support (palm rejection, pressure ink, highlighter, stroke eraser, lasso, hold-to-snap). Stored offline in this browser (IndexedDB); export JSON or PDF anytime.`;
+      ? `Handwritten notebooks saved in <code>Notebooks/</code>.${syncNote}`
+      : `Handwritten notebooks stored offline on this device.${syncNote}`;
   }
+  nbUpdateSyncUi();
   if (!NB.list.length) {
-    list.innerHTML = `<div class="empty">No notebooks yet — tap <b>＋ New notebook</b> to start writing.</div>`;
+    list.innerHTML = `<div class="empty">No notebooks yet — tap <b>+ New notebook</b> to start writing.</div>`;
     return;
   }
   list.innerHTML = NB.list.map(it => `<div class="lib-row">
@@ -6926,6 +7120,7 @@ async function nbCreate(paper = 'lined') {
   try {
     await nbListRefresh();
     await nbPersistDoc(nb);
+    nbSyncSoon(600);
     go('#/notes/' + encodeURIComponent(nb.id));
   } catch (e) { toast('Could not create notebook: ' + e.message); }
 }
@@ -6934,10 +7129,11 @@ async function nbDelete(id) {
   const it = NB.list.find(x => x.id === id);
   if (!confirm(`Delete "${it ? it.title : id}"?` + (NB.serverOk ? ' It is moved to Notebooks/.trash.' : ''))) return;
   try {
-    if (NB.serverOk) await nbApi('delete', 'POST', { id });
-    else { await idb.del('nb:' + id); saveNbLocalIdx(nbLocalIdx().filter(x => x.id !== id)); }
+    await nbRemoveLocal(id);
+    const dm = nbDelMap(); dm[id] = Date.now(); saveNbDelMap(dm);
     await nbListRefresh();
     renderNbList();
+    nbSyncSoon(400);
   } catch (e) { toast('Could not delete: ' + e.message); }
 }
 
@@ -6949,6 +7145,7 @@ async function nbImportJson(file) {
     nb.title = String(nb.title || file.name.replace(/\.ink\.json$|\.json$/i, '') || 'Imported notebook');
     await nbListRefresh();
     await nbPersistDoc(nb);
+    nbSyncSoon(600);
     toast('Imported "' + nb.title + '"');
     go('#/notes/' + encodeURIComponent(nb.id));
   } catch (e) { toast('Could not import: ' + e.message); }
@@ -6959,7 +7156,8 @@ async function viewNoteOpen(id) {
   main.classList.add('wide');
   main.innerHTML = `<div class="card"><div class="empty small">Opening notebook…</div></div>`;
   await nbListRefresh();
-  const nb = await nbLoadDoc(id);
+  let nb = await nbLoadDoc(id);
+  if (!nb && ghCfg()) { await nbSyncNow(false); nb = await nbLoadDoc(id); }
   if (parseRoute().name !== 'notes' || parseRoute().nb !== id) return;
   if (!nb) {
     main.innerHTML = `<div class="card"><h2 style="margin-top:0">Notebook not found</h2><p class="muted">This notebook is not on this device.</p><a class="btn primary" href="#/notes">← Notebooks</a></div>`;
@@ -7934,6 +8132,7 @@ if (!location.hash) location.hash = '#/';
 render();
 syncNow(true);
 ghStart();
+nbSyncStart();
 setInterval(() => { if (SYNC.on && document.visibilityState === 'visible') syncNow(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (SYNC.on && document.visibilityState === 'visible') syncNow(); });
 </script>
