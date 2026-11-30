@@ -85,6 +85,62 @@ body.resizing .tex-src{user-select:none}
 .tex-src .CodeMirror-scroll{overscroll-behavior:contain}
 html.dark .tex-pdf .pdfframe,html.dark .tex-pdf .pdfjs .pg{filter:invert(.92) hue-rotate(180deg)}
 html.dark .tex-pdf .pdfjs{background:#1b1d22}
+/* ---------- Reading library & PDF reader ---------- */
+.lib-drop{border:2px dashed var(--border);border-radius:var(--radius);padding:18px 16px;text-align:center;background:var(--surface);transition:border-color .15s,background .15s;margin-bottom:16px}
+.lib-drop.over{border-color:var(--accent);background:var(--accent-soft)}
+.lib-shelves{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 14px}
+.lib-shelf{border:1px solid var(--border);background:var(--surface);color:var(--text);padding:5px 12px;border-radius:99px;font-size:.86rem;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.lib-shelf:hover{background:var(--surface2)}
+.lib-shelf.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.lib-shelf .cnt{font-size:.75rem;opacity:.75}
+.lib-cont{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin:8px 0 18px}
+.lib-card{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);text-decoration:none;transition:border-color .15s,transform .12s}
+.lib-card:hover{border-color:var(--accent);text-decoration:none;transform:translateY(-1px)}
+.lib-card .lt{font-weight:600;font-size:.95rem;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.lib-prog{height:5px;border-radius:4px;background:var(--border);overflow:hidden;width:100%}
+.lib-prog i{display:block;height:100%;background:var(--accent);border-radius:4px}
+.lib-prog.done i{background:var(--good)}
+.lib-row{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid var(--border);flex-wrap:wrap}
+.lib-row:first-child{border-top:0}
+.lib-row .lib-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.8rem;color:var(--muted)}
+.lib-row .lib-pmini{width:64px;height:5px;border-radius:3px;background:var(--border);overflow:hidden;flex:none}
+.lib-row .lib-pmini i{display:block;height:100%;background:var(--accent)}
+.lib-row .lib-pmini.done i{background:var(--good)}
+.lib-badge{font-size:.72rem;padding:1px 7px;border-radius:99px;background:var(--surface2);color:var(--muted);border:1px solid var(--border);white-space:nowrap}
+.lib-bar{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px 11px;background:var(--surface);border:1px solid var(--border);border-radius:12px;margin-bottom:8px;overflow:hidden}
+.lib-bar-title{font-weight:600;font-size:.96rem;min-width:0;flex:1 1 160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lib-pbar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--border)}
+.lib-pbar i{display:block;height:100%;background:var(--accent);transition:width .2s}
+.lib-pgctl{display:inline-flex;align-items:center;gap:3px;font-size:.86rem}
+.lib-page-in{width:54px;padding:4px 6px;border:1px solid var(--border);border-radius:7px;background:var(--bg);color:var(--text);text-align:center;font-size:.86rem}
+.lib-searchbar{display:flex;flex-direction:column;gap:6px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:12px;margin-bottom:8px}
+.lib-searchbar[hidden]{display:none}
+.lib-searchbar input{flex:1;min-width:140px;padding:6px 10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font-size:.9rem}
+.lib-hits{max-height:190px;overflow:auto;display:flex;flex-direction:column;gap:2px;border-top:1px solid var(--border);padding-top:6px}
+.lib-hits:empty{display:none}
+.lib-hit{display:flex;gap:8px;align-items:baseline;text-align:left;background:none;border:0;padding:5px 8px;border-radius:7px;cursor:pointer;font-size:.84rem;color:var(--text)}
+.lib-hit:hover,.lib-hit.on{background:var(--accent-soft)}
+.lib-hit b{white-space:nowrap;color:var(--accent);font-size:.8rem}
+.lib-hit span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.lib-hit mark{background:rgba(234,179,8,.35);color:var(--text);border-radius:2px;padding:0 1px}
+.lib-body{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:start}
+.lib-body.toc-open{grid-template-columns:260px minmax(0,1fr)}
+.lib-toc{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:8px;max-height:calc(100vh - 180px);overflow:auto}
+.lib-toc[hidden]{display:none}
+.lib-toc-h{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:4px 8px 6px;display:flex;align-items:center;justify-content:space-between}
+.lib-toc-btn{display:flex;align-items:baseline;gap:6px;width:100%;text-align:left;background:none;border:0;padding:5px 8px;border-radius:7px;cursor:pointer;font-size:.85rem;line-height:1.35;color:var(--text)}
+.lib-toc-btn:hover{background:var(--surface2)}
+.lib-toc-btn .tp{margin-left:auto;font-size:.76rem;color:var(--muted);flex:none}
+.lib-stage .pdfjs{height:calc(100vh - 180px);min-height:420px}
+body.top-hidden .lib-stage .pdfjs,body.top-hidden .lib-toc{height:calc(100vh - 120px);max-height:calc(100vh - 120px)}
+.lib-stage.invert .pdfjs{background:#1b1d22}
+.lib-stage.invert .pdfjs .pg{filter:invert(.92) hue-rotate(180deg)}
+.lib-stage .pdfzoom{display:none}
+@media (max-width:900px){
+  .lib-body.toc-open{grid-template-columns:minmax(0,1fr)}
+  .lib-toc{max-height:42vh}
+  .lib-stage .pdfjs,body.top-hidden .lib-stage .pdfjs{height:76vh}
+}
 .sl-wrap{display:grid;grid-template-columns:210px minmax(0,1fr);gap:14px;align-items:start}
 .sl-list{max-height:calc(100vh - 190px);overflow:auto;display:flex;flex-direction:column;gap:6px;position:sticky;top:76px}
 .sl-item{border:1px solid var(--border);border-radius:10px;padding:8px 10px;background:var(--surface);cursor:pointer;font-size:.85rem;line-height:1.3}
@@ -1475,12 +1531,12 @@ function lsFull() {
     + (window.STUDYHUB_GHSYNC ? ', and in the GitHub sync' : '') + '. Free space in the browser settings, or delete old reading texts. <button class="btn sm" onclick="this.parentNode.remove()">OK</button>';
   (document.body || document.documentElement).appendChild(d);
 }
-let P = Object.assign({ cards: {}, qs: {}, days: {}, theme: '', steps: {}, last: null, mid: {} }, ls.get(LS_PROGRESS, {}));
+let P = Object.assign({ cards: {}, qs: {}, days: {}, theme: '', steps: {}, last: null, mid: {}, reading: {} }, ls.get(LS_PROGRESS, {}));
 let U = Object.assign({ courses: [], lectures: [], fixes: {} }, ls.get(LS_USER, {}));
 const saveP = () => { ls.set(LS_PROGRESS, P); syncSoon(); ghSoon(); };
 /* layout choices (course menu hidden, slides/notes split) stay on this device - never synced */
 const LS_UI = 'studyhub.ui.v1', SPLIT_DEFAULT = 1.25 / 2.25;
-const UI = Object.assign({ side: false, split: SPLIT_DEFAULT, batch: 20, studyMinutes: 20, studyCourse: 'all', studyTopics: null, studyTopicCourse: 'all', examSource: 'mixed' }, ls.get(LS_UI, {}));
+const UI = Object.assign({ side: false, split: SPLIT_DEFAULT, batch: 20, studyMinutes: 20, studyCourse: 'all', studyTopics: null, studyTopicCourse: 'all', examSource: 'mixed', libDark: 'auto', libZoom: 1 }, ls.get(LS_UI, {}));
 const saveUI = () => ls.set(LS_UI, UI);
 const splitStyle = () => `--sl:${UI.split.toFixed(3)}fr;--sr:${(1 - UI.split).toFixed(3)}fr`;
 function applySplit(f) {
@@ -1539,6 +1595,7 @@ function mergeP(a, b) {
   for (const c in am) if (!(c in bm) || (at[c] || 0) >= (bt[c] || 0)) { m.mid[c] = am[c]; m.midT[c] = at[c] || 0; }
   m.zh = typeof zhMerge === 'function' ? zhMerge(a.zh, b.zh) : a.zh || b.zh;   // zh.js: Chinese flashcards
   m.de = typeof deMerge === 'function' ? deMerge(a.de, b.de) : a.de || b.de;   // de.js: German flashcards
+  m.reading = mergeItems(a.reading, b.reading, x => x.p || 0);                 // Reading library page progress
   return m;
 }
 function mergeU(a, b) {
@@ -2146,6 +2203,7 @@ function renderSidebar(r) {
     <a class="nav-link ${r.name === 'grades' ? 'active' : ''}" href="#/grades">Grades</a>
     <a class="nav-link ${r.name === 'zh' ? 'active' : ''}" href="#/zh">中文 Chinese</a>
     ${typeof viewDe === 'function' ? `<a class="nav-link ${r.name === 'de' ? 'active' : ''}" href="#/de">Deutsch</a>` : ''}
+    <a class="nav-link ${r.name === 'read' ? 'active' : ''}" href="#/read">Reading</a>
     <a class="nav-link ${r.name === 'manage' ? 'active' : ''}" href="#/manage">＋ Add notes &amp; data</a>
     <div class="nav-sec">Courses</div>`;
   coursesActiveFirst().forEach(c => {
@@ -2188,6 +2246,7 @@ function parseRoute() {
     return r;
   }
   if (parts[0] === 'docs' && parts[1] && getCourse(parts[1])) { r.name = 'docs'; r.course = getCourse(parts[1]); if (parts[2] === 'tex') r.tex = parts[3] || ''; else if (parts[2] === 'pdf') r.pdf = parts[3] || ''; else if (parts[2] === 'slides') r.slides = parts[3] || ''; else if (parts[2] === 'present') r.present = parts[3] || ''; else r.doc = parts[2] || ''; return r; }
+  if (parts[0] === 'read') { r.name = 'read'; r.item = parts.slice(1).join('/'); return r; }
   if (['weak', 'exam', 'manage', 'play', 'search', 'grades', 'session'].includes(parts[0])) { r.name = parts[0]; r.arg = parts[1]; }
   if (parts[0] === 'zh') { r.name = 'zh'; r.sub = parts[1] || ''; r.arg = parts[2]; }
   if (parts[0] === 'de' && typeof viewDe === 'function') { r.name = 'de'; r.sub = parts[1] || ''; r.arg = parts[2]; }
@@ -2209,8 +2268,8 @@ function render() {
   document.body.classList.remove('nav-open');
   window.scrollTo({ top: 0, behavior: 'instant' });
   docLeave();
-  const views = { docs: viewDocs, grades: viewGrades, home: viewHome, session: viewStudySession, course: viewCourse, lecture: viewLecture, weak: viewWeak, exam: viewExamSetup, manage: viewManage, play: viewPlay, search: viewSearch, zh: viewZh, de: r => viewDe(r) };
-  document.title = 'StudyHub' + (r.lec ? ' · ' + r.lec.title : r.course ? ' · ' + r.course.name : '');
+  const views = { docs: viewDocs, read: viewRead, grades: viewGrades, home: viewHome, session: viewStudySession, course: viewCourse, lecture: viewLecture, weak: viewWeak, exam: viewExamSetup, manage: viewManage, play: viewPlay, search: viewSearch, zh: viewZh, de: r => viewDe(r) };
+  document.title = 'StudyHub' + (r.lec ? ' · ' + r.lec.title : r.course ? ' · ' + r.course.name : r.name === 'read' ? ' · ' + (r.item ? r.item.split('/').pop() : 'Reading') : '');
   const sameLecture = r.name === 'lecture' && lastLecId === r.lec.id;
   prunePlanCards();
   views[r.name](r);
@@ -4697,7 +4756,21 @@ function handleClick(ev) {
       const courses = U.courses.filter(c => U.lectures.some(l => l.courseId === c.id)).map(c => `=====FILE: ${c.id}/course.md=====\n# ${c.name}\nid: ${c.id}\ncolor: ${c.color}\ntagline: ${c.tagline || ''}\n`).join('\n');
       download('studyhub-my-lectures.md', courses + (courses ? '\n' : '') + body, 'text/markdown'); toast('Bundle downloaded - see "Make them permanent"'); break; }
     case 'prog-export': download('studyhub-progress.json', JSON.stringify(P, null, 1), 'application/json'); break;
-    case 'prog-reset': if (confirm(SYNC.on ? 'Erase all flashcard and quiz progress on ALL synced devices?' : 'Erase all flashcard and quiz progress in this browser?')) { P = { cards: {}, qs: {}, days: {}, theme: P.theme, steps: {}, last: null, mid: {}, gen: Date.now() }; saveP(); render(); toast('Progress reset'); } break;
+    case 'prog-reset': if (confirm(SYNC.on ? 'Erase all flashcard and quiz progress on ALL synced devices?' : 'Erase all flashcard and quiz progress in this browser?')) { P = { cards: {}, qs: {}, days: {}, theme: P.theme, steps: {}, last: null, mid: {}, reading: P.reading || {}, gen: Date.now() }; saveP(); render(); toast('Progress reset'); } break;
+    case 'lib-upload': { const f = $('#lib-file'); if (f) f.click(); break; }
+    case 'lib-folder-new': libNewFolder(); break;
+    case 'lib-shelf': LIB.shelf = d.k || 'all'; renderLibList(); break;
+    case 'lib-move': libMoveItem(d.id); break;
+    case 'lib-del': libDeleteItem(d.id); break;
+    case 'lib-local-del': libDeleteLocal(d.id); break;
+    case 'lib-toc': libToggleToc(); break;
+    case 'lib-toc-go': libJumpPage(+d.p); if (window.innerWidth <= 900) libToggleToc(false); break;
+    case 'lib-pg': libStepPage(+d.d); break;
+    case 'lib-search-toggle': libToggleSearch(); break;
+    case 'lib-search-step': libSearchStep(+d.d); break;
+    case 'lib-search-go': libSearchJump(+d.i); break;
+    case 'lib-dark': libToggleDark(); break;
+    case 'lib-zoom': libZoomAction(d.z); break;
   }
 }
 document.addEventListener('keyup', () => { if (session) saveSession(); });
@@ -4765,7 +4838,19 @@ document.addEventListener('keydown', ev => {
   if (!typing && $('#sl-frame') && (ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z') { ev.preventDefault(); ev.shiftKey ? slRedo() : slUndo(); return; }
   if (typing && ev.key === 'Enter' && !ev.shiftKey && ev.target.id === 'cover-ans') { ev.preventDefault(); const b = $('[data-action="cover-show"]'); if (b) b.click(); return; }
   if (typing && ev.key === 'Enter' && ev.target.classList.contains('tr-in')) { ev.preventDefault(); trCheck(ev.target.closest('.trbox')); return; }
-  if (ev.key === '/' && !typing) { ev.preventDefault(); $('#search').focus(); return; }
+  if (ev.key === '/' && !typing) {
+    ev.preventDefault();
+    if ($('#lib-pdf')) { libToggleSearch(true); return; }
+    $('#search').focus(); return;
+  }
+  if ($('#lib-pdf') && !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
+    const k = ev.key.toLowerCase();
+    if (ev.key === 'ArrowRight' || ev.key === 'PageDown') { ev.preventDefault(); libStepPage(1); return; }
+    if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') { ev.preventDefault(); libStepPage(-1); return; }
+    if (k === 't') { ev.preventDefault(); libToggleToc(); return; }
+    if (k === 'd') { ev.preventDefault(); libToggleDark(); return; }
+    if (ev.key === 'Escape') { libToggleSearch(false); libToggleToc(false); }
+  }
   if (ev.key === '[' && !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey) { ev.preventDefault(); toggleSidebar(); return; }
   if (ev.key === ']' && !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey) { ev.preventDefault(); toggleTop(); return; }
   if (ev.target.classList && ev.target.classList.contains('split-handle') && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) {
@@ -5118,6 +5203,7 @@ async function docSave(force) {
   DOC.saving = false;
 }
 function docLeave() {          // called on every navigation: save pending text, close the editor
+  if (typeof libLeave === 'function') libLeave();
   if (PV.timer) { clearInterval(PV.timer); PV.timer = 0; }
   if (SLIDES.dirty && slDoc()) slSave();
   if (TEX.cm) { if (TEX.dirty && !TEX.conflict) texSave(); TEX.cm = null; }
@@ -5125,7 +5211,7 @@ function docLeave() {          // called on every navigation: save pending text,
   if (DOC.dirty && !DOC.conflict) docSave();
   const ed = DOC.ed; DOC.ed = null; setTimeout(() => { try { ed.remove(); } catch (e) { /* already gone */ } }, 0);
 }
-window.addEventListener('beforeunload', ev => { if (SLIDES.dirty && slDoc()) { slSave(); ev.preventDefault(); ev.returnValue = ''; } if (TEX.cm && TEX.dirty) { texSave(); ev.preventDefault(); ev.returnValue = ''; } if (DOC.ed && DOC.dirty) { docSave(); ev.preventDefault(); ev.returnValue = ''; } });
+window.addEventListener('beforeunload', ev => { if (typeof libFlushPos === 'function') libFlushPos(); if (SLIDES.dirty && slDoc()) { slSave(); ev.preventDefault(); ev.returnValue = ''; } if (TEX.cm && TEX.dirty) { texSave(); ev.preventDefault(); ev.returnValue = ''; } if (DOC.ed && DOC.dirty) { docSave(); ev.preventDefault(); ev.returnValue = ''; } });
 function viewDocs(r) {
   const C = r.course, dir = courseDir(C);
   if (!onServer()) {
@@ -5841,6 +5927,7 @@ function isDark() { return (document.documentElement.dataset.theme || (matchMedi
 function themeChanged() {
   document.documentElement.classList.toggle('dark', isDark());
   if (TEX.cm) TEX.cm.setOption('theme', isDark() ? 'material-darker' : 'default');
+  if (typeof libApplyDark === 'function') libApplyDark();
 }
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', themeChanged);
 themeChanged();
