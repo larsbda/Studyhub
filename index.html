@@ -1668,8 +1668,8 @@ async function syncNow(first) {
 function migrateAliases() {
   let ch = false;
   COURSES.forEach(c => c.lectures.forEach(L => {
-    L.cards.forEach(x => x.oldIds.forEach(o => { if (!P.cards[x.id] && P.cards[o]) { P.cards[x.id] = Object.assign({}, P.cards[o]); ch = true; } }));
-    L.questions.forEach(x => x.oldIds.forEach(o => {
+    (L.allCards || L.cards).forEach(x => x.oldIds.forEach(o => { if (!P.cards[x.id] && P.cards[o]) { P.cards[x.id] = Object.assign({}, P.cards[o]); ch = true; } }));
+    (L.allQuestions || L.questions).forEach(x => x.oldIds.forEach(o => {
       if (!P.qs[x.id] && P.qs[o]) { P.qs[x.id] = Object.assign({}, P.qs[o]); ch = true; }
       if (U.fixes && U.fixes[o] && !U.fixes[x.id]) { U.fixes[x.id] = U.fixes[o]; ch = true; }
     }));
@@ -2787,7 +2787,8 @@ const COURSE_TASKS = {
     ['paper-talk', 'Present mzCache at 10:00 in DZY 3-406: #6 of 7, 9-10 min plus 2-3 min Q&A', '2026-11-18'],
     ['question', 'Define the research question and baseline'],
     ['experiments', 'Run comparisons and record performance and system tradeoffs'],
-    ['report', 'Explain the findings and prepare the project submission'] ] }
+    ['report', 'Explain the findings and prepare the project submission'],
+    ['final-exam', 'Written final exam (10:00–11:40, DSY 212)', '2026-12-14'] ] }
 };
 function courseTaskPanel(C) {
   const config = COURSE_TASKS[C.id]; if (!config) return '';
@@ -2806,16 +2807,20 @@ function viewCourse(r) {
     <div class="row">${mset && !midEdit ? `<button class="btn primary" data-action="mid-drill" data-id="${esc(C.id)}">Midterm drill (25 questions)</button><button class="btn" data-action="study-due" data-id="m:${esc(C.id)}">Midterm flashcards</button><a class="btn" href="#/exam/${esc(C.id)}~mid">Timed midterm simulation</a>` : ''}
     <button class="btn ${mset || midEdit ? '' : 'primary'}" data-action="mid-edit">${midEdit ? 'Done' : mset ? 'Edit midterm lectures' : 'Choose midterm lectures'}</button>${mset && !midEdit ? '<button class="btn ghost" data-action="mid-clear" data-id="' + esc(C.id) + '">Clear</button>' : ''}</div></div>`;
   const dd = (key, title, body, open) => `<details class="card cdrop" data-dk="${key}" style="margin-bottom:12px" ${dOpen[key] || open ? 'open' : ''}><summary style="cursor:pointer;font-weight:700">${title}</summary><div style="margin-top:10px">${body}</div></details>`;
-  const examBtn = ['ml-in-practice', 'data-mining'].includes(C.id) ? '' : `<a class="btn" href="#/exam/${esc(C.id)}">Exam simulation</a>`;
+  const examBtn = ['ml-in-practice', 'data-mining', 'supply-chain'].includes(C.id) ? '' : `<a class="btn" href="#/exam/${esc(C.id)}">Exam simulation</a>`;
   const nEx = examStyleQs(C).length;
   const useBox = midEdit || mset || ['data-analytics', 'supply-chain'].includes(C.id);
+  const coreC = lecs.reduce((n, l) => n + l.cards.length, 0), allC = lecs.reduce((n, l) => n + (l.allCards || l.cards).length, 0);
+  const coreQ = lecs.reduce((n, l) => n + l.questions.length, 0), allQ = lecs.reduce((n, l) => n + (l.allQuestions || l.questions).length, 0);
+  const hasCoreSplit = allC > coreC || allQ > coreQ || UI.core === false;
   main.innerHTML = `${courseCrumbs(r)}
     <div class="hero" style="--c:${esc(C.color)}"><div><h1>${esc(C.name)}</h1><div class="muted">${esc(C.tagline)}</div>${C.finished ? '<div class="small" style="margin-top:6px"><span class="pill small">Finished</span> Kept for reference: left out of the dashboard plan, due reviews and weak spots.</div>' : ''}</div></div>
     <div class="row" style="margin-bottom:14px">
-      <button class="btn primary" data-action="study-due" data-id="c:${esc(C.id)}">Review flashcards (${batchLabel(dueCards(lecs).length || lecs.reduce((n, l) => n + l.cards.length, 0))})</button>
+      <button class="btn primary" data-action="study-due" data-id="c:${esc(C.id)}">Review flashcards (${batchLabel(dueCards(lecs).length || coreC)})</button>
       <button class="btn" data-action="review-q" data-id="${esc(C.id)}">Smart review (due + weak)</button>
       <a class="btn" href="#/docs/${esc(C.id)}">Documents</a>
     </div>
+    ${hasCoreSplit ? `<div class="small muted" style="margin:-6px 0 14px"><label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-change="core-set" ${UI.core === false ? '' : 'checked'}><span>${UI.core === false ? `Showing all ${allC} cards &amp; ${allQ} questions (tick for core set only)` : `Core set only (${coreC}/${allC} cards, ${coreQ}/${allQ} questions — untick to show all)`}</span></label></div>` : ''}
     ${reviewBlock(C)}
     ${courseTaskPanel(C)}
     ${dd('practice', 'More practice', `<div class="row">${nEx ? `<button class="btn" data-action="exam-style" data-id="${esc(C.id)}" title="Written questions in the style of the course's assessment, with marking points">Exam-style questions (${nEx})</button>` : ''}<button class="btn" data-action="quiz-course" data-id="${esc(C.id)}">Quiz the whole course</button>${examBtn}</div>
@@ -2828,7 +2833,7 @@ function viewCourse(r) {
     ${C.exam ? dd('prof', 'How the professor tests', `<div class="md">${mdBlock(C.exam)}</div>`) : ''}
     ${useBox ? dd('mid', 'Midterm focus', midBox.replace(/^<div class="callout"[^>]*>/, '<div>').replace(/<h3>Midterm focus<\/h3>/, ''), midEdit || mset) : ''}
     ${dd('tools', 'Export & tools', `<div class="row">${exportMenu('c:' + C.id)}<button class="btn ghost" data-action="notes-md" data-id="${esc(C.id)}">⬇ Notes (.md)</button>${useBox ? '' : `<button class="btn sm" data-action="mid-edit">Set a custom midterm scope</button>`}${batchPick()}</div>`)}
-    ${mset && !midEdit ? `<h2>Midterm material</h2><div class="card list-card">${ml.map(L => lecRow(C, L)).join('')}</div>
+    ${mset && !midEdit ? `<div class="row" style="align-items:baseline;margin-bottom:6px"><h2 style="margin:0">Midterm material</h2><span class="spacer"></span><button class="btn sm ghost" data-action="mid-clear" data-id="${esc(C.id)}">Clear midterm filter</button></div><div class="card list-card">${ml.map(L => lecRow(C, L)).join('')}</div>
     <h2 style="margin-top:26px">Not on the midterm</h2><div class="card list-card" style="opacity:.85">${lecs.filter(L => !mset.has(L.slug)).map(L => lecRow(C, L)).join('') || '<div class="empty">All lectures are on the midterm.</div>'}</div>`
     : `<h2>Lectures</h2><div class="card list-card">${lecGroups(C).lectures.map(L => lecRow(C, L)).join('') || '<div class="empty">No lectures yet - add some on the “Add notes” page.</div>'}</div>
       ${lecGroups(C).other.length ? `<h2 style="margin-top:26px">Quizzes &amp; practice</h2><div class="card list-card">${lecGroups(C).other.map(L => lecRow(C, L)).join('')}</div>` : ''}`}`;
@@ -2839,7 +2844,9 @@ function viewCourse(r) {
    In-browser Python (Pyodide) for runnable code questions
    =================================================================== */
 const PYV = 'https://cdn.jsdelivr.net/pyodide/v0.26.4/full/';
-const PY = { py: null, loading: null, failed: '', pk: {}, pkgLoads: {}, warmBase: false, warmScipy: false, preparing: 0 };
+const PY = { py: null, loading: null, failed: '', pk: {}, pkgLoads: {}, warmBase: false, warmScipy: false, warmSklearn: false, preparing: 0 };
+const SCIPY_RE = /scipy|binom|stats\./;
+const SKLEARN_RE = /sklearn|LinearRegression|Ridge|Lasso|StandardScaler|PolynomialFeatures|train_test_split|cross_val_score/;
 const NONRUN = /read_csv|requests\.|!curl|IPython|open\(|time\.sleep|os\.path|plt\.show|import requests/;
 const runnable = q => q.type === 'code' && !NONRUN.test(codeAlternatives(q.answer)[0] || '');
 const qSetup = q => ((q.lec && q.lec.course.setup) || '') + '\n' + (q.setup || '');
@@ -2848,9 +2855,9 @@ function updatePythonStatus() { $$('.python-status').forEach(el => { el.textCont
 function preloadPython(questions) {
   const code = questions.filter(runnable); if (!code.length || PY.failed) return;
   const text = code.map(q => qSetup(q) + '\n' + q.answer).join('\n');
-  const scipy = /scipy|binom|stats\./.test(text);
-  if (PY.warmBase && (!scipy || PY.warmScipy)) return;
-  PY.warmBase = true; if (scipy) PY.warmScipy = true;
+  const scipy = SCIPY_RE.test(text), sklearn = SKLEARN_RE.test(text);
+  if (PY.warmBase && (!scipy || PY.warmScipy) && (!sklearn || PY.warmSklearn)) return;
+  PY.warmBase = true; if (scipy) PY.warmScipy = true; if (sklearn) PY.warmSklearn = true;
   PY.preparing++; updatePythonStatus();
   // A background download must never block studying or produce an unhandled rejection.
   pyEnsurePackages(text).catch(() => {}).finally(() => { PY.preparing--; updatePythonStatus(); });
@@ -2879,7 +2886,7 @@ function pyLoad() {
 async function pyEnsurePackages(needText = '') {
   const py = await pyLoad();
   // optional packages, loaded the first time a question needs them: [key, test, Pyodide package]
-  for (const [k, re, pkg] of [['scipy', /scipy|binom|stats\./, 'scipy'], ['sklearn', /sklearn|LinearRegression/, 'scikit-learn']]) {
+  for (const [k, re, pkg] of [['scipy', SCIPY_RE, 'scipy'], ['sklearn', SKLEARN_RE, 'scikit-learn']]) {
     if (!re.test(needText) || PY.pk[k]) continue;
     if (!PY.pkgLoads[k]) PY.pkgLoads[k] = py.loadPackage(pkg).then(() => { PY.pk[k] = 1; }).finally(() => { delete PY.pkgLoads[k]; });
     await PY.pkgLoads[k];
@@ -2890,7 +2897,7 @@ async function pyEnsurePackages(needText = '') {
 // to comparing with the answer yourself instead of staying stuck. The download carries on for later questions.
 const PY_WAIT = 20000;
 function pyReady(needText) {
-  if (PY.py && !/scipy|binom|stats\.|sklearn|LinearRegression/.test(needText)) return pyEnsurePackages(needText);
+  if (PY.py && !SCIPY_RE.test(needText) && !SKLEARN_RE.test(needText)) return pyEnsurePackages(needText);
   return Promise.race([pyEnsurePackages(needText), new Promise((_, rej) => setTimeout(() => rej(new Error('The Python engine is still downloading (slow or blocked connection).')), PY_WAIT))]);
 }
 async function pyCall(fn, args, needText) {
@@ -3848,8 +3855,8 @@ function viewSearch(r) {
       const link = `#/c/${L.course.id}/${L.slug}`;
       if (L.title.toLowerCase().includes(q)) hits.push({ k: 'Lecture', t: L.title, s: L.course.name, href: link + '/notes' });
       L.summary.split('\n').forEach(line => { if (line.toLowerCase().includes(q)) hits.push({ k: 'Notes · ' + L.title, t: line, href: link + '/notes' }); });
-      L.cards.forEach(c => { if ((c.q + ' ' + c.a).toLowerCase().includes(q)) hits.push({ k: 'Flashcard · ' + L.title, t: c.q, s: c.a, href: link + '/cards' }); });
-      L.questions.forEach(x => { if ((x.text + ' ' + x.answer + ' ' + x.expl).toLowerCase().includes(q)) hits.push({ k: 'Question · ' + L.title, t: x.text, href: link + '/quiz' }); });
+      (L.allCards || L.cards).forEach(c => { if ((c.q + ' ' + c.a).toLowerCase().includes(q)) hits.push({ k: 'Flashcard · ' + L.title, t: c.q, s: c.a, href: link + '/cards' }); });
+      (L.allQuestions || L.questions).forEach(x => { if ((x.text + ' ' + x.answer + ' ' + x.expl).toLowerCase().includes(q)) hits.push({ k: 'Question · ' + L.title, t: x.text, href: link + '/quiz' }); });
       slideHits(L, q).forEach(h => slides.push({ k: 'Slides · ' + L.title + ' · slide ' + h.p, t: h.snip, href: link + '/study/' + h.p }));
     });
     hits.push(...slides);
@@ -4721,7 +4728,7 @@ document.addEventListener('change', ev => {
   if (ev.target.dataset.change === 'milestone') { P.milestones = P.milestones || {}; P.milestones[ev.target.dataset.id] = { done: ev.target.checked, t: Date.now() }; saveP(); }
   if (ev.target.id === 'ex-source') { UI.examSource = ev.target.value; saveUI(); }
   if (ev.target.id === 'ask-model') { A.model = ev.target.value; saveA(); }
-  if (ev.target.dataset && ev.target.dataset.change === 'core-set') { UI.core = ev.target.checked; saveUI(); buildCourses(); render(); toast(UI.core ? 'Core set: key cards and questions only' : 'Showing every card and question'); return; }
+  if (ev.target.dataset && ev.target.dataset.change === 'core-set') { UI.core = ev.target.checked; saveUI(); buildCourses(); if (migrateAliases()) { ls.set(LS_PROGRESS, P); ls.set(LS_USER, U); } render(); toast(UI.core ? 'Core set: key cards and questions only' : 'Showing every card and question'); return; }
   if (ev.target.dataset && ev.target.dataset.change === 'anki-auto') { ANKI.auto = ev.target.checked; ls.set(LS_ANKI, ANKI); toast(ANKI.auto ? 'Anki will sync automatically' : 'Automatic Anki sync is off'); if (ANKI.auto) ankiAuto(); }
   if (ev.target.dataset && ev.target.dataset.change === 'card-batch') { UI.batch = +ev.target.value; saveUI(); if (!(session && session.kind === 'cards' && session.queue[session.i])) render(); toast(UI.batch ? `${UI.batch} cards per session` : 'All due cards in one session'); } if (ev.target.dataset && ev.target.dataset.g) { gradeInput(ev.target); if (['kind', 'bonus', 'req', 'w'].includes(ev.target.dataset.g) && gradeEdit) { /* scheme edits re-render on Done */ } } });
 /* drag the bar between slides and notes to resize; double-click resets */
