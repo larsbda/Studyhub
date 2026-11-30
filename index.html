@@ -83,8 +83,9 @@ body.resizing .tex-src{user-select:none}
 .tex-src .CodeMirror{height:calc(100vh - 210px);min-height:420px;border:1px solid var(--border);border-radius:12px;font-size:13.5px}
 .tex-pdf .pdfframe,.tex-pdf .pdfjs{height:calc(100vh - 210px)}
 .tex-src .CodeMirror-scroll{overscroll-behavior:contain}
-html.dark .tex-pdf .pdfframe,html.dark .tex-pdf .pdfjs .pg{filter:invert(.92) hue-rotate(180deg)}
+html.dark .tex-pdf .pdfframe,html.dark .tex-pdf .pdfjs .pg canvas{filter:invert(.92) hue-rotate(180deg)}
 html.dark .tex-pdf .pdfjs{background:#1b1d22}
+html.dark .tex-pdf .pdfjs .pg{background:#141414}
 /* ---------- Reading library & PDF reader ---------- */
 .lib-drop{border:2px dashed var(--border);border-radius:var(--radius);padding:18px 16px;text-align:center;background:var(--surface);transition:border-color .15s,background .15s;margin-bottom:16px}
 .lib-drop.over{border-color:var(--accent);background:var(--accent-soft)}
@@ -134,7 +135,8 @@ html.dark .tex-pdf .pdfjs{background:#1b1d22}
 .lib-stage .pdfjs{height:calc(100vh - 180px);min-height:420px}
 body.top-hidden .lib-stage .pdfjs,body.top-hidden .lib-toc{height:calc(100vh - 120px);max-height:calc(100vh - 120px)}
 .lib-stage.invert .pdfjs{background:#1b1d22}
-.lib-stage.invert .pdfjs .pg{filter:invert(.92) hue-rotate(180deg)}
+.lib-stage.invert .pdfjs .pg{background:#141414}
+.lib-stage.invert.css-inv .pdfjs .pg canvas{filter:invert(.92) hue-rotate(180deg)}
 .lib-stage .pdfzoom{display:none}
 @media (max-width:900px){
   .lib-body.toc-open{grid-template-columns:minmax(0,1fr)}
@@ -6043,13 +6045,30 @@ async function libRefresh() {
   LIB.folders = bundled.folders || [];
   LIB.loaded = true;
 }
+let _ctxFilterOk = null;
+function ctxFilterOk() {
+  if (_ctxFilterOk !== null) return _ctxFilterOk;
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 1;
+    const g = c.getContext('2d'); g.filter = 'invert(1)'; g.fillStyle = '#fff'; g.fillRect(0, 0, 1, 1);
+    return (_ctxFilterOk = g.getImageData(0, 0, 1, 1).data[0] < 128);
+  } catch (e) { return (_ctxFilterOk = false); }
+}
 const libInvertOn = () => UI.libDark === 'on' ? true : UI.libDark === 'off' ? false : isDark();
 function libApplyDark() {
   const st = $('#lib-stage'); if (!st) return;
-  const on = libInvertOn();
+  const on = libInvertOn(), baked = ctxFilterOk();
   st.classList.toggle('invert', on);
+  st.classList.toggle('css-inv', on && !baked);
   const btn = $('[data-action="lib-dark"]');
   if (btn) { btn.textContent = on ? '☀ Light pages' : '☾ Dark pages'; btn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+  // When baking dark mode into canvas pixels (zero CSS filter lag while scrolling), refresh visible canvases on toggle
+  if (baked && LR.box && LR.doc) {
+    const gen = LR.gen, want = on ? '1' : '0';
+    LR.box.querySelectorAll('.pg').forEach(d => {
+      if (d.dataset.r && d.dataset.inv !== want) { d.dataset.r = ''; renderLibPage(LR.doc, d, gen); }
+    });
+  }
 }
 function libToggleDark() {
   UI.libDark = libInvertOn() ? 'off' : 'on';
@@ -6351,7 +6370,7 @@ async function viewReadOpen(id) {
         <div class="lib-toc-h"><span>Contents</span><button class="btn sm ghost" data-action="lib-toc" aria-label="Close contents">✕</button></div>
         <div id="lib-toc-list"></div>
       </aside>
-      <div class="lib-stage${inv ? ' invert' : ''}" id="lib-stage">
+      <div class="lib-stage${inv ? (ctxFilterOk() ? ' invert' : ' invert css-inv') : ''}" id="lib-stage">
         <div class="pdfjs" id="lib-pdf" role="document" aria-label="${esc(it.name)}"><p class="pdfmsg">Loading PDF…</p></div>
       </div>
     </div>`;
@@ -6422,8 +6441,8 @@ async function mountReaderPdf(id, src, startPage, gen) {
     const io = new IntersectionObserver(es => es.forEach(e => {
       const d = e.target;
       if (e.isIntersecting) renderLibPage(doc, d, gen);
-      else if (d.dataset.r) { d.dataset.r = ''; const c = d.querySelector('canvas'); if (c) c.remove(); }
-    }), { root: box, rootMargin: '120% 0px' });
+      else if (d.dataset.r) { d.dataset.r = ''; d.dataset.inv = ''; const c = d.querySelector('canvas'); if (c) c.remove(); }
+    }), { root: box, rootMargin: '220% 0px' });
     box.querySelectorAll('.pg').forEach(d => io.observe(d));
     LR.io = io;
 
@@ -6472,9 +6491,21 @@ async function renderLibPage(doc, d, gen) {
     const base = page.getViewport({ scale: 1 });
     d.style.aspectRatio = base.width + ' / ' + base.height;
     const vp = page.getViewport({ scale: (d.clientWidth || 600) * Math.min(2, window.devicePixelRatio || 1) / base.width });
-    const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
-    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    const w = Math.round(vp.width), h = Math.round(vp.height);
+    const bakeDark = libInvertOn() && ctxFilterOk();
+    const raw = document.createElement('canvas'); raw.width = w; raw.height = h;
+    const rg = raw.getContext('2d'); rg.fillStyle = '#fff'; rg.fillRect(0, 0, w, h);
+    await page.render({ canvasContext: rg, viewport: vp }).promise;
     if (!d.dataset.r || LR.gen !== gen) return;
+    let c = raw;
+    if (bakeDark) {
+      c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.filter = 'invert(0.92) hue-rotate(180deg)';
+      g.drawImage(raw, 0, 0);
+      raw.width = raw.height = 0;
+    }
+    d.dataset.inv = bakeDark ? '1' : '0';
     const old = d.querySelector('canvas'); if (old) old.remove();
     d.prepend(c);
     pdfLayers(doc, page, d);
