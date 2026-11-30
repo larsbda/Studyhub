@@ -5603,23 +5603,6 @@ function slReady() {
     section.sh-cur{outline:5px solid #4c8dff;outline-offset:8px}section.sh-over{outline:6px dashed #dc2626!important;outline-offset:8px}
     img{cursor:pointer}img.sh-img-sel{outline:6px solid #f59e0b;outline-offset:4px}}`;
   d.head.appendChild(st);
-  SLIDES.undo = []; SLIDES.redo = []; SLIDES.img = null; slImgBar();
-  slSecs().forEach(slEditable);
-  const fit = () => d.documentElement.style.setProperty('--z', Math.max(0.1, (d.documentElement.clientWidth - 40) / 1920));
-  fit(); new ResizeObserver(fit).observe($('#sl-frame'));
-  d.addEventListener('beforeinput', () => { if (Date.now() - SLIDES.lastIn > 1500) slSnap(); SLIDES.lastIn = Date.now(); });   // one undo step per burst of typing
-  d.addEventListener('input', () => slDirty());
-  d.addEventListener('paste', ev => {
-    ev.preventDefault();
-    const file = [...(ev.clipboardData.files || [])].find(x => /^image\//.test(x.type));
-    if (file) { slInsertImage(file, ev.target.closest && ev.target.closest('[contenteditable]')); return; }
-    d.execCommand('insertText', false, ev.clipboardData.getData('text/plain'));   // keep the slide's own styling
-  });
-  d.addEventListener('dragover', ev => { if ([...ev.dataTransfer.items].some(x => x.kind === 'file')) ev.preventDefault(); });
-  d.addEventListener('drop', ev => {
-    const file = [...(ev.dataTransfer.files || [])].find(x => /^image\//.test(x.type)); if (!file) return;
-    ev.preventDefault(); const sec = ev.target.closest && ev.target.closest('section'); if (sec) slPick(slSecs().indexOf(sec), false); slInsertImage(file);
-  });
   d.addEventListener('click', ev => { const img = ev.target.closest && ev.target.closest('img'); slSelectImg(img && img.closest('.deck > section') ? img : null); if (img) { const sec = img.closest('section'); slPick(slSecs().indexOf(sec), false); } });
   d.addEventListener('keydown', slKey);
   if (d.fonts && d.fonts.ready) d.fonts.ready.then(() => slRenderList());
