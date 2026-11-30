@@ -4,14 +4,15 @@
    Loaded before the main script: everything here runs only when called, so it can use the main script's
    globals (P, UI, esc, $, main, go, toast, saveP, saveUI, shuffle, mergeItems, DAY, bumpDay).
    =================================================================== */
-const ZH = { deck: null, cards: [], byId: new Map(), bySimp: new Map(), scorePct: new Map(), dict: null, dictP: null,
+const ZH = { deck: null, cards: [], byId: new Map(), bySimp: new Map(), bySimpAll: new Map(), scorePct: new Map(), dict: null, dictP: null,
   fileTexts: [], textsDir: '', ex: new Map(), exKey: '', known: null, knownAt: 0, live: null, ver: 0, cur: null, sel: new Set(), open: new Set(), pending: null, poll: 0, prompt: '' };
-const ZH_INT = [0, 0.5, 1, 3, 7, 16, 35, 80];       // days until the next review, per box (0 = never reviewed here)
+const ZH_INT = [0, 0.5, 1, 3, 7, 16, 35, 80, 180, 365]; // days until the next review, per box (0 = never reviewed here)
 const ZH_HAN = /\p{Script=Han}/u;
 const ZH_WEAK = 0.35;                                // weakness from which a card counts as weak
 const LS_ZHS = 'studyhub.zhsession.v1';
 let ZS = null;                                       // running flashcard set (separate from the course `session`)
-const zhServed = () => /^https?:$/.test(location.protocol);
+const zhHasHttp = () => /^https?:$/.test(location.protocol);
+const zhServed = () => zhHasHttp() && !window.STUDYHUB_STATIC;
 
 /* ---------- progress (synced, inside P) ---------- */
 function zhP() { const z = P.zh = P.zh || {}; for (const k of ['cards', 'hard', 'hardW', 'groups', 'texts', 'added', 'days', 'lq', 'unk']) z[k] = z[k] || {}; return z; }
@@ -37,7 +38,12 @@ function zhSetDeck(deck) {
   const added = zhLive(zhP().added).filter(([id]) => !ids.has(id)).map(([id, v]) => ({ id, s: v.s, py: v.py || '', def: v.def || '', cats: ['From reader'], user: true }));
   ZH.cards = ZH.deck.cards.concat(added);
   ZH.byId = new Map(ZH.cards.map(c => [c.id, c]));
-  ZH.bySimp = new Map(); ZH.cards.forEach(c => { if (!ZH.bySimp.has(c.s)) ZH.bySimp.set(c.s, c); });
+  ZH.bySimp = new Map(); ZH.bySimpAll = new Map();
+  ZH.cards.forEach(c => {
+    if (!ZH.bySimp.has(c.s)) ZH.bySimp.set(c.s, c);
+    if (!ZH.bySimpAll.has(c.s)) ZH.bySimpAll.set(c.s, []);
+    ZH.bySimpAll.get(c.s).push(c);
+  });
   // Pleco scores have no fixed scale: use each card's rank among the reviewed cards
   const sc = ZH.cards.filter(c => c.pl && c.pl.n).map(c => c.pl.score).sort((x, y) => x - y);
   ZH.scorePct = new Map();
@@ -57,6 +63,7 @@ const zhFontApply = () => document.documentElement.style.setProperty('--zhfont',
 function zhInit() {
   zhFontApply();
   if (ZH.deck) return;
+  if (zhCompactAll()) saveP();
   const B = window.STUDYHUB_ZH || {};
   zhSetDeck(B.deck); ZH.fileTexts = B.texts || []; zhSetEx(B.examples);
   if (location.protocol === 'file:') ZH.textsDir = decodeURIComponent(location.pathname).replace(/\/[^/]*$/, '') + '/content/_chinese/texts';
@@ -124,7 +131,7 @@ function zhExHtml(zh, c, unk) {
 
 /* ---------- dictionary (CC-CEDICT, vendor/cedict.tsv, only when served) ---------- */
 function zhDict() {
-  if (ZH.dict || !zhServed()) return Promise.resolve(ZH.dict);
+  if (ZH.dict || !zhHasHttp()) return Promise.resolve(ZH.dict);
   return ZH.dictP || (ZH.dictP = fetch('vendor/cedict.tsv').then(r => r.ok ? r.text() : null).then(t => {
     if (!t) return null;
     const m = new Map();
@@ -268,8 +275,28 @@ function zhScore(c) {
   if (/0$/.test(r.h || '') && sc >= zhLearnAt()) sc = zhLearnAt() - 50;
   return sc;
 }
+function zhCompactRec(r) {
+  if (!r || typeof r !== 'object') return r;
+  if (!r.cap) delete r.cap;
+  if (!r.ok) delete r.ok;
+  if (!r.bad) delete r.bad;
+  if (!r.h) delete r.h;
+  if (!r.dd) delete r.dd;
+  return r;
+}
+function zhCompactAll() {
+  const cs = zhP().cards; let changed = false;
+  for (const k in cs) {
+    const r = cs[k]; if (!r) continue;
+    for (const f of ['cap', 'ok', 'bad', 'h', 'dd']) if (f in r && !r[f]) { delete r[f]; changed = true; }
+  }
+  return changed;
+}
+const zhIsLeech = c => { const r = zhRec(c); return !!(r && r.n >= 5 && (r.bad || 0) >= 5 && (r.bad || 0) / r.n >= 0.45); };
 const zhLearned = c => zhScore(c) >= zhLearnAt();
-const zhNewScore = (sc, lvl) => lvl === 0 ? Math.max(0, Math.min(Math.floor(sc / 2), zhLearnAt() - 100)) : lvl === 1 ? Math.min(sc + 25, zhLearnAt() - 50) : sc + [0, 25, 100, 150][lvl];
+const zhNewScore = (sc, lvl, wasLearned) => lvl === 0 ? Math.max(0, Math.min(Math.floor(sc / 2), zhLearnAt() - 100))
+  : lvl === 1 ? (wasLearned ? Math.max(zhLearnAt(), sc - 25) : Math.min(sc + 25, zhLearnAt() - 50))
+  : sc + [0, 25, 100, 150][lvl];
 // a StudyHub review record, or null (an undone first rating leaves { n: 0 }, a reader lookup { lk })
 function zhRec(c) { const r = zhP().cards[c.id]; return r && (r.n || r.lk) ? r : null; }
 // Pleco cards never reviewed here get a review date from their last Pleco review: Pleco's score roughly doubles with each
@@ -287,23 +314,26 @@ function zhDay() { const d = zhP().days, k = today(); return d[k] = d[k] || { re
 // one): until then it stops just below the line and comes back tomorrow, so one sitting cannot "learn" a word.
 function zhRate(c, lvl, again) {
   const z = zhP(), now = Date.now(), day = today(), at = zhLearnAt();
-  const wasLearned = zhLearned(c), isNew = !zhRec(c) && !(c.pl && c.pl.n);
+  const wasLearned = zhLearned(c), isNew = !zhRec(c) && !(c.pl && c.pl.n), due0 = zhDue(c), wasDue = due0 !== null && due0 <= now;
   const r = Object.assign({ b: zhStartBox(c), n: 0, ok: 0, bad: 0, h: '' }, z.cards[c.id]); delete r.u;
-  let sc = zhNewScore(zhScore(c), lvl);
+  let sc = zhNewScore(zhScore(c), lvl, wasLearned);
   if (lvl >= 2 && r.ld !== day) { r.dd = (r.dd || 0) + 1; r.ld = day; }
   const days = (r.dd || 0) + (c.pl && c.pl.ok && c.pl.last && dayKey(c.pl.last) !== day ? 1 : 0);
-  r.cap = !wasLearned && sc >= at && days < 2;
-  if (r.cap) sc = at - 1;
+  const cap = !wasLearned && sc >= at && days < 2;
+  if (cap) { r.cap = true; sc = at - 1; } else delete r.cap;
   r.sc = sc; r.v = 2;
   if (lvl === 0) { r.b = 1; r.due = now; }
-  else if (lvl === 1) { r.b = Math.max(1, Math.min(r.b, 2)); r.due = now + 0.5 * DAY; }
+  else if (lvl === 1) {
+    if (wasLearned) { r.b = Math.max(2, (r.b || 2) - 1); r.due = now + Math.max(1, Math.round(ZH_INT[r.b] * 0.8)) * DAY; }
+    else { r.b = Math.max(1, Math.min(r.b, 2)); r.due = now + 0.5 * DAY; }
+  }
   else if (again) { r.b = Math.max(1, Math.min(r.b, 2)); r.due = now + DAY; }
   else { r.b = Math.min(ZH_INT.length - 1, Math.max(1, r.b) + (lvl === 3 ? 2 : 1)); r.due = now + ZH_INT[r.b] * DAY; }
   if (r.cap) r.due = Math.min(r.due, zhTomorrow());
-  r.n++; if (lvl >= 2) r.ok++; else r.bad++;
-  r.h = (r.h + (lvl >= 2 ? '1' : '0')).slice(-8); r.t = now;
-  z.cards[c.id] = r;
-  const D = zhDay(); D.rev++; if (lvl >= 2) D.ok++; if (isNew) D.nw++; if (!wasLearned && sc >= at) D.lrn++;
+  r.n++; if (lvl >= 2) r.ok = (r.ok || 0) + 1; else r.bad = (r.bad || 0) + 1;
+  r.h = ((r.h || '') + (lvl >= 2 ? '1' : '0')).slice(-8); r.t = now;
+  z.cards[c.id] = zhCompactRec(r);
+  const D = zhDay(); D.rev++; if (lvl >= 2) D.ok++; if (isNew) D.nw++; if (wasDue && !again) D.dueRev = (D.dueRev || 0) + 1; if (!wasLearned && sc >= at) D.lrn++;
   bumpDay(); saveP();
 }
 // a deck word looked up in the reader: a light miss (score -50, back tomorrow, weaker for two weeks)
@@ -312,7 +342,7 @@ function zhLookup(c) {
   const d = zhDue(c);
   r.sc = Math.max(0, zhScore(c) - 50); r.v = 2; r.lk = (r.lk || 0) + 1; r.lkT = Date.now(); r.u = Date.now();
   r.due = Math.min(d === null ? Infinity : d, zhTomorrow());
-  z.cards[c.id] = r; saveP();
+  z.cards[c.id] = zhCompactRec(r); saveP();
 }
 
 /* ---------- flags and look-alike groups ---------- */
@@ -388,7 +418,8 @@ function zhToday() {
     due.push([c, (now - d) / DAY / iv]);
   }
   due.sort((a, b) => b[1] - a[1]);
-  const revLeft = Math.max(0, zhMaxRev() - Math.max(0, (D.rev || 0) - (D.nw || 0))), newLeft = Math.max(0, zhNewPerDay() - (D.nw || 0));
+  const doneRev = D.dueRev != null ? D.dueRev : Math.max(0, (D.rev || 0) - (D.nw || 0));
+  const revLeft = Math.max(0, zhMaxRev() - doneRev), newLeft = Math.max(0, zhNewPerDay() - (D.nw || 0));
   const fresh = ZH.cards.filter(c => zhInCats(c) && !zhRec(c) && !(c.pl && c.pl.n))
     .sort((a, b) => firstCat(a).localeCompare(firstCat(b), undefined, { numeric: true }) || order.get(a.id) - order.get(b.id)).slice(0, newLeft);
   const rev = due.slice(0, revLeft).map(([c]) => c), out = [];
@@ -423,7 +454,14 @@ function zhStart(o, prev) {
 // (its own pool is only those cards, so it would repeat them forever).
 function zhNext() {
   const f = ZS.o.from;
-  if (f) zhStart(f.o, { seen: f.seen, setNo: ZS.setNo }); else zhStart(ZS.o, ZS);
+  if (f) { zhStart(f.o, { seen: f.seen, setNo: ZS.setNo }); return; }
+  if (ZS.o.today) {
+    const T = zhToday();
+    if (!T.cards.length) { toast('Nothing more for today'); go('#/zh'); return; }
+    zhStart({ ids: T.cards.map(c => c.id), order: 'keep', title: 'Today', today: true }, { seen: [], setNo: ZS.setNo });
+    return;
+  }
+  zhStart(ZS.o, ZS);
 }
 function zhSave() { try { if (ZS) sessionStorage.setItem(LS_ZHS, JSON.stringify(ZS)); else sessionStorage.removeItem(LS_ZHS); } catch (e) { /* the set just won't survive a reload */ } }
 function zhRestore() { try { ZS = JSON.parse(sessionStorage.getItem(LS_ZHS) || 'null'); } catch (e) { ZS = null; } return !!ZS; }
@@ -466,18 +504,40 @@ function zhExBox(c) {
   return `<div class="zh-exbox"><div class="zh-pos">Example <span class="zh-exnote">${n ? `${n} word${n === 1 ? '' : 's'} not learned yet` : 'every word learned'}${e.gen ? ' · written for you' : ''}</span></div>
     <div lang="zh" class="zh-exz">${zhExHtml(e.zh, c, b.unk)} <button class="btn sm ghost" data-zh="speak" data-w="${esc(e.zh)}" title="Listen" aria-label="Listen">🔊</button></div>${e.py ? `<div class="zh-exp">${esc(e.py)}</div>` : ''}${e.en ? `<div class="zh-exe">${esc(e.en)}</div>` : ''}</div>`;
 }
+const zhPyFmt = py => esc(String(py || '')).replace(/\/\//g, ' <span class="zh-sep" title="Separable verb (can insert 了, 过, or an object between parts)">·</span> ');
+function zhLookAlikesHtml(c) {
+  const seen = new Set(), rows = [];
+  const headChars = [...c.s].filter(ch => ZH_HAN.test(ch));
+  const groups = zhLive(zhP().groups);
+  for (const [, g] of groups) {
+    if (!g.chars || g.chars.length < 2) continue;
+    const hit = headChars.find(ch => g.chars.includes(ch));
+    if (!hit) continue;
+    const key = g.chars.join('');
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push(`<div class="zh-larow">${g.chars.map(ch => {
+      const i = zhCharInfo(ch)[0];
+      return `<button class="zh-lach${ch === hit ? ' cur' : ''}" data-zh="char" data-c="${esc(ch)}" lang="zh"><b>${esc(ch)}</b><span>${i ? esc(i.py) : ''}</span><small>${i ? esc(i.def.split(/[,;]/)[0].slice(0, 18)) : ''}</small></button>`;
+    }).join('')}</div>`);
+  }
+  return rows.length ? `<div class="zh-la"><div class="zh-pos">Look-alikes <a class="zh-exnote" href="#/zh/compare">Compare ›</a></div>${rows.join('')}</div>` : '';
+}
 function zhBack(c) {
-  const chars = [...c.s].filter(ch => ZH_HAN.test(ch));
+  const head = zhHead(c), chars = [...head].filter(ch => ZH_HAN.test(ch));
   const gl = chars.length > 1 ? chars.map(ch => { const i = zhCharInfo(ch)[0]; return `<div class="zh-gl1"><button class="zh-ch" data-zh="char" data-c="${esc(ch)}" lang="zh">${esc(ch)}</button><span>${i ? `${esc(i.py)} · ${esc(i.def)}` : ''}</span></div>`; }).join('') : '';
   const r = zhRec(c), w = zhWeak(c);
-  const stats = [c.pl && c.pl.n ? `Pleco ${c.pl.ok}/${c.pl.ok + c.pl.bad} right` : '', r ? `here ${r.ok}/${r.n} right` : '', w === null ? 'new' : w >= ZH_WEAK ? 'weak' : ''].filter(Boolean).join(' · ');
+  const stats = [c.pl && c.pl.n ? `Pleco ${c.pl.ok}/${c.pl.ok + c.pl.bad} right` : '', r ? `here ${r.ok || 0}/${r.n} right` : '', w === null ? 'new' : w >= ZH_WEAK ? 'weak' : ''].filter(Boolean).join(' · ');
   const sc = zhScore(c), at = zhLearnAt(), T = ZS && ZS.typed && ZS.typed.id === c.id ? ZS.typed : null;
   const typedBox = T ? `<div class="zh-typed ${T.ok ? 'ok' : T.tones ? 'tone' : 'bad'}">${T.ok ? '✓ Right' : T.tones ? '≈ Right syllables, wrong tones' : '✗ Not quite'}${T.ok ? '' : ` - you typed <b>${esc(T.v || '(nothing)')}</b>`}</div>` : '';
   const capNote = r && r.cap && !zhLearned(c) ? ' · learned after one more right answer on another day' : '';
+  const leech = zhIsLeech(c) ? ' <span class="pill zh-weak" title="Missed often — try adding a look-alike group or reading text">leech</span>' : '';
+  const sep = /\/\//.test(c.py || '') ? ' <span class="pill" title="Separable verb: can insert 了, 过, or an object between parts">separable</span>' : '';
   return `${typedBox}<div class="zh-ahead">
-      <div class="zh-hw" lang="zh">${zhCharsHtml(zhHead(c), true)}</div>
-      <div class="zh-py">${esc(c.py)} <button class="btn sm ghost" data-zh="speak" data-w="${esc(c.s)}" title="Listen (S)" aria-label="Listen">🔊</button></div>
-      <div class="zh-scoreline small muted"><span class="zh-lb wide"><i style="width:${Math.min(100, Math.round(100 * sc / at))}%"></i></span> ${zhLearned(c) ? '<b class="zh-ok">learned</b>' : `score ${sc} / ${at}`}${capNote}${stats ? ' · ' + stats : ''}</div></div>
+      <div class="zh-hw" lang="zh">${zhCharsHtml(head, true)}</div>
+      <div class="zh-py">${zhPyFmt(c.py)}${sep} <button class="btn sm ghost" data-zh="speak" data-w="${esc(c.s)}" title="Listen (S)" aria-label="Listen">🔊</button></div>
+      <div class="zh-scoreline small muted"><span class="zh-lb wide"><i style="width:${Math.min(100, Math.round(100 * sc / at))}%"></i></span> ${zhLearned(c) ? '<b class="zh-ok">learned</b>' : `score ${sc} / ${at}`}${leech}${capNote}${stats ? ' · ' + stats : ''}</div></div>
+    ${zhLookAlikesHtml(c)}
     ${zhExBox(c)}
     <div class="zh-defs">${zhIsPleco(c.def) ? zhDefHtml(c.def, c) : `<b class="zh-m">${esc(c.def).replace(/\n/g, '<br>')}</b>`}</div>
     ${gl ? `<div class="zh-gl"><div class="zh-pos">Characters</div>${gl}</div>` : ''}
@@ -507,7 +567,7 @@ function zhPlay(keep) {
     <div class="prog-row">${s.until
       ? `<span class="small muted zh-tick"><b>${s.ids.length - s.i}</b> left · <b>${s.learnedN}</b>/${s.total} learned${s.capN ? ` · ${s.capN} for tomorrow` : ''}</span><div class="bar"><i style="width:${Math.round(100 * (s.learnedN + (s.capN || 0)) / s.total)}%"></i></div>`
       : `<span class="small muted">${s.i + 1} / ${s.ids.length}</span><div class="bar"><i style="width:${Math.round(100 * s.i / s.ids.length)}%"></i></div>`}
-      <span class="leitner" title="Review box here">${[1, 2, 3, 4, 5, 6, 7].map(i => `<i class="${r && i <= r.b ? 'on' : ''}"></i>`).join('')}</span></div>
+      <span class="leitner" title="Review box here (max ${ZH_INT.length - 1}: ${ZH_INT[ZH_INT.length - 1]}d)">${ZH_INT.slice(1).map((_, i) => `<i class="${r && i + 1 <= r.b ? 'on' : ''}"></i>`).join('')}</span></div>
     <div class="card zh-card ${s.flipped ? 'flipped' : ''}" ${s.flipped ? '' : 'data-zh="flip" tabindex="0" role="button" aria-label="Show answer"'}>
       ${s.flipped ? zhBack(c) : `<div class="zh-front"><span class="zh-lbl">${({ en: 'Meaning', listen: 'Listen', type: 'Type the pinyin' })[dir] || (ex ? 'In context' : 'Word')}</span>${front}<span class="zh-hint">click or <span class="kbd">Space</span></span></div>`}</div>
     ${zhRateHtml()}
@@ -580,7 +640,7 @@ function zhEnd() {
   main.innerHTML = `<div class="q-card card zh-end" style="text-align:center">
     <h2>${s.until ? (s.capN ? `${s.learnedN} learned · ${s.capN} for tomorrow` : `All ${s.total} learned`) : s.o.today ? 'Today: set done' : `Set ${s.setNo} done`}</h2>
     <p class="muted">${s.good} right · ${s.again} ${s.until ? 'misses on the way' : 'to revisit'}${s.wrapped ? ' · you had been through every matching card, so this set started over' : ''}</p>
-    ${miss.length ? `<details class="zh-missd"><summary>${miss.length} word${miss.length === 1 ? '' : 's'} you missed</summary><div class="zh-misslist">${miss.map(c => `<button class="zh-mrow" data-zh="word" data-w="${esc(c.s)}"><b lang="zh">${esc(zhHead(c))}</b><span class="zh-mpy">${esc(c.py)}</span><span class="zh-mm">${esc(zhShort(c.def, 2))}</span></button>`).join('')}</div></details>` : ''}
+    ${miss.length ? `<details class="zh-missd"><summary>${miss.length} word${miss.length === 1 ? '' : 's'} you missed</summary><div class="zh-misslist">${miss.map(c => `<button class="zh-mrow" data-zh="word" data-w="${esc(c.s)}" data-id="${esc(c.id)}"><b lang="zh">${esc(zhHead(c))}</b><span class="zh-mpy">${zhPyFmt(c.py)}</span><span class="zh-mm">${esc(zhShort(c.def, 2))}</span></button>`).join('')}</div></details>` : ''}
     <div class="row" style="justify-content:center;margin-top:14px">
       ${zhCanUndo() ? '<button class="btn ghost" data-zh="undo">↶ Undo last rating <span class="kbd" style="background:transparent;color:inherit">←</span></button>' : ''}
       <button class="btn primary" data-zh="next-set">Next set of ${zhBatch()} <span class="kbd" style="background:transparent;color:inherit">Enter</span></button>
@@ -628,26 +688,30 @@ function zhCharSheet(ch, anchor, word) {
     ${words.length ? `<div class="small" style="margin-top:10px"><b>Your words with ${esc(ch)}:</b> ${words.map(c => `<button class="zh-chip" data-zh="word" data-w="${esc(c.s)}"><span lang="zh">${zhMark(c.s, ch)}</span> <span class="muted">${esc(zhShort(c.def, 1))}</span></button>`).join(' ')}</div>` : ''}`, anchor);
 }
 const zhMark = (word, ch) => [...word].map(x => x === ch ? `<mark>${esc(x)}</mark>` : esc(x)).join('');
-function zhWordSheet(w, anchor) {
-  const c0 = ZH.bySimp.get(w), lkKey = ZH.cur && c0 && anchor ? ZH.cur.id + '|' + c0.id : null;   // only a tap on a word in a text
+function zhWordSheet(w, anchor, cardId) {
+  const allCards = cardId && ZH.byId.get(cardId) ? [ZH.byId.get(cardId)] : (ZH.bySimpAll.get(w) || []);
+  const c0 = allCards[0] || ZH.bySimp.get(w), lkKey = ZH.cur && c0 && anchor ? ZH.cur.id + '|' + c0.id : null;   // only a tap on a word in a text
   ZH.looked = ZH.looked || new Set();
   if (lkKey && !ZH.looked.has(lkKey)) { ZH.looked.add(lkKey); zhLookup(c0); }
-  const c = ZH.bySimp.get(w), g = ZH.cur && ZH.cur.glossary ? ZH.cur.glossary[w] : null, d = zhDictGet(w);
-  const py = (c && c.py) || (g && g.py) || (d[0] && d[0].py) || '';
+  const c = c0, g = ZH.cur && ZH.cur.glossary ? ZH.cur.glossary[w] : null, d = zhDictGet(w);
+  const py = allCards.length > 1 ? allCards.map(x => x.py).join(' / ') : ((c && c.py) || (g && g.py) || (d[0] && d[0].py) || '');
   const wk = c ? zhWeak(c) : null, tgt = ZH.cur && (ZH.cur.targets || []).includes(w);
-  const lines = [g && g.en ? `<div><span class="muted small">Here:</span> ${esc(g.en)}</div>` : '', c ? `<div><span class="muted small">Your card:</span> ${esc(zhShort(c.def, 3))}</div>` : '',
+  const cardLines = allCards.length > 1
+    ? allCards.map(x => `<div style="margin-top:4px"><span class="muted small">Card (<b>${zhPyFmt(x.py)}</b>):</span> ${esc(zhShort(x.def, 2))} <button class="btn sm ${zhHardW(x.id) ? 'warnbtn' : 'ghost'}" data-zh="flag-word" data-id="${esc(x.id)}" style="margin-left:4px">⚑</button></div>`).join('')
+    : (c ? `<div><span class="muted small">Your card:</span> ${esc(zhShort(c.def, 3))}</div>` : '');
+  const lines = [g && g.en ? `<div><span class="muted small">Here:</span> ${esc(g.en)}</div>` : '', cardLines,
     !c && !g && d[0] ? `<div>${esc(zhShort(d[0].def, 3))}</div>` : ''].join('');
   const full = d.length ? d.map(e => `<div style="margin-top:6px"><b>${esc(e.py)}</b>${e.t ? ` <span lang="zh" class="muted">${esc(e.t)}</span>` : ''}<div class="small">${esc(e.def).replace(/ \/ /g, '<br>')}</div></div>`).join('') : '<div class="muted small">No dictionary entry (the dictionary loads only when StudyHub runs through Start StudyHub).</div>';
   const chars = [...w].filter(x => ZH_HAN.test(x));
-  zhSheet(`<div class="row" style="align-items:baseline;gap:14px"><div class="zh-sbig" lang="zh">${zhCharsHtml(w)}</div><div class="zh-py">${esc(py)}</div>
-      <div class="row small">${c ? '<span class="pill">in your deck</span>' : ''}${wk !== null && wk >= ZH_WEAK ? '<span class="pill zh-weak">weak</span>' : ''}${tgt ? '<span class="pill zh-tgtp">target</span>' : ''}${c && zhHardW(c.id) ? '<span class="pill">flagged</span>' : ''}</div></div>
+  zhSheet(`<div class="row" style="align-items:baseline;gap:14px"><div class="zh-sbig" lang="zh">${zhCharsHtml(w)}</div><div class="zh-py">${zhPyFmt(py)}</div>
+      <div class="row small">${c ? `<span class="pill">${allCards.length > 1 ? `${allCards.length} cards in deck` : 'in your deck'}</span>` : ''}${wk !== null && wk >= ZH_WEAK ? '<span class="pill zh-weak">weak</span>' : ''}${tgt ? '<span class="pill zh-tgtp">target</span>' : ''}${c && zhHardW(c.id) ? '<span class="pill">flagged</span>' : ''}</div></div>
     <div style="margin-top:6px">${lines || '<span class="muted">Not in your deck or the dictionary</span>'}</div>
     ${lkKey ? '<div class="small muted" style="margin-top:4px">Looked up while reading: it comes back in tomorrow\'s review.</div>' : ''}
     <div class="row" style="margin-top:10px">
       <button class="btn sm" data-zh="full">Definition</button>
       <button class="btn sm ghost" data-zh="speak" data-w="${esc(w)}">🔊 Listen</button>
-      ${c ? `<button class="btn sm ${zhHardW(c.id) ? 'warnbtn' : 'ghost'}" data-zh="flag-word" data-id="${esc(c.id)}">⚑ ${zhHardW(c.id) ? 'Flagged' : 'Flag'}</button>`
-        : chars.length ? `<button class="btn sm ghost" data-zh="add-word" data-w="${esc(w)}" data-py="${esc(py)}" data-def="${esc((g && g.en) || (d[0] ? zhShort(d[0].def, 3) : ''))}">＋ Add to deck</button>` : ''}</div>
+      ${c && allCards.length <= 1 ? `<button class="btn sm ${zhHardW(c.id) ? 'warnbtn' : 'ghost'}" data-zh="flag-word" data-id="${esc(c.id)}">⚑ ${zhHardW(c.id) ? 'Flagged' : 'Flag'}</button>`
+        : !c && chars.length ? `<button class="btn sm ghost" data-zh="add-word" data-w="${esc(w)}" data-py="${esc(py)}" data-def="${esc((g && g.en) || (d[0] ? zhShort(d[0].def, 3) : ''))}">＋ Add to deck</button>` : ''}</div>
     <div class="zh-full" hidden>${full}${chars.length > 1 ? `<div style="margin-top:10px" class="small"><b>Characters</b>${chars.map(ch => { const i = zhCharInfo(ch)[0]; return `<div><button class="zh-ch" data-zh="char" data-c="${esc(ch)}">${esc(ch)}</button> ${i ? esc(i.py) + ' · ' + esc(i.def) : ''}</div>`; }).join('')}</div>` : ''}</div>`, anchor);
 }
 
@@ -774,7 +838,7 @@ function zhStatsPage() {
       <div class="zh-srow zh-shead small muted"><span>Category</span><span>Cards</span><span>Learned</span><span>Repetitions</span><span>Right</span><span>Due</span></div>
       ${(kids.get('') || []).map(p => tree(p, 0)).join('')}</div>
     ${hard.length ? `<div class="card" style="margin-top:16px"><h3 style="margin-top:0">Hardest words</h3><p class="small muted" style="margin-top:-6px">most often wrong (at least 3 answers, here and in Pleco)</p>
-      <div class="zh-misslist">${hard.map(([c, , miss, all]) => `<button class="zh-mrow" data-zh="word" data-w="${esc(c.s)}"><b lang="zh">${esc(zhHead(c))}</b><span class="zh-mpy">${esc(c.py)}</span><span class="zh-mm">${all - miss}/${all} right · ${esc(zhShort(c.def, 1))}</span></button>`).join('')}</div>
+      <div class="zh-misslist">${hard.map(([c, , miss, all]) => `<button class="zh-mrow" data-zh="word" data-w="${esc(c.s)}" data-id="${esc(c.id)}"><b lang="zh">${esc(zhHead(c))}</b><span class="zh-mpy">${zhPyFmt(c.py)}</span><span class="zh-mm">${all - miss}/${all} right${zhIsLeech(c) ? ' · leech' : ''} · ${esc(zhShort(c.def, 1))}</span></button>`).join('')}</div>
       <div class="row" style="margin-top:10px"><button class="btn sm" data-zh="drill-hard">Practise these ${hard.length}</button></div></div>` : ''}`;
 }
 // exact numbers on hover (mouse) or tap (phone) for anything with data-tip
@@ -900,7 +964,7 @@ function zhTreeRedraw() {
   const t = $('.zh-tree'); if (!t) return;
   const y = t.scrollTop; t.innerHTML = zhCatTree(); zhTreeFix(); t.scrollTop = y;
   const h = $('#zh-cat-head'); if (h) h.innerHTML = zhCatHead();
-  zhRefreshCount();
+  zhRefreshCount(); const td = $('#zh-today'); if (td) td.outerHTML = zhTodayHtml();
 }
 function zhCountLine() {
   const n = zhPool(zhOpts()).length;
@@ -970,7 +1034,7 @@ function zhTodayHtml() {
   const T = zhToday(), D = zhP().days[today()] || {}, days = [];
   for (let k = 13; k >= 0; k--) { const key = dayKey(Date.now() - k * DAY), d = zhP().days[key] || {}; days.push([key, d.rev || 0, d.lrn || 0]); }
   const max = Math.max(10, ...days.map(d => d[1]));
-  return `<div class="card zh-today">
+  return `<div class="card zh-today" id="zh-today">
     <div class="zh-todayl">
       <h3 style="margin:0">Today</h3>
       <div class="small muted" style="margin:4px 0 10px">${D.rev || 0} reviewed${D.rev ? ` (${D.ok || 0} right)` : ''} · ${D.nw || 0} new · ${D.lrn || 0} learned${(UI.zhCats || []).length ? ' · ticked categories only' : ''}</div>
@@ -1300,7 +1364,7 @@ function zhAct(el, ev) {
       UI.zhCats = (UI.zhCats || []).filter(x => !covered(x)).concat(add); ZH.lastTick = null; saveUI(); zhTreeRedraw(); toast(`Ticked ${zhCatName(d.p)} and up (${add.length} folders)`); break; }
     case 'cat-open': { const o = zhCatOpen(zhCatData().kids); o.has(d.p) ? o.delete(d.p) : o.add(d.p); UI.zhOpen = [...o]; saveUI(); zhTreeRedraw(); break; }
     case 'char': ev.stopPropagation(); if (zhSheetIs('c:' + d.c, el)) zhSheetClose(); else { zhCharSheet(d.c, el, d.w); zhSheetMark('c:' + d.c, el); } break;
-    case 'word': if (zhSheetIs('w:' + d.w, el)) zhSheetClose(); else { zhWordSheet(d.w, el); zhSheetMark('w:' + d.w, el); } break;
+    case 'word': { const k = 'w:' + (d.id || d.w); if (zhSheetIs(k, el)) zhSheetClose(); else { zhWordSheet(d.w, el, d.id); zhSheetMark(k, el); } break; }
     case 'sheet-close': zhSheetClose(); break;
     case 'speak': ev.stopPropagation(); zhSpeak(d.w); break;
     case 'full': { const f = $('#zh-sheet .zh-full'); if (f) { f.hidden = !f.hidden; el.textContent = f.hidden ? 'Definition' : 'Less'; } break; }
@@ -1319,7 +1383,7 @@ function zhAct(el, ev) {
     case 'tray-unflag': ZH.sel.forEach(c => zhSetHard(c, false)); ZH.sel.clear(); zhRedraw(); break;
     case 'flag-in': { const cs = [...(($('#zh-flagin') || {}).value || '')].filter(x => ZH_HAN.test(x)); if (!cs.length) { toast('Type or paste Chinese characters'); break; } [...new Set(cs)].forEach(c => zhSetHard(c, true)); zhRedraw(); break; }
     case 'para-en': { const p = $('#zh-en-' + d.i); if (p) { p.classList.toggle('on'); el.textContent = p.classList.contains('on') ? 'Hide' : 'English'; } break; }
-    case 'drill-text': { const t = ZH.cur; if (t) zhStart({ ids: (t.targets || []).map(w => ZH.bySimp.get(w)).filter(Boolean).map(c => c.id), order: 'weak', title: t.title }); break; }
+    case 'drill-text': { const t = ZH.cur; if (t) zhStart({ ids: [...new Set((t.targets || []).flatMap(w => (ZH.bySimpAll.get(w) || []).map(c => c.id)))], order: 'weak', title: t.title }); break; }
     case 'text-del': { if (!confirm('Delete this text?')) break; zhP().texts[d.id] = { t: Date.now(), del: true }; saveP(); go('#/zh/read'); break; }
     case 'add-word': { const id = d.w + '|' + (d.py || '').replace(/\s/g, '').toLowerCase(); zhP().added[id] = { s: d.w, py: d.py, def: d.def, t: Date.now() }; saveP(); zhSetDeck(ZH.deck); toast('Added to your deck (category "From reader")'); zhWordSheet(d.w); break; }
     case 'ex-copy': { const b = zhExPrompt(100); if (!b) { toast('Every card coming up already has an example at your level'); break; }
@@ -1487,6 +1551,12 @@ body.zh-sheet-open #main{padding-bottom:50vh}
 .zh-read{max-width:860px}.zh-bad{color:var(--bad)}.zh-weak{color:var(--bad)}.zh-tgtp{background:var(--accent-soft)}
 .zh-prompt{width:100%;min-height:150px;margin-top:10px;font-family:var(--mono);font-size:.78rem}
 .zh-texts{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px}
+.zh-sep{opacity:.55;font-weight:700}
+.zh-la{margin:10px 0 4px;padding:8px 10px;border-radius:10px;background:var(--surface2);border:1px solid var(--border)}
+.zh-larow{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.zh-lach{display:inline-flex;flex-direction:column;align-items:center;gap:1px;padding:5px 9px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:inherit;cursor:pointer;font:inherit;min-width:64px}
+.zh-lach.cur{border-color:var(--accent);background:var(--accent-soft)}
+.zh-lach b{font-size:1.45rem;line-height:1.1;font-family:var(--zhfont)}.zh-lach span{font-size:.78rem;color:var(--accent)}.zh-lach small{font-size:.7rem;color:var(--muted)}
 @media (max-width:600px){.zh-text{font-size:1.3rem}.zh-sheet{max-height:62vh}}`;
   document.head.appendChild(s);
 })();

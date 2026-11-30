@@ -575,7 +575,6 @@ blockquote.note p{margin:.3em 0}
 <div id="toast-host"></div>
 <div id="ask-host"></div>
 
-<script src="de.js"></script>
 <div id="gate" role="dialog" aria-labelledby="gate-t">
   <form id="gate-f" autocomplete="on">
     <div class="gate-logo">▤</div>
@@ -633,10 +632,9 @@ blockquote.note p{margin:.3em 0}
   }
   function run(text) {
     const add = (code) => { const s = document.createElement('script'); s.textContent = code; document.body.appendChild(s); };
+    const load = (src, next) => { const s = document.createElement('script'); s.src = src; s.onload = s.onerror = next; document.body.appendChild(s); };
     add(text);
-    const z = document.createElement('script'); z.src = 'zh.js';
-    z.onload = z.onerror = () => { add(document.getElementById('studyhub-main').textContent); $('gate').hidden = true; };
-    document.body.appendChild(z);
+    load('zh.js', () => load('de.js', () => { add(document.getElementById('studyhub-main').textContent); $('gate').hidden = true; }));
   }
   async function tryStored() {
     let k = null; try { k = localStorage.getItem(LS); } catch (e) {}
@@ -1378,9 +1376,9 @@ function parseLecture(raw) {
       if (!q.expr || !q.vars.length) lec.warnings.push('Generated problem needs @ variables and an = expression: ' + label);
       else { try { for (let i = 0; i < 150; i++) { const t = instantiate(q); if (!isFinite(t.num)) throw new Error('some number combinations give no valid answer'); } lec.questions.push(q); } catch (e) { lec.warnings.push('Generated problem expression failed (' + e.message + '): ' + label); } }
     } else if (q.type === 'calc') {
-      const m = /^(-?\d[\d,]*\.?\d*|-?\.\d+)\s*(?:(?:±|\+\/-|\+-)\s*([\d.]+))?/.exec(q.answer.replace(/\s+/g, ' '));
+      const m = /^(-?\d[\d,]*\.?\d*|-?\.\d+)\s*(?:(?:±|\+\/-|\+-)\s*([\d.]+)\s*(%?))?/.exec(q.answer.replace(/\s+/g, ' '));
       if (!m) { q.type = 'short'; if (!q.answer) lec.warnings.push('Missing answer: ' + label); else lec.questions.push(q); }
-      else { q.num = parseFloat(m[1].replace(/,/g, '')); q.tol = m[2] ? parseFloat(m[2]) : Math.max(Math.abs(q.num) * 0.005, 1e-9); lec.questions.push(q); }
+      else { q.num = parseFloat(m[1].replace(/,/g, '')); q.tol = m[2] ? (m[3] ? Math.max(Math.abs(q.num) * parseFloat(m[2]) / 100, 1e-9) : parseFloat(m[2])) : Math.max(Math.abs(q.num) * 0.005, 1e-9); lec.questions.push(q); }
     } else {
       if (!q.answer) lec.warnings.push('Missing answer: ' + label);
       else {
@@ -4012,30 +4010,41 @@ const GEN_SPEC = `Output ONLY the lecture file in exactly this Markdown format (
 code: LN
 
 ## Highlights
-5-6 bullets: the ideas the whole lecture hangs on, bold lead-ins.
+5-7 bullets: the ideas the whole lecture hangs on, bold lead-ins.
 
 ## Summary
-Complete study notes covering EVERYTHING in the slides, organised with "## Section" headings (each lecture topic), bullets, tables, formulas written in plain text, worked examples with their numbers, definitions precise enough to answer exam questions. Do not be vague and do not skip slides.
+Start with a short course-context block before the first topic heading:
+**Where this fits.** 1-2 sentences tying to prior lectures.
+**What this lecture adds.** 1-2 sentences on the new tool or concept.
+**After this lecture you can:**
+- 4-6 concrete abilities the flashcards and quiz will train.
+
+Then one "## Topic" section per lecture topic (never name a topic Highlight/Explain/Example/Flash/Quiz). Each topic follows this order:
+- **In plain words.** 2-3 sentences stating the problem and core idea before any formula.
+- How it works + precise definitions + formulas in plain Unicode with spaces before subscripted variables (write "Σ x_j²", "θ x_i", not "Σx_j²"). Explain every formula symbol ("where ...") and spell out every abbreviation at first use.
+- A worked example with small concrete numbers.
+- What it costs / when it breaks (keep caveat bullets under 30%), and a **Next.** sentence into the following topic.
+Include at least two "> **Key idea:** ..." callouts.
 
 ## Explained
-A plain-language walk-through for someone who found the slides hard: the big idea, why each concept exists, intuition for formulas, and a "Common mistakes" paragraph.
+A plain-language walk-through for someone who found the slides hard: **The big idea.**, intuition for the main mechanisms, and a **Common mistakes** bullet list.
 
 ## Flashcards
-20-30 cards, each:
+Usually 15-25 cards (no quota; cover every listed ability), each:
 Q: question
-A: answer
-(mix definitions, why/how, compare-and-contrast, small calculations; one idea per card)
+A: concise answer (under 420 characters)
+Rules: situation-first / why / when / compare-and-contrast (at least half); no yes/no cards; no calculations or lecture/demo-specific trivia; spell out unfamiliar acronyms inside the card; self-contained for shuffled review.
 
 ## Quiz
-30-40 questions in the style the professor uses. Each starts with "? [type] question text" where type is one of:
-- mcq: options as "- wrong option" and "* correct option" lines (4 options), then "> explanation"
-- multi: several "* correct" and "- wrong" lines, then "> explanation"
-- tf: "= true" or "= false", then "> explanation"
-- calc: "= number ±tolerance" (e.g. "= 0.138 ±0.002" or "±1%"), then "> worked solution"
-- gen: a calculation with {placeholders}, lines "@ var = a,b,c" for the value lists, then "= expression in the variables ±1%" and "> explanation using {var} and {answer}"
-- short: "= model answer in 1-3 sentences"
+Usually 20-30 questions matching the professor's style. Each starts with "? [type] question text":
+- mcq: 4 options ("- wrong" and exactly one "* correct") of balanced length (the correct option must NOT be uniquely the longest), then "> explanation saying why right and why the tempting distractor fails"
+- multi: 3+ options with multiple "* correct" and "- wrong", then "> explanation"
+- tf: "= true" or "= false" (3-5 per lecture, real misconceptions only), then "> explanation"
+- calc: give the data, NEVER the formula in the prompt; "= number ±tolerance" (e.g. "= 0.138 ±0.002" or "= 120 ±1%"), then "> worked solution"
+- gen: a calculation with {placeholders}, "@ var = a,b,c" (or "a..b step s"), "= expression ±1%", "> explanation with {var} and {answer}"
+- short: "= model answer (1-3 sentences)" plus optional "~ marking point" lines
 - code: "= \`one correct line of code\`" (use " || " between equivalent alternatives)
-Use many scenario and "why" questions, not only definitions. Include at least 4 gen questions when the lecture has formulas. Do not use emojis.`;
+At least one-third should ask to choose a method, diagnose an error, or explain why; at most one-third pure recall. Self-contained prompts only. Do not use emojis.`;
 async function genFromPdf() {
   const e = editState, st = $('#mg-status');
   e.raw = $('#mg-raw').value; e.hint = ($('#mg-hint') || {}).value || '';
@@ -4801,7 +4810,7 @@ document.addEventListener('pointerup', ev => {
   if (!s || Math.hypot(ev.clientX - s.x, ev.clientY - s.y) > 10 || Date.now() - s.t > 600 || !s.el.closest) return;
   if (s.el.closest('a,button,input,textarea,select,label,summary,.zh-ch,#zh-sheet,#de-sheet')) return;
   if (s.el.closest('.cards-play.front') && session && session.kind === 'cards' && !session.flipped) { tapFlipAt = Date.now(); flipCard(); }
-  else if (s.el.closest('.zh-play.front') && typeof ZS !== 'undefined' && ZS && !ZS.flipped) { tapFlipAt = Date.now(); zhFlip(); }
+  else if (s.el.closest('.zh-play.front') && typeof ZS !== 'undefined' && ZS && !ZS.flipped && !(typeof zhDir === 'function' && zhDir() === 'type')) { tapFlipAt = Date.now(); zhFlip(); }
 }, true);
 $('#search').addEventListener('input', ev => {
   const v = ev.target.value.trim();

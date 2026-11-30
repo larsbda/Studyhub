@@ -8,9 +8,9 @@
    zh.js's styles and helpers (zh-* classes, zhBars, zhTip, zhCopy, zhMergeDays).
    Deck: engine/goethe_import.py -> content/_german/deck.json. Texts: content/_german/texts/*.json.
    =================================================================== */
-const DE = { deck: null, cards: [], byId: new Map(), forms: new Map(), fileTexts: [], textsDir: '', live: null, liveDone: false, ver: 0,
+const DE = { deck: null, cards: [], byId: new Map(), forms: new Map(), formsExact: new Map(), fileTexts: [], textsDir: '', live: null, liveDone: false, ver: 0,
   cur: null, pending: null, poll: 0, prompt: '', known: null, knownAt: 0 };
-const DE_INT = [0, 0.5, 1, 3, 7, 16, 35, 80];        // days until the next review, per box
+const DE_INT = [0, 0.5, 1, 3, 7, 16, 35, 80, 180, 365]; // days until the next review, per box
 const DE_WEAK = 0.35;
 const LS_DES = 'studyhub.desession.v1';
 let DS = null;                                       // running flashcard set
@@ -35,15 +35,29 @@ function deSetDeck(deck) {
   const added = deLive(deP().added).filter(([id]) => !ids.has(id)).map(([id, v]) => ({ id, w: v.w, lemma: v.lemma || v.w, art: v.art, no: v.no || '', en: v.en || '', ex: [], lv: 'Reader', cats: ['From reader'], user: true }));
   DE.cards = DE.deck.cards.concat(added);
   DE.byId = new Map(DE.cards.map(c => [c.id, c]));
-  // word forms -> card, for the reader: lemmas first, then plurals, then verb forms (the first card to claim a form keeps it)
-  const F = new Map(), put = (f, c) => { f = String(f || '').toLowerCase().trim(); if (f && !F.has(f)) F.set(f, c); };
+  // word forms -> card, for the reader: exact-case map first (keeps German noun capitalization: Ware != waren),
+  // plus lowercase fallback. Lemmas first, then plurals, then non-separable single-word verb forms.
+  const F = new Map(), FE = new Map();
+  const put = (f, c) => {
+    const ex = String(f || '').trim(), lo = ex.toLowerCase();
+    if (!ex || ex.length < 2) return;
+    if (!FE.has(ex)) FE.set(ex, c);
+    if (!F.has(lo)) F.set(lo, c);
+  };
   DE.cards.forEach(c => { put(deBare(c.lemma), c); deAlts(c).forEach(a => put(deBare(a).replace(/^(der|die|das) /, ''), c)); });
   DE.cards.forEach(c => { if (c.pl) put(c.pl, c); });
-  DE.cards.forEach(c => String(c.forms || '').split(/[,/()]/).forEach(p => p.trim().split(/\s+/).filter(t => !/^(hat|ist|sind|es|sich|als|modalverb|jdn\.)$/i.test(t)).forEach(t => put(t, c))));
-  DE.forms = F; DE.known = null;
+  // Index single-word verb inflections (including "hat/ist <participle>"), without splitting separable "kam an" into "kam"
+  DE.cards.forEach(c => String(c.forms || '').split(/[,/]/).forEach(raw => {
+    const p = raw.replace(/\(.*?\)/g, ' ').replace(/^(hat|ist|sind)\s+/i, '').trim();
+    if (!p || /\s/.test(p) || /^(es|sich|als|modalverb|jdn\.)$/i.test(p)) return;
+    put(p, c);
+  }));
+  DE.forms = F; DE.formsExact = FE; DE.known = null;
 }
 function deInit() {
   if (DE.deck) return;
+  if (window.speechSynthesis && window.speechSynthesis.getVoices) window.speechSynthesis.getVoices();
+  if (deCompactAll()) saveP();
   const B = window.STUDYHUB_DE || {};
   deSetDeck(B.deck); DE.fileTexts = B.texts || [];
   // B2/C1 used to sit in their own "Frequency" folder: keep ticks and open folders from then
@@ -63,6 +77,7 @@ function deLoad(force) {
     if (tx) { DE.textsDir = tx.dir || DE.textsDir; const ids = t => t.map(x => x.id).join(); if (ids(tx.texts || []) !== ids(DE.fileTexts)) { DE.fileTexts = tx.texts || []; changed = true; } }
     if (changed) DE.ver++;
     DE.liveDone = true;
+    deAdoptTexts();
     return changed;
   });
   return DE.live;
@@ -98,12 +113,44 @@ function deCheckType(typed, c) {
   if (c.art && alts.some(a => noArt(a) === noArt(typed))) return { ok: false, art: true, sug: 1 };
   return { ok: false, art: false, sug: 0 };
 }
-// the card's word marked in a sentence (any form that starts like it: Anfang -> Anfang, Anfänge is not caught)
+// the card's word marked in a sentence (matches lemma, plural, and single-word/separable verb forms)
 function deMarkIn(sentence, c) {
-  const stem = deBare(c.lemma).split(' ').pop() || '', s = esc(sentence);
-  if (stem.length < 3) return s;
-  const k = stem.length > 5 ? stem.slice(0, stem.length - 2) : stem;
-  try { return s.replace(new RegExp(`(^|[^\\p{L}])(${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\p{L}*)`, 'giu'), '$1<mark>$2</mark>'); } catch (e) { return s; }
+  const s = esc(sentence), escRe = x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const keys = new Set(), addStem = w => {
+    w = deBare(w).trim();
+    if (w.length < 3) return;
+    keys.add(w.length > 5 ? w.slice(0, w.length - 2) : w);
+    keys.add(w);
+  };
+  const lem = deBare(c.lemma);
+  addStem(lem.split(' ').pop() || '');
+  if (c.pl) addStem(c.pl);
+  if (c.forms) String(c.forms).split(/[,/]/).forEach(raw => {
+    const parts = raw.replace(/\(.*?\)/g, ' ').replace(/^(hat|ist|sind)\s+/i, '').trim().split(/\s+/).filter(Boolean);
+    if (parts[0] && parts[0].length >= 3) addStem(parts[0]);
+  });
+  const list = [...keys].filter(k => k.length >= 3).sort((a, b) => b.length - a.length);
+  if (!list.length) return s;
+  try { return s.replace(new RegExp(`(^|[^\\p{L}])((?:${list.map(escRe).join('|')})\\p{L}*)`, 'giu'), '$1<mark>$2</mark>'); } catch (e) { return s; }
+}
+function dePickFrontEx(c) {
+  if (!c.ex || !c.ex.length) return null;
+  return c.ex.find(e => deMarkIn(e, c).includes('<mark>')) || c.ex[0];
+}
+function deCheckPlural(typed, c) {
+  if (!typed.trim()) return { ok: false, art: false, sug: 0 };
+  const t = deNorm(typed).replace(/^die /, ''), target = deNorm(c.pl || '');
+  return t === target ? { ok: true, art: true, sug: 2 } : { ok: false, art: false, sug: 0 };
+}
+function deCheckForms(typed, c) {
+  if (!typed.trim()) return { ok: false, art: false, sug: 0 };
+  const t = deNorm(typed), full = deNorm(c.forms || '');
+  if (t === full) return { ok: true, art: true, sug: 2 };
+  const clauses = String(c.forms || '').split(',').map(x => deNorm(x)).filter(Boolean);
+  const perf = clauses[clauses.length - 1] || '';
+  if (perf && (t === perf || (clauses.length >= 2 && t.includes(perf) && t.includes(clauses[clauses.length - 2])))) return { ok: true, art: true, sug: 2 };
+  if (perf && t.includes(perf.replace(/^(hat|ist|sind) /, ''))) return { ok: false, art: true, sug: 1 };
+  return { ok: false, art: false, sug: 0 };
 }
 
 /* ---------- weakness and scheduling (same scheme as Chinese, without Pleco) ---------- */
@@ -117,8 +164,28 @@ function deWeak(c) {
 }
 const deLearnAt = () => Math.max(50, Math.round(+UI.deLearnAt || 300));
 const deScore = c => { const r = deP().cards[c.id]; return r && r.sc != null ? r.sc : 0; };
+function deCompactRec(r) {
+  if (!r || typeof r !== 'object') return r;
+  if (!r.cap) delete r.cap;
+  if (!r.ok) delete r.ok;
+  if (!r.bad) delete r.bad;
+  if (!r.h) delete r.h;
+  if (!r.dd) delete r.dd;
+  return r;
+}
+function deCompactAll() {
+  const cs = deP().cards; let changed = false;
+  for (const k in cs) {
+    const r = cs[k]; if (!r) continue;
+    for (const f of ['cap', 'ok', 'bad', 'h', 'dd']) if (f in r && !r[f]) { delete r[f]; changed = true; }
+  }
+  return changed;
+}
+const deIsLeech = c => { const r = deRec(c); return !!(r && r.n >= 5 && (r.bad || 0) >= 5 && (r.bad || 0) / r.n >= 0.45); };
 const deLearned = c => deScore(c) >= deLearnAt();
-const deNewScore = (sc, lvl) => lvl === 0 ? Math.max(0, Math.min(Math.floor(sc / 2), deLearnAt() - 100)) : lvl === 1 ? Math.min(sc + 25, deLearnAt() - 50) : sc + [0, 25, 100, 150][lvl];
+const deNewScore = (sc, lvl, wasLearned) => lvl === 0 ? Math.max(0, Math.min(Math.floor(sc / 2), deLearnAt() - 100))
+  : lvl === 1 ? (wasLearned ? Math.max(deLearnAt(), sc - 25) : Math.min(sc + 25, deLearnAt() - 50))
+  : sc + [0, 25, 100, 150][lvl];
 // a review record, or null (an undone first rating leaves { n: 0 }; "I know these" leaves { known })
 function deRec(c) { const r = deP().cards[c.id]; return r && (r.n || r.lk || r.known) ? r : null; }
 function deDue(c) { const r = deRec(c); return r ? (r.due || 0) : null; }      // null = new
@@ -128,27 +195,32 @@ function deDay() { const d = deP().days, k = today(); return d[k] = d[k] || { re
 function deRate(c, lvl, again) {
   const z = deP(), now = Date.now(), day = today(), at = deLearnAt();
   const wasLearned = deLearned(c), isNew = !deRec(c) || (z.cards[c.id] && z.cards[c.id].known && !z.cards[c.id].n);
+  const due0 = deDue(c), wasDue = due0 !== null && due0 <= now;
   const r = Object.assign({ b: 0, n: 0, ok: 0, bad: 0, h: '' }, z.cards[c.id]); delete r.u;
-  let sc = deNewScore(deScore(c), lvl);
+  if (lvl < 2) delete r.known;
+  let sc = deNewScore(deScore(c), lvl, wasLearned);
   if (lvl >= 2 && r.ld !== day) { r.dd = (r.dd || 0) + 1; r.ld = day; }
-  r.cap = !wasLearned && sc >= at && (r.dd || 0) < 2 && !r.known;
-  if (r.cap) sc = at - 1;
+  const cap = !wasLearned && sc >= at && (r.dd || 0) < 2 && !r.known;
+  if (cap) { r.cap = true; sc = at - 1; } else delete r.cap;
   r.sc = sc;
   if (lvl === 0) { r.b = 1; r.due = now; }
-  else if (lvl === 1) { r.b = Math.max(1, Math.min(r.b, 2)); r.due = now + 0.5 * DAY; }
+  else if (lvl === 1) {
+    if (wasLearned) { r.b = Math.max(2, (r.b || 2) - 1); r.due = now + Math.max(1, Math.round(DE_INT[r.b] * 0.8)) * DAY; }
+    else { r.b = Math.max(1, Math.min(r.b, 2)); r.due = now + 0.5 * DAY; }
+  }
   else if (again) { r.b = Math.max(1, Math.min(r.b, 2)); r.due = now + DAY; }
   else { r.b = Math.min(DE_INT.length - 1, Math.max(1, r.b) + (lvl === 3 ? 2 : 1)); r.due = now + DE_INT[r.b] * DAY; }
   if (r.cap) r.due = Math.min(r.due, deTomorrow());
-  r.n++; if (lvl >= 2) r.ok++; else r.bad++;
-  r.h = (r.h + (lvl >= 2 ? '1' : '0')).slice(-8); r.t = now;
-  z.cards[c.id] = r;
-  const D = deDay(); D.rev++; if (lvl >= 2) D.ok++; if (isNew && !r.known) D.nw++; if (!wasLearned && sc >= at) D.lrn++;
+  r.n++; if (lvl >= 2) r.ok = (r.ok || 0) + 1; else r.bad = (r.bad || 0) + 1;
+  r.h = ((r.h || '') + (lvl >= 2 ? '1' : '0')).slice(-8); r.t = now;
+  z.cards[c.id] = deCompactRec(r);
+  const D = deDay(); D.rev++; if (lvl >= 2) D.ok++; if (isNew && !r.known) D.nw++; if (wasDue && !again) D.dueRev = (D.dueRev || 0) + 1; if (!wasLearned && sc >= at) D.lrn++;
   bumpDay(); saveP();
 }
 // "I know these": cards never reviewed get learned, with a check-up review spread over the next six weeks
 function deMarkKnown(cards) {
   const z = deP(), now = Date.now(), at = deLearnAt(); let n = 0;
-  cards.forEach(c => { if (deRec(c)) return; z.cards[c.id] = { b: 4, n: 0, ok: 0, bad: 0, h: '', sc: at, known: 1, due: now + (7 + Math.random() * 35) * DAY, t: now }; n++; });
+  cards.forEach(c => { if (deRec(c)) return; z.cards[c.id] = { b: 4, n: 0, sc: at, known: 1, due: now + (7 + Math.random() * 35) * DAY, t: now }; n++; });
   if (n) saveP();
   return n;
 }
@@ -157,7 +229,7 @@ function deLookup(c) {
   const z = deP(), r = Object.assign({ b: 0, n: 0, ok: 0, bad: 0, h: '' }, z.cards[c.id]), d = deDue(c);
   r.sc = Math.max(0, deScore(c) - 50); r.lk = (r.lk || 0) + 1; r.lkT = Date.now(); r.t = Date.now();
   r.due = Math.min(d === null ? Infinity : d, deTomorrow());
-  z.cards[c.id] = r; saveP();
+  z.cards[c.id] = deCompactRec(r); saveP();
 }
 const deFlagged = c => { const x = deP().hardW[c.id]; return !!(x && !x.del); };
 
@@ -165,9 +237,14 @@ const deFlagged = c => { const x = deP().hardW[c.id]; return !!(x && !x.del); };
 const deCatsOf = c => c.cats && c.cats.length ? c.cats : ['(No category)'];
 const deInCats = (c, sel = UI.deCats || []) => !sel.length || sel.some(p => deCatsOf(c).some(x => x === p || x.startsWith(p + '/')));
 const deIsNoun = c => !!DE_ARTS[c.art];
+const deHasGender = c => deIsNoun(c) && !c.plonly && !/\(Pl\.\)/.test(c.w || '');
+const deHasVerbForms = c => c.kind === 'v' && !!c.forms;
+const deHasPlural = c => !!c.pl;
 function deMatches(c, o) {
   if (!deInCats(c, o.cats || [])) return false;
-  if (o.nouns && !deIsNoun(c)) return false;
+  if (o.nouns && !deHasGender(c)) return false;
+  if (o.verbs && !deHasVerbForms(c)) return false;
+  if (o.plurals && !deHasPlural(c)) return false;
   const f = o.filter || 'all';
   if (f === 'weak') { const w = deWeak(c); return w !== null && w >= (o.weakMin == null ? DE_WEAK : o.weakMin); }
   if (f === 'due') { const d = deDue(c); return d !== null && d <= Date.now(); }
@@ -192,7 +269,9 @@ function deUntilCounts(o) {
 const deUntilOrder = cs => cs.filter(c => !deLearned(c)).concat(cs.filter(deLearned));
 function dePool(o) {
   let cs = o.ids ? o.ids.map(id => DE.byId.get(id)).filter(Boolean) : DE.cards.filter(c => deMatches(c, o));
-  if (o.ids && o.nouns) cs = cs.filter(deIsNoun);
+  if (o.ids && o.nouns) cs = cs.filter(deHasGender);
+  if (o.ids && o.verbs) cs = cs.filter(deHasVerbForms);
+  if (o.ids && o.plurals) cs = cs.filter(deHasPlural);
   // repeat-until-learned: only cards still to do today (learned cards until answered right today)
   if (o.until) cs = cs.filter(c => deLearned(c) ? !deRightToday(c) : !deWaiting(c));
   const ord = o.order || 'weak';
@@ -203,7 +282,7 @@ function dePool(o) {
   const w = c => { const x = deWeak(c); return x === null ? -1 : x; };
   return fin(shuffle(cs).sort((a, b) => w(b) - w(a)));
 }
-const deOpts = () => ({ cats: UI.deCats || [], filter: UI.deFilter || 'all', weakMin: UI.deWeakMin == null ? DE_WEAK : UI.deWeakMin, order: UI.deOrder || 'weak', until: !!UI.deUntil, nouns: UI.deDir === 'art' });
+const deOpts = () => ({ cats: UI.deCats || [], filter: UI.deFilter || 'all', weakMin: UI.deWeakMin == null ? DE_WEAK : UI.deWeakMin, order: UI.deOrder || 'weak', until: !!UI.deUntil, nouns: UI.deDir === 'art', verbs: UI.deDir === 'forms', plurals: UI.deDir === 'plural' });
 const deBatch = () => Math.max(1, Math.min(500, Math.round(+UI.deBatch || 20)));
 const deNewPerDay = () => Math.max(0, Math.min(200, Math.round(UI.deNewPerDay == null ? 15 : +UI.deNewPerDay)));
 const deMaxRev = () => Math.max(10, Math.min(1000, Math.round(+UI.deMaxRev || 150)));
@@ -220,7 +299,8 @@ function deToday() {
     due.push([c, (now - d) / DAY / iv]);
   }
   due.sort((a, b) => b[1] - a[1]);
-  const revLeft = Math.max(0, deMaxRev() - Math.max(0, (D.rev || 0) - (D.nw || 0))), newLeft = Math.max(0, deNewPerDay() - (D.nw || 0));
+  const doneRev = D.dueRev != null ? D.dueRev : Math.max(0, (D.rev || 0) - (D.nw || 0));
+  const revLeft = Math.max(0, deMaxRev() - doneRev), newLeft = Math.max(0, deNewPerDay() - (D.nw || 0));
   const fresh = DE.cards.filter(c => deInCats(c) && !deRec(c))
     .sort((a, b) => firstCat(a).localeCompare(firstCat(b), undefined, { numeric: true }) || order.get(a.id) - order.get(b.id)).slice(0, newLeft);
   const rev = due.slice(0, revLeft).map(([c]) => c), out = [];
@@ -237,7 +317,7 @@ function deStart(o, prev) {
   if (!rest.length && pool.length) { rest = pool; seen.clear(); wrapped = true; }
   if (!rest.length) {
     if (o.until) { const u = deUntilCounts(o); toast(u.total ? `All ${u.total} card${u.total === 1 ? '' : 's'} here ${deRefresh(o) ? 'answered right today' : 'learned'}${u.waiting ? ` (${u.waiting} waiting for tomorrow)` : ''}` : 'No cards match these choices'); }
-    else toast(o.nouns ? 'No nouns match these choices' : 'No cards match these choices');
+    else toast(o.nouns ? 'No nouns match these choices' : o.verbs ? 'No verbs with forms match these choices' : o.plurals ? 'No nouns with plurals match these choices' : 'No cards match these choices');
     return false;
   }
   const ids = rest.slice(0, deBatch()).map(c => c.id);
@@ -246,16 +326,35 @@ function deStart(o, prev) {
     until: !!o.until, total: ids.length, learnedN: 0, capN: 0, rated: [], wasL: ids.filter(id => deLearned(DE.byId.get(id))) };
   deSave(); go('#/de/play'); return true;
 }
-function deNext() { const f = DS.o.from; if (f) deStart(f.o, { seen: f.seen, setNo: DS.setNo }); else deStart(DS.o, DS); }
+function deNext() {
+  const f = DS.o.from;
+  if (f) { deStart(f.o, { seen: f.seen, setNo: DS.setNo }); return; }
+  if (DS.o.today) {
+    const T = deToday();
+    if (!T.cards.length) { toast('Nothing more for today'); go('#/de'); return; }
+    deStart({ ids: T.cards.map(c => c.id), order: 'keep', title: 'Today', today: true, nouns: deDir() === 'art', verbs: deDir() === 'forms', plurals: deDir() === 'plural' }, { seen: [], setNo: DS.setNo });
+    return;
+  }
+  deStart(DS.o, DS);
+}
 function deSave() { try { if (DS) sessionStorage.setItem(LS_DES, JSON.stringify(DS)); else sessionStorage.removeItem(LS_DES); } catch (e) { /* the set just won't survive a reload */ } }
 function deRestore() { try { DS = JSON.parse(sessionStorage.getItem(LS_DES) || 'null'); } catch (e) { DS = null; } return !!DS; }
 const deDir = () => UI.deDir || 'de';
+const deCardDir = c => {
+  const d = deDir();
+  if (d === 'art' && (!c || !deHasGender(c))) return 'de';
+  if (d === 'forms' && (!c || !deHasVerbForms(c))) return 'de';
+  if (d === 'plural' && (!c || !deHasPlural(c))) return 'de';
+  return d;
+};
+const deIsTyped = d => d === 'type' || d === 'forms' || d === 'plural';
 function deRateHtml() {
   const undo = deCanUndo() ? '<button class="btn ghost" data-de="undo" title="Undo the last rating (← or U)">↶ Undo</button>' : '';
   const sug = DS.flipped && DS.typed ? DS.typed.sug : -1;
   if (DS.flipped) return `<div class="rate">${[['0', "Don't know", 'bad'], ['1', 'Hard', 'warnbtn'], ['2', 'Good', 'primary'], ['3', 'Easy', 'good']].map(([l, t, k]) => `<button class="btn ${k}${+l === sug ? ' zh-sug' : ''}" data-de="rate" data-l="${l}">${t} <span class="kbd" style="background:transparent;color:inherit">${+l + 1}</span></button>`).join('')}</div>`;
-  if (deDir() === 'art') return `<div class="rate">${undo}${['der', 'die', 'das'].map((a, i) => `<button class="btn de-artbtn ${deArtCls(a)}" data-de="art" data-a="${a}">${a} <span class="kbd" style="background:transparent;color:inherit">${i + 1}</span></button>`).join('')}</div>`;
-  return `<div class="rate">${undo}<button class="btn primary" data-de="${deDir() === 'type' ? 'type-check' : 'flip'}">${deDir() === 'type' ? 'Check' : 'Show answer'}</button></div>`;
+  const dir = deCardDir(DS && DE.byId.get(DS.ids[DS.i]));
+  if (dir === 'art') return `<div class="rate">${undo}${['der', 'die', 'das'].map((a, i) => `<button class="btn de-artbtn ${deArtCls(a)}" data-de="art" data-a="${a}">${a} <span class="kbd" style="background:transparent;color:inherit">${i + 1}</span></button>`).join('')}</div>`;
+  return `<div class="rate">${undo}<button class="btn primary" data-de="${deIsTyped(dir) ? 'type-check' : 'flip'}">${deIsTyped(dir) ? 'Check' : 'Show answer'}</button></div>`;
 }
 function deExBox(c, n = 3) {
   const ex = (c.ex || []).slice(0, n);
@@ -274,14 +373,15 @@ function deGrammar(c) {
 }
 function deBack(c) {
   const r = deRec(c), w = deWeak(c), sc = deScore(c), at = deLearnAt(), T = DS && DS.typed && DS.typed.id === c.id ? DS.typed : null;
-  const stats = [r && r.n ? `${r.ok}/${r.n} right` : '', r && r.known && !r.n ? 'marked as known' : '', w === null && !r ? 'new' : w !== null && w >= DE_WEAK ? 'weak' : ''].filter(Boolean).join(' · ');
-  const typedBox = T ? `<div class="zh-typed ${T.ok ? 'ok' : T.art ? 'tone' : 'bad'}">${T.ok ? '✓ Right' : T.art ? (T.kind === 'art' ? `✗ It is <b>${esc(c.art)}</b>` : '≈ Right word, wrong or missing article') : '✗ Not quite'}${T.ok || T.kind === 'art' ? '' : ` - you typed <b>${esc(T.v || '(nothing)')}</b>`}</div>` : '';
+  const stats = [r && r.n ? `${r.ok || 0}/${r.n} right` : '', r && r.known && !r.n ? 'marked as known' : '', w === null && !r ? 'new' : w !== null && w >= DE_WEAK ? 'weak' : ''].filter(Boolean).join(' · ');
+  const leech = deIsLeech(c) ? ' <span class="pill zh-weak" title="Missed often — try adding a reading text with this word">leech</span>' : '';
+  const typedBox = T ? `<div class="zh-typed ${T.ok ? 'ok' : T.art ? 'tone' : 'bad'}">${T.ok ? '✓ Right' : T.art ? (T.kind === 'art' ? `✗ It is <b>${esc(c.art)}</b>` : T.kind === 'forms' ? '≈ Right participle, check auxiliary (hat/ist)' : '≈ Right word, wrong or missing article') : '✗ Not quite'}${T.ok || T.kind === 'art' ? '' : ` - you typed <b>${esc(T.v || '(nothing)')}</b>`}</div>` : '';
   const capNote = r && r.cap && !deLearned(c) ? ' · learned after one more right answer on another day' : '';
   return `${typedBox}<div class="zh-ahead">
       <div class="de-hw">${deWordHtml(c.w)}</div>
       ${deGrammar(c)}
       <div class="de-mean"><b>${esc(c.no || '')}</b>${c.en ? `<div class="de-en">${esc(c.en)}</div>` : ''}</div>
-      <div class="zh-scoreline small muted"><button class="btn sm ghost" data-de="speak" data-w="${esc(deBare(c.w))}" title="Listen (S)" aria-label="Listen">🔊</button><span class="zh-lb wide"><i style="width:${Math.min(100, Math.round(100 * sc / at))}%"></i></span> ${deLearned(c) ? '<b class="zh-ok">learned</b>' : `score ${sc} / ${at}`}${capNote}${stats ? ' · ' + stats : ''}</div></div>
+      <div class="zh-scoreline small muted"><button class="btn sm ghost" data-de="speak" data-w="${esc(deBare(c.w))}" title="Listen (S)" aria-label="Listen">🔊</button><span class="zh-lb wide"><i style="width:${Math.min(100, Math.round(100 * sc / at))}%"></i></span> ${deLearned(c) ? '<b class="zh-ok">learned</b>' : `score ${sc} / ${at}`}${leech}${capNote}${stats ? ' · ' + stats : ''}</div></div>
     ${deExBox(c)}
     <div class="zh-afoot small muted">
       <button class="btn sm ${deFlagged(c) ? 'warnbtn' : 'ghost'}" data-de="flag-word" data-id="${esc(c.id)}" title="Flag this word as hard">⚑ ${deFlagged(c) ? 'Flagged' : 'Flag word'}</button>
@@ -294,10 +394,12 @@ function dePlay(keep) {
   if (s.ids.slice(s.i).some(id => !DE.byId.get(id)) && deServed() && !DE.liveDone) { main.innerHTML = '<p class="muted">Loading your deck…</p>'; deLoad().then(() => { if (/^#\/de\/play/.test(location.hash)) dePlay(); }); return; }
   while (s.i < s.ids.length && !DE.byId.get(s.ids[s.i])) s.ids.splice(s.i, 1);
   if (s.i >= s.ids.length) return deEnd();
-  const c = DE.byId.get(s.ids[s.i]), r = deRec(c), dir = deDir();
-  const ex = dir === 'de' && UI.deExample && c.ex && c.ex.length ? c.ex[0] : null;
+  const c = DE.byId.get(s.ids[s.i]), r = deRec(c), dir = deCardDir(c);
+  const ex = dir === 'de' && UI.deExample ? dePickFrontEx(c) : null;
   const front = dir === 'no' ? `<div class="de-mean big"><b>${esc(c.no || c.en)}</b>${c.no && c.en ? `<div class="de-en">${esc(c.en)}</div>` : ''}</div><div class="small muted" style="margin-top:8px">${c.art ? 'Say it with its article' : 'Say the German word'}</div>`
     : dir === 'type' ? `<div class="de-mean big"><b>${esc(c.no || c.en)}</b>${c.no && c.en ? `<div class="de-en">${esc(c.en)}</div>` : ''}</div><input id="de-type" class="zh-in zh-typein" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" lang="de" placeholder="${c.art ? 'der/die/das + word' : 'German word'}" aria-label="Type the German word">`
+    : dir === 'forms' ? `<div class="de-hw">${deWordHtml(c.w)}</div><div class="de-mean"><b>${esc(c.no || c.en)}</b></div><input id="de-type" class="zh-in zh-typein" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" lang="de" placeholder="Perfekt (hat/ist …) or full forms" aria-label="Type the verb forms">`
+    : dir === 'plural' ? `<div class="de-hw">${deWordHtml(c.w)}</div><div class="de-mean"><b>${esc(c.no || c.en)}</b></div><input id="de-type" class="zh-in zh-typein" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" lang="de" placeholder="die + plural" aria-label="Type the plural">`
     : dir === 'listen' ? `<button class="btn primary zh-listen" data-de="speak" data-w="${esc(deBare(c.w))}">🔊 Listen again</button><div class="small muted" style="margin-top:10px">What does it mean?</div>`
     : dir === 'art' ? `<div class="de-hw"><span class="de-art q">___</span> ${esc(deBare(c.lemma))}</div><div class="small muted" style="margin-top:8px">der, die or das? (keys 1-3)</div>`
     : ex ? `<div class="de-exfront">${deMarkIn(ex, c)}</div><div class="small muted" style="margin-top:8px">What does the marked word mean?</div>`
@@ -307,31 +409,33 @@ function dePlay(keep) {
     <div class="prog-row">${s.until
       ? `<span class="small muted zh-tick"><b>${s.ids.length - s.i}</b> left · <b>${s.learnedN}</b>/${s.total} learned${s.capN ? ` · ${s.capN} for tomorrow` : ''}</span><div class="bar"><i style="width:${Math.round(100 * (s.learnedN + (s.capN || 0)) / s.total)}%"></i></div>`
       : `<span class="small muted">${s.i + 1} / ${s.ids.length}</span><div class="bar"><i style="width:${Math.round(100 * s.i / s.ids.length)}%"></i></div>`}
-      <span class="leitner" title="Review box">${[1, 2, 3, 4, 5, 6, 7].map(i => `<i class="${r && i <= r.b ? 'on' : ''}"></i>`).join('')}</span></div>
+      <span class="leitner" title="Review box (max ${DE_INT.length - 1}: ${DE_INT[DE_INT.length - 1]}d)">${DE_INT.slice(1).map((_, i) => `<i class="${r && i + 1 <= r.b ? 'on' : ''}"></i>`).join('')}</span></div>
     <div class="card zh-card ${s.flipped ? 'flipped' : ''}" ${s.flipped || dir === 'art' ? '' : 'data-de="flip" tabindex="0" role="button" aria-label="Show answer"'}>
-      ${s.flipped ? deBack(c) : `<div class="zh-front"><span class="zh-lbl">${({ no: 'Meaning', listen: 'Listen', type: 'Type the German', art: 'Article' })[dir] || (ex ? 'In context' : 'Wort')}</span>${front}${dir === 'art' ? '' : '<span class="zh-hint">click or <span class="kbd">Space</span></span>'}</div>`}</div>
+      ${s.flipped ? deBack(c) : `<div class="zh-front"><span class="zh-lbl">${({ no: 'Meaning', listen: 'Listen', type: 'Type the German', forms: 'Verb forms', plural: 'Plural', art: 'Article' })[dir] || (ex ? 'In context' : 'Wort')}</span>${front}${dir === 'art' ? '' : '<span class="zh-hint">click or <span class="kbd">Space</span></span>'}</div>`}</div>
     ${deRateHtml()}
     <p class="muted small zh-keys"><span class="kbd">Space</span> flip · <span class="kbd">1</span>–<span class="kbd">4</span> rate · <span class="kbd">S</span> listen · <span class="kbd">←</span> undo. ${s.until ? `A card leaves the set when its score reaches ${deLearnAt()}.` : `"Don't know" brings the card back later in this set.`}</p></div>`;
   if (keep && s.flipped) deToCard(); else window.scrollTo({ top: 0, behavior: 'instant' });
   if (!s.flipped && dir === 'listen' && s.spoken !== s.ids[s.i] + '|' + s.i) { s.spoken = s.ids[s.i] + '|' + s.i; deSpeak(deBare(c.w), true); }
-  if (!s.flipped && dir === 'type') { const t = $('#de-type'); if (t) t.focus({ preventScroll: true }); }
+  if (!s.flipped && deIsTyped(dir)) { const t = $('#de-type'); if (t) t.focus({ preventScroll: true }); }
 }
 function deTypeCheck() {
   const c = DS && DE.byId.get(DS.ids[DS.i]); if (!c || DS.flipped) return;
-  const v = (($('#de-type') || {}).value || '').trim();
-  DS.typed = Object.assign({ id: c.id, v }, deCheckType(v, c));
+  const v = (($('#de-type') || {}).value || '').trim(), dir = deCardDir(c);
+  const res = dir === 'plural' ? deCheckPlural(v, c) : dir === 'forms' ? deCheckForms(v, c) : deCheckType(v, c);
+  DS.typed = Object.assign({ id: c.id, v, kind: dir }, res);
   DS.flipped = true; deSave(); dePlay(true);
 }
 function deArtPick(a) {
-  const c = DS && DE.byId.get(DS.ids[DS.i]); if (!c || DS.flipped) return;
+  const c = DS && DE.byId.get(DS.ids[DS.i]); if (!c || DS.flipped || !deHasGender(c)) return;
   const ok = c.art === a;
   DS.typed = { id: c.id, v: a, ok, art: !ok, kind: 'art', sug: ok ? 2 : 0 };
   DS.flipped = true; deSave(); dePlay(true);
 }
 function deFlip() {
   if (!DS || !$('.de-play')) return;
-  if (!DS.flipped && deDir() === 'type') return deTypeCheck();
-  if (!DS.flipped && deDir() === 'art') return;
+  const dir = deCardDir(DE.byId.get(DS.ids[DS.i]));
+  if (!DS.flipped && deIsTyped(dir)) return deTypeCheck();
+  if (!DS.flipped && dir === 'art') return;
   DS.flipped = !DS.flipped; deSave(); dePlay(true);
 }
 function deToCard() {
@@ -389,6 +493,7 @@ function deEnd() {
       ${miss.length ? `<button class="btn" data-de="redo-missed">Again: the ${miss.length} I missed</button>` : ''}
       <a class="btn ghost" href="#/de">Back</a></div>
     <p class="small muted" style="margin-top:10px">${s.o.today ? (() => { const t = deToday(); return t.cards.length ? `${t.rev} review${t.rev === 1 ? '' : 's'} and ${t.fresh} new word${t.fresh === 1 ? '' : 's'} left for today.` : 'Nothing more for today.'; })()
+      : s.until ? (() => { const n = dePool(s.o).length; return n ? `${n} matching card${n === 1 ? '' : 's'} still to ${deRefresh(s.o) ? 'answer right' : 'learn'} today.` : (() => { const u = deUntilCounts(s.o); return `All ${u.total} matching cards are learned${u.waiting ? ` or waiting for tomorrow (${u.waiting})` : ''}.`; })(); })()
       : left ? `${left} matching card${left === 1 ? '' : 's'} not yet in this run.` : 'Every matching card has been in a set; the next set starts over.'}</p></div>`;
 }
 
@@ -404,10 +509,28 @@ function deSheetClose() { const el = document.getElementById('de-sheet'); if (el
 // a word in a text -> { card, gloss }: the text's glossary first (it knows the lemma), then the deck's word forms,
 // then common endings taken off (schönen -> schön, macht -> machen)
 function deFind(form) {
-  const g = DE.cur && DE.cur.glossary || {}, low = form.toLowerCase();
-  const gl = g[form] || g[low] || g[form.charAt(0).toUpperCase() + form.slice(1)] || null;
-  const byLemma = l => l ? DE.forms.get(deBare(l).toLowerCase().replace(/^(der|die|das) /, '')) : null;
-  let c = gl && (gl.id && DE.byId.get(gl.id) || byLemma(gl.lemma)) || DE.forms.get(low);
+  const g = DE.cur && DE.cur.glossary || {}, low = form.toLowerCase(), cap = form.charAt(0).toUpperCase() + form.slice(1);
+  const isCap = form && form[0] === form[0].toUpperCase() && form[0] !== form[0].toLowerCase();
+  const gl = g[form] || g[low] || g[cap] || null;
+  const byLemma = l => {
+    if (!l) return null;
+    const bare = deBare(l).replace(/^(der|die|das) /i, '');
+    return DE.formsExact.get(bare) || DE.forms.get(bare.toLowerCase());
+  };
+  let c = gl && (gl.id && DE.byId.get(gl.id) || byLemma(gl.lemma))
+    || DE.formsExact.get(form)
+    || (isCap ? DE.formsExact.get(low) : null);
+  if (!c) {
+    for (const e of ['en', 'er', 'es', 'em', 'e', 'n', 's', 'st', 'et', 't', 'te', 'ten', 'test']) {
+      if (low.length - e.length < 3 || !low.endsWith(e)) continue;
+      const st = low.slice(0, -e.length), stCap = st.charAt(0).toUpperCase() + st.slice(1);
+      c = isCap
+        ? (DE.formsExact.get(stCap) || DE.formsExact.get(st) || DE.formsExact.get(st + 'en') || DE.formsExact.get(st + 'n'))
+        : (DE.formsExact.get(st) || DE.formsExact.get(st + 'en') || DE.formsExact.get(st + 'n'));
+      if (c) break;
+    }
+  }
+  if (!c) c = DE.forms.get(low);
   if (!c) for (const e of ['en', 'er', 'es', 'em', 'e', 'n', 's', 'st', 'et', 't', 'te', 'ten', 'test']) {
     if (low.length - e.length < 3 || !low.endsWith(e)) continue;
     const st = low.slice(0, -e.length);
@@ -552,7 +675,7 @@ function deCountLine() {
     if (!u.left) return u.total ? `All ${u.total} ${deRefresh(o) ? 'answered right today' : 'learned'}${u.waiting ? ` · ${u.waiting} waiting for tomorrow` : ''}` : 'No cards match';
     return `${u.left} of ${u.total} still to ${deRefresh(o) ? 'answer right' : 'learn'}${u.refresh && !deRefresh(o) ? ` (${u.refresh} learned, to answer right once)` : ''}${u.waiting ? ` · ${u.waiting} waiting for tomorrow` : ''} · ${sets(u.left)}`;
   }
-  return `${n} ${o.nouns ? 'noun' : 'card'}${n === 1 ? '' : 's'} match${n === 1 ? 'es' : ''}${n ? ' · ' + sets(n) : ''}`;
+  return `${n} ${o.nouns ? 'noun' : o.verbs ? 'verb' : o.plurals ? 'noun with plural' : 'card'}${n === 1 ? '' : 's'} match${n === 1 ? 'es' : ''}${n ? ' · ' + sets(n) : ''}`;
 }
 function deRefreshCount() { const el = $('#de-count'); if (el) el.textContent = deCountLine(); }
 function deTodayHtml() {
@@ -593,7 +716,7 @@ function deHome() {
           <label>Cards ${sel('filter', [['all', 'All'], ['learning', 'Not learned yet'], ['learned', 'Learned'], ['weak', 'Weak'], ['due', 'Due for review'], ['new', 'New (never reviewed)'], ['flagged', 'Flagged'], ['nouns', 'Nouns only'], ['verbs', 'Verbs only']], o.filter)}</label>
           <label class="zh-weakmin" ${o.filter === 'weak' ? '' : 'hidden'}>Weak from <input type="range" min="0.1" max="0.8" step="0.05" value="${o.weakMin}" data-dc="weakmin"> <span id="de-wm">${Math.round(o.weakMin * 100)}%</span></label>
           <label>Order ${sel('order', [['weak', 'Weakest first'], ['due', 'Most overdue first'], ['random', 'Random']], o.order)}</label>
-          <label>Show ${sel('dir', [['de', 'German → meaning'], ['no', 'Norwegian → German'], ['type', 'Norwegian → type the German'], ['art', 'Article drill: der, die or das'], ['listen', 'Listen → meaning']], deDir())}</label>
+          <label>Show ${sel('dir', [['de', 'German → meaning'], ['no', 'Norwegian → German'], ['type', 'Norwegian → type the German'], ['art', 'Article drill: der, die or das'], ['forms', 'Verb forms: Präteritum & Perfekt'], ['plural', 'Plural drill: die …'], ['listen', 'Listen → meaning']], deDir())}</label>
           <label title="Show the word inside one of Goethe's example sentences (German → meaning only)"><input type="checkbox" data-dc="example" ${UI.deExample ? 'checked' : ''}> Example sentence on the front</label>
           <label title="Plural and verb forms on the front (German → meaning)"><input type="checkbox" data-dc="formsfront" ${UI.deFormsFront ? 'checked' : ''}> Plural and forms on the front</label>
           <label title="The set keeps going round; each card leaves when its score reaches the learned line. Learned cards come after the others and leave on a right answer; a miss brings them back in the set and still marks them weak"><input type="checkbox" data-dc="until" ${UI.deUntil ? 'checked' : ''}> Repeat until learned</label>
@@ -615,6 +738,12 @@ function deHome() {
 }
 
 /* ---------- reader ---------- */
+function deAdoptTexts() {
+  if (window.STUDYHUB_STATIC) return;
+  const z = deP(); let n = 0;
+  for (const t of DE.fileTexts) if (t && t.id && Array.isArray(t.paragraphs) && !z.texts[t.id]) { z.texts[t.id] = Object.assign({}, t, { t: Date.now() }); n++; }
+  if (n) saveP();
+}
 function deTexts() {
   const z = deP(), out = new Map();
   DE.fileTexts.forEach(t => { if (t && t.id && Array.isArray(t.paragraphs)) out.set(t.id, Object.assign({ src: 'file' }, t)); });
@@ -788,8 +917,12 @@ function viewDe(r) {
 function deRedraw() { const y = scrollY; viewDe(parseRoute()); window.scrollTo(0, y); }
 
 /* ---------- events (own listeners, data-de / data-dc attributes) ---------- */
-let deTapEl = null, deTapAt = 0, deTap = null;
-document.addEventListener('pointerdown', ev => { const el = ev.isPrimary && ev.target.closest && ev.target.closest('span[data-de]'); deTap = el ? { x: ev.clientX, y: ev.clientY, t: Date.now(), el } : null; }, true);
+let deTapEl = null, deTapAt = 0, deTap = null, deCardTap = null;
+document.addEventListener('pointerdown', ev => {
+  const el = ev.isPrimary && ev.target.closest && ev.target.closest('span[data-de]');
+  deTap = el ? { x: ev.clientX, y: ev.clientY, t: Date.now(), el } : null;
+  deCardTap = ev.isPrimary && ev.target.closest && ev.target.closest('.de-play.front') ? { x: ev.clientX, y: ev.clientY, t: Date.now(), el: ev.target } : null;
+}, true);
 document.addEventListener('pointerup', ev => {
   const s = deTap; deTap = null;
   if (s && Math.hypot(ev.clientX - s.x, ev.clientY - s.y) <= 10 && Date.now() - s.t <= 600) {
@@ -800,8 +933,11 @@ document.addEventListener('pointerup', ev => {
 }, true);
 // a tap on a plain part of the card flips it (phones send no click there)
 document.addEventListener('pointerup', ev => {
-  if (!DS || DS.flipped || !ev.target.closest || !ev.target.closest('.de-play.front') || ev.target.closest('a,button,input,textarea,select,label,summary')) return;
-  if (deDir() === 'art' || deDir() === 'type') return;
+  const s = deCardTap; deCardTap = null;
+  if (!s || Math.hypot(ev.clientX - s.x, ev.clientY - s.y) > 10 || Date.now() - s.t > 600) return;
+  if (!DS || DS.flipped || !s.el.closest || !s.el.closest('.de-play.front') || s.el.closest('a,button,input,textarea,select,label,summary')) return;
+  const dir = deCardDir(DE.byId.get(DS.ids[DS.i]));
+  if (dir === 'art' || deIsTyped(dir)) return;
   deTapAt = Date.now(); deTapEl = null; deFlip();
 });
 document.addEventListener('click', ev => {
@@ -820,8 +956,8 @@ function deAct(el, ev) {
     case 'start': deStart(deOpts()); break;
     case 'next-set': deNext(); break;
     case 'undo': deUndo(); break;
-    case 'today': { const T = deToday(); if (!T.cards.length) { toast('Nothing due today'); break; } deStart({ ids: T.cards.map(c => c.id), order: 'keep', title: 'Today', today: true }); break; }
-    case 'drill-hard': deStart({ ids: deStatsData().hard.map(([c]) => c.id), order: 'keep', title: 'Hardest words' }); break;
+    case 'today': { const T = deToday(); if (!T.cards.length) { toast('Nothing due today'); break; } deStart({ ids: T.cards.map(c => c.id), order: 'keep', title: 'Today', today: true, nouns: deDir() === 'art', verbs: deDir() === 'forms', plurals: deDir() === 'plural' }); break; }
+    case 'drill-hard': deStart({ ids: deStatsData().hard.map(([c]) => c.id), order: 'keep', title: 'Hardest words', nouns: deDir() === 'art', verbs: deDir() === 'forms', plurals: deDir() === 'plural' }); break;
     case 'redo-missed': deStart({ ids: DS.missed.slice(), order: 'random', title: 'missed', nouns: DS.o.nouns, from: DS.o.from || { o: DS.o, seen: DS.seen, setNo: DS.setNo } }); break;
     case 'known': { const cs = DE.cards.filter(c => deInCats(c) && !deRec(c)); if (!cs.length || !confirm(`Count ${cs.length} ticked word${cs.length === 1 ? '' : 's'} you have never reviewed as learned? Each comes back once within six weeks as a check.`)) break;
       const n = deMarkKnown(cs); toast(`${n} words marked as known`); deRedraw(); break; }
@@ -837,7 +973,7 @@ function deAct(el, ev) {
       el.classList.toggle('warnbtn', on); el.classList.toggle('ghost', !on); el.textContent = on ? '⚑ Flagged' : '⚑ Flag' + (el.closest('.zh-card') ? ' word' : ''); toast(on ? 'Word flagged' : 'Flag removed'); break; }
     case 'add-word': { const w = d.w, m = /^(der|die|das) (.+)$/.exec(w), id = 'reader:' + w; deP().added[id] = { w, lemma: m ? m[2] : w, art: m ? m[1] : '', no: d.no, en: d.en, t: Date.now() }; saveP(); deSetDeck(DE.deck); toast('Added to your deck (category "From reader")'); deSheetClose(); break; }
     case 'para-tr': { const p = $('#de-tr-' + d.i); if (p) { p.classList.toggle('on'); el.textContent = p.classList.contains('on') ? 'Hide' : 'Norsk'; } break; }
-    case 'drill-text': { const t = DE.cur; if (t) deStart({ ids: (t.targets || []).filter(id => DE.byId.get(id)), order: 'weak', title: t.title }); break; }
+    case 'drill-text': { const t = DE.cur; if (t) deStart({ ids: (t.targets || []).filter(id => DE.byId.get(id)), order: 'weak', title: t.title, nouns: deDir() === 'art', verbs: deDir() === 'forms', plurals: deDir() === 'plural' }); break; }
     case 'text-del': { if (!confirm('Delete this text?')) break; deP().texts[d.id] = { t: Date.now(), del: true }; saveP(); go('#/de/read'); break; }
     case 'gen-copy': { const b = deBuildPrompt(); if (!b) { toast('No words to practise yet - review some cards first'); break; }
       DE.prompt = b.prompt; const ta = $('#de-prompt'); if (ta) { ta.value = b.prompt; ta.hidden = false; }
@@ -885,7 +1021,7 @@ document.addEventListener('keydown', ev => {
   if (tag === 'input' || tag === 'textarea' || tag === 'select' || ev.metaKey || ev.ctrlKey || ev.altKey) return;
   const undoKey = ev.key === 'ArrowLeft' || ev.key.toLowerCase() === 'u';
   if (DS.i >= DS.ids.length) { if (ev.key === 'Enter') { ev.preventDefault(); deNext(); } else if (undoKey && deCanUndo()) { ev.preventDefault(); deUndo(); } return; }
-  if (!DS.flipped && deDir() === 'art' && /^[1-3]$/.test(ev.key)) { ev.preventDefault(); deArtPick(['der', 'die', 'das'][+ev.key - 1]); }
+  if (!DS.flipped && deCardDir(DE.byId.get(DS.ids[DS.i])) === 'art' && /^[1-3]$/.test(ev.key)) { ev.preventDefault(); deArtPick(['der', 'die', 'das'][+ev.key - 1]); }
   else if (ev.key === 'Enter' && DS.flipped && DS.typed) { ev.preventDefault(); deRateCur(DS.typed.sug); }
   else if (ev.key === ' ' || ev.key === 'Enter') { ev.preventDefault(); deFlip(); }
   else if (DS.flipped && /^[1-4]$/.test(ev.key)) { ev.preventDefault(); deRateCur(+ev.key - 1); }
