@@ -149,16 +149,31 @@ body.top-hidden .nb-bar{top:8px}
 .nb-title{font:inherit;font-weight:700;font-size:.98rem;border:1px solid transparent;background:transparent;color:var(--text);padding:4px 8px;border-radius:8px;min-width:110px;max-width:220px}
 .nb-title:hover,.nb-title:focus{border-color:var(--border);background:var(--bg)}
 .nb-grp{display:inline-flex;align-items:center;gap:3px;padding:2px;background:var(--surface2);border-radius:10px;border:1px solid var(--border)}
-.nb-tbtn{border:0;background:transparent;color:var(--text);padding:6px 10px;border-radius:8px;cursor:pointer;font-size:.86rem;line-height:1.1;min-height:34px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.nb-tbtn{border:0;background:transparent;color:var(--text);padding:6px 10px;border-radius:8px;cursor:pointer;font-size:.85rem;line-height:1.1;min-height:34px;display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.nb-tbtn svg,.lib-ic{width:15px;height:15px;flex:none;display:inline-block;vertical-align:-2px}
 .nb-tbtn:hover{background:color-mix(in srgb,var(--text) 8%,transparent)}
 .nb-tbtn.on{background:var(--accent);color:#fff;font-weight:600}
 .nb-tbtn:disabled{opacity:.38;cursor:default}
 .nb-swatch{width:24px;height:24px;border-radius:50%;border:2px solid transparent;cursor:pointer;padding:0;display:inline-grid;place-items:center;background:transparent;position:relative}
 .nb-swatch i{width:16px;height:16px;border-radius:50%;display:block;border:1px solid rgba(128,128,128,.35)}
 .nb-swatch.on{border-color:var(--accent);transform:scale(1.1)}
+.nb-swatch-add{width:24px;height:24px;border-radius:50%;border:1.5px dashed var(--muted);background:transparent;color:var(--muted);cursor:pointer;display:inline-grid;place-items:center;font-size:.9rem;line-height:1;padding:0}
+.nb-swatch-add:hover{border-color:var(--accent);color:var(--accent)}
 .nb-sz{width:30px;height:30px;border-radius:8px;border:0;background:transparent;cursor:pointer;display:inline-grid;place-items:center}
 .nb-sz i{border-radius:50%;background:var(--text);display:block}
 .nb-sz.on{background:var(--accent-soft);outline:1.5px solid var(--accent)}
+.nb-pop-wrap{position:relative}
+.nb-pop{position:absolute;top:calc(100% + 8px);right:0;z-index:40;width:min(310px,90vw);background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow);padding:12px 14px;display:flex;flex-direction:column;gap:12px}
+.nb-pop[hidden]{display:none}
+.nb-pop-row{display:flex;align-items:center;gap:10px;font-size:.84rem}
+.nb-pop-row label{min-width:70px;color:var(--muted)}
+.nb-pop-row input[type="range"]{flex:1;accent-color:var(--accent)}
+.nb-pop-val{min-width:42px;text-align:right;font-family:var(--mono);font-size:.78rem;color:var(--muted)}
+.nb-pop-swatches{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.nb-pop-chip{display:inline-flex;align-items:center;gap:4px;padding:3px 6px 3px 4px;border:1px solid var(--border);border-radius:99px;font-size:.76rem;background:var(--surface2)}
+.nb-pop-chip i{width:13px;height:13px;border-radius:50%;display:block;border:1px solid rgba(128,128,128,.35)}
+.nb-pop-chip button{border:0;background:none;color:var(--muted);cursor:pointer;padding:0 2px;font-size:.85rem;line-height:1}
+.nb-pop-chip button:hover{color:var(--bad)}
 .nb-pages{display:flex;flex-direction:column;align-items:center;gap:18px;padding-bottom:60px}
 .nb-page-wrap{width:min(100%,860px);position:relative}
 .nb-page{position:relative;width:100%;aspect-ratio:820 / 1120;border-radius:10px;overflow:hidden;border:1px solid var(--border);box-shadow:var(--shadow);background:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:pan-x pan-y pinch-zoom}
@@ -1571,7 +1586,7 @@ let U = Object.assign({ courses: [], lectures: [], fixes: {} }, ls.get(LS_USER, 
 const saveP = () => { ls.set(LS_PROGRESS, P); syncSoon(); ghSoon(); };
 /* layout choices (course menu hidden, slides/notes split) stay on this device - never synced */
 const LS_UI = 'studyhub.ui.v1', SPLIT_DEFAULT = 1.25 / 2.25;
-const UI = Object.assign({ side: false, split: SPLIT_DEFAULT, batch: 20, studyMinutes: 20, studyCourse: 'all', studyTopics: null, studyTopicCourse: 'all', examSource: 'mixed', libDark: 'auto', libZoom: 1, nbDark: 'auto', nbFinger: false }, ls.get(LS_UI, {}));
+const UI = Object.assign({ side: false, split: SPLIT_DEFAULT, batch: 20, studyMinutes: 20, studyCourse: 'all', studyTopics: null, studyTopicCourse: 'all', examSource: 'mixed', libZoom: 1, nbFinger: false, nbPenColors: null, nbHiColors: null, nbPenSize: 2.6, nbHiSize: 22, nbHiAlpha: 0.34, nbPressure: 0.7 }, ls.get(LS_UI, {}));
 const saveUI = () => ls.set(LS_UI, UI);
 const splitStyle = () => `--sl:${UI.split.toFixed(3)}fr;--sr:${(1 - UI.split).toFixed(3)}fr`;
 function applySplit(f) {
@@ -4806,20 +4821,21 @@ function handleClick(ev) {
     case 'lib-search-toggle': libToggleSearch(); break;
     case 'lib-search-step': libSearchStep(+d.d); break;
     case 'lib-search-go': libSearchJump(+d.i); break;
-    case 'lib-dark': libToggleDark(); break;
     case 'lib-zoom': libZoomAction(d.z); break;
     case 'nb-new': nbCreate(d.paper); break;
     case 'nb-del': nbDelete(d.id); break;
     case 'nb-import-btn': { const f = $('#nb-import-file'); if (f) f.click(); break; }
     case 'nb-tool': nbSetTool(d.t); break;
     case 'nb-color': nbSetColor(d.c); break;
+    case 'nb-color-add': { const inp = $('#nb-color-pick'); if (inp) inp.click(); break; }
+    case 'nb-color-rm': nbRemoveColor(d.c); break;
+    case 'nb-style-reset': nbResetStyle(); break;
+    case 'nb-style-toggle': nbToggleStylePop(); break;
     case 'nb-size': nbSetSize(+d.s); break;
     case 'nb-undo': nbUndo(); break;
     case 'nb-redo': nbRedo(); break;
     case 'nb-paper': nbSetPaper(d.p); break;
-    case 'nb-dark': nbToggleDark(); break;
     case 'nb-finger': nbToggleFinger(); break;
-    case 'nb-add-page': nbAddPage(); break;
     case 'nb-del-page': nbDelPage(+d.i); break;
     case 'nb-export': nbExportJson(); break;
     case 'nb-print': nbPrint(); break;
@@ -4910,7 +4926,6 @@ document.addEventListener('keydown', ev => {
     if (ev.key === 'ArrowRight' || ev.key === 'PageDown') { ev.preventDefault(); libStepPage(1); return; }
     if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') { ev.preventDefault(); libStepPage(-1); return; }
     if (k === 't') { ev.preventDefault(); libToggleToc(); return; }
-    if (k === 'd') { ev.preventDefault(); libToggleDark(); return; }
     if (ev.key === 'Escape') { libToggleSearch(false); libToggleToc(false); }
   }
   if (ev.key === '[' && !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey) { ev.preventDefault(); toggleSidebar(); return; }
@@ -6054,26 +6069,19 @@ function ctxFilterOk() {
     return (_ctxFilterOk = g.getImageData(0, 0, 1, 1).data[0] < 128);
   } catch (e) { return (_ctxFilterOk = false); }
 }
-const libInvertOn = () => UI.libDark === 'on' ? true : UI.libDark === 'off' ? false : isDark();
+const libInvertOn = () => isDark();
 function libApplyDark() {
   const st = $('#lib-stage'); if (!st) return;
   const on = libInvertOn(), baked = ctxFilterOk();
   st.classList.toggle('invert', on);
   st.classList.toggle('css-inv', on && !baked);
-  const btn = $('[data-action="lib-dark"]');
-  if (btn) { btn.textContent = on ? '☀ Light pages' : '☾ Dark pages'; btn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
-  // When baking dark mode into canvas pixels (zero CSS filter lag while scrolling), refresh visible canvases on toggle
+  // When baking dark mode into canvas pixels (zero CSS filter lag while scrolling), refresh visible canvases on theme change
   if (baked && LR.box && LR.doc) {
     const gen = LR.gen, want = on ? '1' : '0';
     LR.box.querySelectorAll('.pg').forEach(d => {
       if (d.dataset.r && d.dataset.inv !== want) { d.dataset.r = ''; renderLibPage(LR.doc, d, gen); }
     });
   }
-}
-function libToggleDark() {
-  UI.libDark = libInvertOn() ? 'off' : 'on';
-  saveUI();
-  libApplyDark();
 }
 function libSavePos(id, p, n, immediate) {
   if (!id || !p || !n) return;
@@ -6337,20 +6345,19 @@ async function viewReadOpen(id) {
   main.innerHTML = `<div class="lib-bar">
       <a class="btn sm" href="#/read" title="Back to library">← Reading</a>
       <span class="lib-bar-title" title="${esc(it.name)}">${esc(it.name)}</span>
-      <button class="btn sm ghost" id="lib-toc-btn" data-action="lib-toc" title="Table of contents (press T)" hidden>☰ Contents</button>
+      <button class="btn sm ghost" id="lib-toc-btn" data-action="lib-toc" title="Table of contents (press T)" hidden><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg> Contents</button>
       <div class="lib-pgctl">
         <button class="btn sm ghost" data-action="lib-pg" data-d="-1" title="Previous page (←)" aria-label="Previous page">‹</button>
         <input type="number" id="lib-pg-in" class="lib-page-in" min="1" value="${startPage}" aria-label="Current page">
         <span class="small muted">/ <span id="lib-pg-tot">…</span></span>
         <button class="btn sm ghost" data-action="lib-pg" data-d="1" title="Next page (→)" aria-label="Next page">›</button>
       </div>
-      <button class="btn sm ghost" data-action="lib-search-toggle" title="Search inside PDF (press /)">⌕ Search</button>
-      <button class="btn sm ghost" data-action="lib-dark" title="Invert page colours for dark reading (press D)" aria-pressed="${inv ? 'true' : 'false'}">${inv ? '☀ Light pages' : '☾ Dark pages'}</button>
+      <button class="btn sm ghost" data-action="lib-search-toggle" title="Search inside PDF (press /)"><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Search</button>
       <div class="lib-pgctl">
         <button class="btn sm ghost" data-action="lib-zoom" data-z="-" title="Zoom out" aria-label="Zoom out">−</button>
         <span class="small muted" id="lib-z-lbl" style="min-width:38px;text-align:center">${Math.round((UI.libZoom || 1) * 100)}%</span>
         <button class="btn sm ghost" data-action="lib-zoom" data-z="+" title="Zoom in" aria-label="Zoom in">+</button>
-        <button class="btn sm ghost" data-action="lib-zoom" data-z="0" title="Fit to width" aria-label="Fit to width">⤢</button>
+        <button class="btn sm ghost" data-action="lib-zoom" data-z="0" title="Fit to width" aria-label="Fit to width">Fit</button>
       </div>
       ${rawBtn}
       <div class="lib-pbar"><i id="lib-pbar" style="width:0%"></i></div>
@@ -6713,10 +6720,24 @@ const NB_PEN_SIZES = [1.6, 2.6, 4.2, 6.8];
 const NB_HI_SIZES = [14, 22, 32];
 const NB_PAPERS = [['lined', 'Lined'], ['grid', 'Grid'], ['dotted', 'Dotted'], ['blank', 'Blank']];
 
+const NB_IC = {
+  pen: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
+  hi: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/></svg>',
+  eraser: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>',
+  lasso: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3 2.5" stroke-linecap="round"><ellipse cx="12" cy="11" rx="8" ry="6"/><path d="M10 17c-1 2 0 4 2 4" stroke-dasharray="none"/></svg>',
+  undo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+  redo: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>',
+  sliders: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2.2" fill="var(--surface)"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="15" cy="17" r="2.2" fill="var(--surface)"/></svg>',
+  pencil: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>',
+  finger: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 11V5a2 2 0 0 0-4 0v9l-1.5-1.5a2 2 0 0 0-2.8 2.8L8 20h9a3 3 0 0 0 3-3v-5a2 2 0 0 0-4 0v-1a2 2 0 0 0-4 0Z"/></svg>'
+};
+
 const NB = {
   serverOk: false, list: [], path: '',
   cur: null, dirty: false, saveT: 0, saving: false,
-  tool: 'pen', penColor: 'ink', hiColor: 'yellow', penSize: 2.6, hiSize: 22,
+  tool: 'pen', penColor: 'ink', hiColor: 'yellow',
+  penSize: Number(UI.nbPenSize) || 2.6, hiSize: Number(UI.nbHiSize) || 22,
+  styleOpen: false,
   undo: [], redo: [],
   active: null, // active pointer stroke / eraser / lasso
   penDown: false,
@@ -6725,12 +6746,19 @@ const NB = {
   pages: []     // per-page DOM refs { wrap, el, base, live, bctx, lctx, dpr }
 };
 
-const nbColorHex = (tool, cid, dark) => {
-  const pal = tool === 'hi' ? NB_HI_COLORS : NB_PEN_COLORS;
-  const c = pal.find(x => x.id === cid) || pal[0];
-  return dark ? c.dark : c.light;
-};
-const nbDarkOn = () => UI.nbDark === 'on' ? true : UI.nbDark === 'off' ? false : isDark();
+function nbPalette(tool) {
+  const isHi = tool === 'hi';
+  const custom = isHi ? UI.nbHiColors : UI.nbPenColors;
+  const base = isHi ? NB_HI_COLORS : NB_PEN_COLORS;
+  return Array.isArray(custom) && custom.length ? custom : base;
+}
+function nbColorHex(tool, cid, dark) {
+  if (typeof cid === 'string' && /^#[0-9a-f]{3,8}$/i.test(cid)) return cid;
+  const pal = nbPalette(tool);
+  const c = pal.find(x => x.id === cid) || (tool === 'hi' ? NB_HI_COLORS : NB_PEN_COLORS).find(x => x.id === cid) || pal[0];
+  return c ? (dark ? (c.dark || c.light) : (c.light || c.dark)) : (dark ? '#edf0f7' : '#161a23');
+}
+const nbDarkOn = () => isDark();
 const nbLocalIdx = () => { const a = ls.get(LS_NBLIST, []); return Array.isArray(a) ? a : []; };
 const saveNbLocalIdx = arr => ls.set(LS_NBLIST, arr);
 const nbUid = () => 'nb_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
@@ -6847,7 +6875,7 @@ function renderNbList() {
     return;
   }
   list.innerHTML = NB.list.map(it => `<div class="lib-row">
-    <span class="code">✎</span>
+    <span class="code">NB</span>
     <a style="flex:1;min-width:160px" href="#/notes/${encodeURIComponent(it.id)}"><b>${esc(it.title)}</b></a>
     <div class="lib-meta">
       <span class="lib-badge">${esc(it.paper || 'lined')}</span>
@@ -6906,41 +6934,79 @@ async function viewNoteOpen(id) {
     return;
   }
   if (!nb.pages || !nb.pages.length) nb.pages = [{ id: nbUid(), strokes: [] }];
-  NB.cur = nb; NB.undo = []; NB.redo = []; NB.lasso = null; NB.dirty = false;
+  // Always keep a blank page ready at the bottom if the last page already has writing
+  if (nb.pages[nb.pages.length - 1].strokes && nb.pages[nb.pages.length - 1].strokes.length) {
+    nb.pages.push({ id: nbUid(), strokes: [] });
+  }
+  NB.cur = nb; NB.undo = []; NB.redo = []; NB.lasso = null; NB.dirty = false; NB.styleOpen = false;
   document.title = 'StudyHub · ' + nb.title;
   renderNbEditor();
 }
 
+function nbStylePopHtml() {
+  const isHi = NB.tool === 'hi', dark = nbDarkOn(), pal = nbPalette(isHi ? 'hi' : 'pen');
+  const sz = isHi ? NB.hiSize : NB.penSize;
+  const minSz = isHi ? 6 : 0.6, maxSz = isHi ? 48 : 14, stepSz = isHi ? 1 : 0.2;
+  const alphaPct = Math.round((Number(UI.nbHiAlpha) || 0.34) * 100);
+  const prPct = Math.round((UI.nbPressure === undefined ? 0.7 : Number(UI.nbPressure)) * 100);
+  return `<div class="nb-pop" id="nb-style-pop"${NB.styleOpen ? '' : ' hidden'}>
+    <div style="display:flex;align-items:center;justify-content:space-between">
+      <b style="font-size:.88rem">${isHi ? 'Highlighter style' : 'Pen style'}</b>
+      <button class="btn sm ghost" data-action="nb-style-reset" title="Restore default colours and widths">Reset</button>
+    </div>
+    <div class="nb-pop-row">
+      <label for="nb-sz-rng">Width</label>
+      <input type="range" id="nb-sz-rng" min="${minSz}" max="${maxSz}" step="${stepSz}" value="${sz}">
+      <span class="nb-pop-val" id="nb-sz-val">${isHi ? Math.round(sz) : Number(sz).toFixed(1)}px</span>
+    </div>
+    ${isHi ? `<div class="nb-pop-row">
+      <label for="nb-alpha-rng">Opacity</label>
+      <input type="range" id="nb-alpha-rng" min="15" max="65" step="1" value="${alphaPct}">
+      <span class="nb-pop-val" id="nb-alpha-val">${alphaPct}%</span>
+    </div>` : `<div class="nb-pop-row">
+      <label for="nb-pr-rng">Pressure</label>
+      <input type="range" id="nb-pr-rng" min="0" max="100" step="5" value="${prPct}">
+      <span class="nb-pop-val" id="nb-pr-val">${prPct}%</span>
+    </div>`}
+    <div>
+      <div class="small muted" style="margin-bottom:6px">Colours</div>
+      <div class="nb-pop-swatches">
+        ${pal.map(c => `<span class="nb-pop-chip"><i style="background:${dark ? (c.dark || c.light) : (c.light || c.dark)}"></i><span>${esc(c.name || c.id)}</span>${pal.length > 1 && c.id !== 'ink' ? `<button data-action="nb-color-rm" data-c="${esc(c.id)}" title="Remove colour" aria-label="Remove colour">×</button>` : ''}</span>`).join('')}
+        <button class="btn sm" data-action="nb-color-add">+ Add colour</button>
+      </div>
+    </div>
+  </div>`;
+}
+
 function nbToolbarHtml() {
   const nb = NB.cur, dark = nbDarkOn();
-  const pal = NB.tool === 'hi' ? NB_HI_COLORS : NB_PEN_COLORS;
-  const curCol = NB.tool === 'hi' ? NB.hiColor : NB.penColor;
-  const sizes = NB.tool === 'hi' ? NB_HI_SIZES : NB_PEN_SIZES;
-  const curSz = NB.tool === 'hi' ? NB.hiSize : NB.penSize;
+  const isHi = NB.tool === 'hi';
+  const pal = nbPalette(isHi ? 'hi' : 'pen');
+  const curCol = isHi ? NB.hiColor : NB.penColor;
+  const sizes = isHi ? NB_HI_SIZES : NB_PEN_SIZES;
+  const curSz = isHi ? NB.hiSize : NB.penSize;
   const styleDim = NB.tool !== 'pen' && NB.tool !== 'hi' ? ' style="opacity:.55"' : '';
   return `<a class="btn sm" href="#/notes" title="Back to Notebooks">← Notes</a>
     <input class="nb-title" id="nb-title" value="${esc(nb.title)}" aria-label="Notebook title">
     <div class="nb-grp" role="toolbar" aria-label="Drawing tools">
-      <button class="nb-tbtn ${NB.tool === 'pen' ? 'on' : ''}" data-action="nb-tool" data-t="pen" title="Pen (pressure sensitive; hold at end to snap straight line)">✎ Pen</button>
-      <button class="nb-tbtn ${NB.tool === 'hi' ? 'on' : ''}" data-action="nb-tool" data-t="hi" title="Highlighter">🖍 Hi</button>
-      <button class="nb-tbtn ${NB.tool === 'eraser' ? 'on' : ''}" data-action="nb-tool" data-t="eraser" title="Stroke eraser (drag across strokes to erase)">⌫ Erase</button>
-      <button class="nb-tbtn ${NB.tool === 'lasso' ? 'on' : ''}" data-action="nb-tool" data-t="lasso" title="Lasso select (circle strokes to move, recolor or delete)">⬚ Lasso</button>
+      <button class="nb-tbtn ${NB.tool === 'pen' ? 'on' : ''}" data-action="nb-tool" data-t="pen" title="Pen (hold at end to snap straight line)">${NB_IC.pen}<span>Pen</span></button>
+      <button class="nb-tbtn ${NB.tool === 'hi' ? 'on' : ''}" data-action="nb-tool" data-t="hi" title="Highlighter">${NB_IC.hi}<span>Hi</span></button>
+      <button class="nb-tbtn ${NB.tool === 'eraser' ? 'on' : ''}" data-action="nb-tool" data-t="eraser" title="Stroke eraser">${NB_IC.eraser}<span>Erase</span></button>
+      <button class="nb-tbtn ${NB.tool === 'lasso' ? 'on' : ''}" data-action="nb-tool" data-t="lasso" title="Lasso select">${NB_IC.lasso}<span>Lasso</span></button>
     </div>
-    <div class="nb-grp" aria-label="Ink colour"${styleDim}>${pal.map(c => `<button class="nb-swatch ${curCol === c.id && !styleDim ? 'on' : ''}" data-action="nb-color" data-c="${c.id}" title="${esc(c.name)}" aria-label="${esc(c.name)}"><i style="background:${dark ? c.dark : c.light}"></i></button>`).join('')}</div>
-    <div class="nb-grp" aria-label="Stroke width"${styleDim}>${sizes.map((s, idx) => `<button class="nb-sz ${curSz === s && !styleDim ? 'on' : ''}" data-action="nb-size" data-s="${s}" title="Size ${idx + 1}" aria-label="Size ${idx + 1}"><i style="width:${Math.min(18, Math.max(5, Math.round(NB.tool === 'hi' ? s * 0.48 : s * 2.2)))}px;height:${Math.min(18, Math.max(5, Math.round(NB.tool === 'hi' ? s * 0.48 : s * 2.2)))}px"></i></button>`).join('')}</div>
+    <div class="nb-grp" aria-label="Ink colour"${styleDim}>${pal.map(c => `<button class="nb-swatch ${curCol === c.id && !styleDim ? 'on' : ''}" data-action="nb-color" data-c="${esc(c.id)}" title="${esc(c.name || c.id)}" aria-label="${esc(c.name || c.id)}"><i style="background:${dark ? (c.dark || c.light) : (c.light || c.dark)}"></i></button>`).join('')}<button class="nb-swatch-add" data-action="nb-color-add" title="Add custom colour" aria-label="Add custom colour">+</button><input type="color" id="nb-color-pick" value="${esc(nbColorHex(isHi ? 'hi' : 'pen', curCol, dark))}" hidden></div>
+    <div class="nb-grp nb-pop-wrap" aria-label="Stroke width"${styleDim}>${sizes.map((s, idx) => `<button class="nb-sz ${Math.abs(curSz - s) < 0.05 && !styleDim ? 'on' : ''}" data-action="nb-size" data-s="${s}" title="Width ${s}px" aria-label="Width ${idx + 1}"><i style="width:${Math.min(18, Math.max(5, Math.round(isHi ? s * 0.48 : s * 2.2)))}px;height:${Math.min(18, Math.max(5, Math.round(isHi ? s * 0.48 : s * 2.2)))}px"></i></button>`).join('')}<button class="nb-tbtn ${NB.styleOpen ? 'on' : ''}" data-action="nb-style-toggle" title="Customize width, opacity, pressure &amp; colours">${NB_IC.sliders}<span id="nb-sz-btnlbl">${isHi ? Math.round(curSz) : Number(curSz).toFixed(1)}</span></button>${nbStylePopHtml()}</div>
     <div class="nb-grp">
-      <button class="nb-tbtn" data-action="nb-undo" ${NB.undo.length ? '' : 'disabled'} title="Undo (⌘Z or two-finger tap)">↶</button>
-      <button class="nb-tbtn" data-action="nb-redo" ${NB.redo.length ? '' : 'disabled'} title="Redo (⇧⌘Z)">↷</button>
+      <button class="nb-tbtn" data-action="nb-undo" ${NB.undo.length ? '' : 'disabled'} title="Undo (Cmd+Z or two-finger tap)" aria-label="Undo">${NB_IC.undo}</button>
+      <button class="nb-tbtn" data-action="nb-redo" ${NB.redo.length ? '' : 'disabled'} title="Redo (Shift+Cmd+Z or three-finger tap)" aria-label="Redo">${NB_IC.redo}</button>
     </div>
     <div class="nb-grp">
       <select id="nb-paper-sel" aria-label="Paper style" style="border:0;background:transparent;padding:4px 6px;font-size:.84rem">
         ${NB_PAPERS.map(([k, lbl]) => `<option value="${k}" ${(nb.paper || 'lined') === k ? 'selected' : ''}>${lbl}</option>`).join('')}
       </select>
-      <button class="nb-tbtn" data-action="nb-dark" title="Toggle dark paper">${dark ? '☀' : '☾'}</button>
-      <button class="nb-tbtn ${UI.nbFinger ? 'on' : ''}" data-action="nb-finger" title="${UI.nbFinger ? 'Finger drawing is ON (turn off for palm rejection + finger scroll)' : 'Apple Pencil only: finger scrolls & pinches (tap to enable finger drawing)'}">${UI.nbFinger ? '☝ Finger' : '✏ Pencil'}</button>
+      <button class="nb-tbtn ${UI.nbFinger ? 'on' : ''}" data-action="nb-finger" title="${UI.nbFinger ? 'Finger drawing is ON (tap to switch back to Pencil-only palm rejection)' : 'Apple Pencil mode: finger scrolls &amp; pinches (tap to allow finger drawing)'}">${UI.nbFinger ? NB_IC.finger + '<span>Finger</span>' : NB_IC.pencil + '<span>Pencil</span>'}</button>
     </div>
-    <button class="btn sm ghost" data-action="nb-add-page" title="Add page">＋ Page</button>
-    <button class="btn sm ghost" data-action="nb-print" title="Print / Save as PDF">⬇ PDF</button>
+    <button class="btn sm ghost" data-action="nb-print" title="Print / Save as PDF">PDF</button>
     <button class="btn sm ghost" data-action="nb-export" title="Export notebook JSON">JSON</button>
     <span class="small muted" id="nb-status" style="margin-left:auto">${NB.dirty ? 'Saving…' : 'Saved'}</span>`;
 }
@@ -6959,49 +7025,96 @@ function nbWireBarEvents() {
   });
   const ps = $('#nb-paper-sel');
   if (ps) ps.addEventListener('change', () => nbSetPaper(ps.value));
+  const cp = $('#nb-color-pick');
+  if (cp) cp.addEventListener('change', () => nbAddColor(cp.value));
+  const sr = $('#nb-sz-rng');
+  if (sr) sr.addEventListener('input', () => {
+    const v = parseFloat(sr.value);
+    if (NB.tool === 'hi') { NB.hiSize = v; UI.nbHiSize = v; } else { NB.penSize = v; UI.nbPenSize = v; }
+    saveUI();
+    const sv = $('#nb-sz-val'), bl = $('#nb-sz-btnlbl');
+    if (sv) sv.textContent = (NB.tool === 'hi' ? Math.round(v) : v.toFixed(1)) + 'px';
+    if (bl) bl.textContent = NB.tool === 'hi' ? Math.round(v) : v.toFixed(1);
+    $$('.nb-sz').forEach(b => b.classList.toggle('on', Math.abs(+b.dataset.s - v) < 0.05));
+  });
+  const ar = $('#nb-alpha-rng');
+  if (ar) ar.addEventListener('input', () => {
+    const pct = parseInt(ar.value, 10) || 34;
+    UI.nbHiAlpha = pct / 100; saveUI();
+    const av = $('#nb-alpha-val'); if (av) av.textContent = pct + '%';
+  });
+  const pr = $('#nb-pr-rng');
+  if (pr) pr.addEventListener('input', () => {
+    const pct = parseInt(pr.value, 10);
+    UI.nbPressure = (isNaN(pct) ? 70 : pct) / 100; saveUI();
+    const pv = $('#nb-pr-val'); if (pv) pv.textContent = Math.round(UI.nbPressure * 100) + '%';
+  });
 }
 
 function renderNbEditor() {
   const nb = NB.cur; if (!nb) return;
   main.innerHTML = `<div class="nb-bar" id="nb-bar">${nbToolbarHtml()}</div>
-    <div class="nb-pages" id="nb-pages"></div>
-    <div class="row nb-add-wrap" style="justify-content:center;margin-bottom:32px">
-      <button class="btn" data-action="nb-add-page">＋ Add another page</button>
-    </div>`;
+    <div class="nb-pages" id="nb-pages"></div>`;
   nbWireBarEvents();
   nbMountPages();
+}
+
+function nbAppendPageDom(idx) {
+  const host = $('#nb-pages'); if (!host || !NB.cur) return;
+  const dark = nbDarkOn(), pal = nbPalette('pen');
+  const wrap = document.createElement('div');
+  wrap.className = 'nb-page-wrap';
+  wrap.innerHTML = `<div class="nb-page${dark ? ' dark-paper' : ''}${UI.nbFinger ? ' finger-on' : ''}" data-pg="${idx}">
+      <canvas class="nb-base"></canvas>
+      <canvas class="nb-live"></canvas>
+      <div class="nb-lasso-bar" id="nb-lbar-${idx}" hidden>
+        ${pal.map(c => `<button class="nb-swatch" data-action="nb-lasso-color" data-c="${esc(c.id)}" title="Recolor ${esc(c.name || c.id)}"><i style="background:${dark ? (c.dark || c.light) : (c.light || c.dark)}"></i></button>`).join('')}
+        <button class="btn sm bad" data-action="nb-lasso-del">Delete</button>
+        <button class="btn sm ghost" data-action="nb-lasso-clear">Done</button>
+      </div>
+    </div>
+    <div class="nb-page-foot">
+      <span class="nb-pg-lbl">Page ${idx + 1} of ${NB.cur.pages.length}</span>
+      <button class="btn sm ghost nb-pg-del" data-action="nb-del-page" data-i="${idx}"${NB.cur.pages.length > 1 ? '' : ' hidden'}>Delete page</button>
+    </div>`;
+  host.appendChild(wrap);
+  const el = wrap.querySelector('.nb-page'), base = wrap.querySelector('.nb-base'), live = wrap.querySelector('.nb-live');
+  const bctx = base.getContext('2d');
+  let lctx;
+  try { lctx = live.getContext('2d', { desynchronized: true }) || live.getContext('2d'); } catch (e) { lctx = live.getContext('2d'); }
+  const pObj = { wrap, el, base, live, bctx, lctx, dpr: 1 };
+  NB.pages[idx] = pObj;
+  nbSizePage(idx);
+  nbBindPageInput(idx);
+}
+
+function nbUpdatePageFooters() {
+  if (!NB.cur) return;
+  const total = NB.cur.pages.length;
+  NB.pages.forEach((pObj, i) => {
+    const lbl = pObj.wrap.querySelector('.nb-pg-lbl');
+    if (lbl) lbl.textContent = `Page ${i + 1} of ${total}`;
+    const del = pObj.wrap.querySelector('.nb-pg-del');
+    if (del) { del.hidden = total <= 1; del.dataset.i = i; }
+  });
+}
+
+function nbEnsureTrailingPage() {
+  if (!NB.cur || !NB.cur.pages.length) return;
+  const last = NB.cur.pages[NB.cur.pages.length - 1];
+  if (last.strokes && last.strokes.length > 0) {
+    const newIdx = NB.cur.pages.length;
+    NB.cur.pages.push({ id: nbUid(), strokes: [] });
+    nbAppendPageDom(newIdx);
+    nbUpdatePageFooters();
+  }
 }
 
 function nbMountPages() {
   const host = $('#nb-pages'); if (!host || !NB.cur) return;
   host.innerHTML = ''; NB.pages = [];
-  const dark = nbDarkOn();
-  NB.cur.pages.forEach((pg, idx) => {
-    const wrap = document.createElement('div');
-    wrap.className = 'nb-page-wrap';
-    wrap.innerHTML = `<div class="nb-page${dark ? ' dark-paper' : ''}${UI.nbFinger ? ' finger-on' : ''}" data-pg="${idx}">
-        <canvas class="nb-base"></canvas>
-        <canvas class="nb-live"></canvas>
-        <div class="nb-lasso-bar" id="nb-lbar-${idx}" hidden>
-          ${NB_PEN_COLORS.map(c => `<button class="nb-swatch" data-action="nb-lasso-color" data-c="${c.id}" title="Recolor ${esc(c.name)}"><i style="background:${dark ? c.dark : c.light}"></i></button>`).join('')}
-          <button class="btn sm bad" data-action="nb-lasso-del">Delete</button>
-          <button class="btn sm ghost" data-action="nb-lasso-clear">Done</button>
-        </div>
-      </div>
-      <div class="nb-page-foot">
-        <span>Page ${idx + 1} of ${NB.cur.pages.length}</span>
-        ${NB.cur.pages.length > 1 ? `<button class="btn sm ghost" data-action="nb-del-page" data-i="${idx}">Delete page</button>` : ''}
-      </div>`;
-    host.appendChild(wrap);
-    const el = wrap.querySelector('.nb-page'), base = wrap.querySelector('.nb-base'), live = wrap.querySelector('.nb-live');
-    let bctx, lctx;
-    bctx = base.getContext('2d');
-    try { lctx = live.getContext('2d', { desynchronized: true }) || live.getContext('2d'); } catch (e) { lctx = live.getContext('2d'); }
-    const pObj = { wrap, el, base, live, bctx, lctx, dpr: 1 };
-    NB.pages.push(pObj);
-    nbSizePage(idx);
-    nbBindPageInput(idx);
-  });
+  NB.cur.pages.forEach((_, idx) => nbAppendPageDom(idx));
+  nbUpdatePageFooters();
 }
 
 function nbSizePage(idx) {
@@ -7063,7 +7176,7 @@ function nbDrawStroke(ctx, s, dark, ox = 0, oy = 0) {
   ctx.save();
   if (ox || oy) ctx.translate(ox, oy);
   if (s.tool === 'hi') {
-    ctx.globalAlpha = dark ? 0.36 : 0.34;
+    ctx.globalAlpha = typeof s.alpha === 'number' ? s.alpha : (dark ? 0.36 : 0.34);
     ctx.globalCompositeOperation = dark ? 'screen' : 'multiply';
     ctx.strokeStyle = hex;
     ctx.lineWidth = s.size || 22;
@@ -7086,10 +7199,15 @@ function nbDrawStroke(ctx, s, dark, ox = 0, oy = 0) {
     ctx.restore();
     return;
   }
-  // Pressure-sensitive smooth calligraphic pen ribbon
+  // Pressure-sensitive smooth calligraphic pen ribbon (pr = 0 uniform monoline, 1 = full pressure sensitivity)
   ctx.fillStyle = hex;
   const baseSz = s.size || 2.6;
-  const rad = p => Math.max(0.65, baseSz * (0.48 + 0.85 * (p > 0 ? p : 0.5)));
+  const prAmt = typeof s.pr === 'number' ? s.pr : 0.7;
+  const rad = p => {
+    const pv = p > 0 ? p : 0.5;
+    const mult = (1 - prAmt) * 0.92 + prAmt * (0.45 + 0.92 * pv);
+    return Math.max(0.55, baseSz * mult);
+  };
   if (pts.length === 1) {
     ctx.beginPath(); ctx.arc(pts[0][0], pts[0][1], rad(pts[0][2]) * 0.65, 0, Math.PI * 2); ctx.fill();
     ctx.restore(); return;
@@ -7294,31 +7412,34 @@ function nbTrySnap() {
 
 function nbBindPageInput(idx) {
   const pObj = NB.pages[idx], live = pObj.live;
-  // iPad Safari zero-delay Apple Pencil touchstart guard + two-finger tap Undo
-  let twoTap = null;
+  // iPad Safari zero-delay Apple Pencil touchstart guard + two-finger tap Undo / three-finger tap Redo
+  let multiTap = null;
   live.addEventListener('touchstart', ev => {
     const isStylus = [...ev.changedTouches].some(t => t.touchType === 'stylus');
     if (isStylus) { ev.preventDefault(); return; }
-    if (ev.touches.length === 2 && !NB.active) {
-      twoTap = { t: Date.now(), p: [...ev.touches].map(x => [x.clientX, x.clientY]), moved: false };
-    } else if (ev.touches.length > 2) {
-      twoTap = null;
+    if ((ev.touches.length === 2 || ev.touches.length === 3) && !NB.active) {
+      multiTap = { n: ev.touches.length, t: Date.now(), p: [...ev.touches].map(x => [x.clientX, x.clientY]), moved: false };
+    } else if (ev.touches.length > 3) {
+      multiTap = null;
     }
     if (UI.nbFinger && ev.touches.length === 1 && !NB.penDown) ev.preventDefault();
   }, { passive: false });
   live.addEventListener('touchmove', ev => {
     const isStylus = [...ev.changedTouches].some(t => t.touchType === 'stylus');
     if (isStylus || (NB.active && NB.active.pg === idx)) ev.preventDefault();
-    if (twoTap && ev.touches.length === 2) {
-      const d0 = Math.hypot(ev.touches[0].clientX - twoTap.p[0][0], ev.touches[0].clientY - twoTap.p[0][1]);
-      const d1 = Math.hypot(ev.touches[1].clientX - twoTap.p[1][0], ev.touches[1].clientY - twoTap.p[1][1]);
-      if (d0 > 16 || d1 > 16) twoTap.moved = true;
+    if (multiTap && ev.touches.length === multiTap.n) {
+      for (let i = 0; i < multiTap.n; i++) {
+        if (Math.hypot(ev.touches[i].clientX - multiTap.p[i][0], ev.touches[i].clientY - multiTap.p[i][1]) > 16) multiTap.moved = true;
+      }
     }
   }, { passive: false });
   live.addEventListener('touchend', ev => {
-    if (twoTap && ev.touches.length === 0) {
-      if (!twoTap.moved && Date.now() - twoTap.t < 280) nbUndo();
-      twoTap = null;
+    if (multiTap && ev.touches.length === 0) {
+      if (!multiTap.moved && Date.now() - multiTap.t < 300) {
+        if (multiTap.n === 2) nbUndo();
+        else if (multiTap.n === 3) nbRedo();
+      }
+      multiTap = null;
     }
   }, { passive: true });
 
@@ -7327,6 +7448,7 @@ function nbBindPageInput(idx) {
     const isPen = ev.pointerType === 'pen', isMouse = ev.pointerType === 'mouse';
     if (!isPen && !isMouse && !(UI.nbFinger && !NB.penDown)) return;
     ev.preventDefault();
+    if (NB.styleOpen) { NB.styleOpen = false; const sp = $('#nb-style-pop'); if (sp) sp.hidden = true; const sb = $('[data-action="nb-style-toggle"]'); if (sb) sb.classList.remove('on'); }
     if (isPen) NB.penDown = true;
     try { live.setPointerCapture(ev.pointerId); } catch (e) {}
     const pt = nbPtFromEv(pObj, ev);
@@ -7361,6 +7483,8 @@ function nbBindPageInput(idx) {
       size: NB.tool === 'hi' ? NB.hiSize : NB.penSize,
       pts: [pt]
     };
+    if (NB.tool === 'hi') stroke.alpha = Number(UI.nbHiAlpha) || 0.34;
+    else stroke.pr = UI.nbPressure === undefined ? 0.7 : Number(UI.nbPressure);
     NB.active = { kind: 'stroke', pg: idx, pid: ev.pointerId, stroke, snapped: null, lastPt: pt };
     nbRenderLive(idx);
   });
@@ -7436,6 +7560,7 @@ function nbBindPageInput(idx) {
     if (a.kind === 'stroke') {
       pg.strokes.push(a.stroke);
       nbRenderBase(idx); nbRenderLive(idx);
+      nbEnsureTrailingPage();
       nbPushUndo({ type: 'add', pg: idx, stroke: a.stroke });
     } else if (a.kind === 'eraser') {
       if (a.removed.length) nbPushUndo({ type: 'del', pg: idx, items: a.removed });
@@ -7537,7 +7662,40 @@ function nbApplyAct(act, rev) {
 
 function nbSetTool(t) { NB.tool = t; if (t !== 'lasso') nbClearLasso(); nbRefreshBar(); }
 function nbSetColor(c) { if (NB.tool !== 'hi') { NB.tool = 'pen'; nbClearLasso(); NB.penColor = c; } else NB.hiColor = c; nbRefreshBar(); }
-function nbSetSize(s) { if (NB.tool !== 'hi') { NB.tool = 'pen'; nbClearLasso(); NB.penSize = s; } else NB.hiSize = s; nbRefreshBar(); }
+function nbSetSize(s) {
+  if (NB.tool !== 'hi') { NB.tool = 'pen'; nbClearLasso(); NB.penSize = s; UI.nbPenSize = s; }
+  else { NB.hiSize = s; UI.nbHiSize = s; }
+  saveUI(); nbRefreshBar();
+}
+function nbToggleStylePop() {
+  if (NB.tool !== 'pen' && NB.tool !== 'hi') { NB.tool = 'pen'; nbClearLasso(); }
+  NB.styleOpen = !NB.styleOpen;
+  nbRefreshBar();
+}
+function nbAddColor(hex) {
+  if (!/^#[0-9a-f]{6}$/i.test(hex || '')) return;
+  const isHi = NB.tool === 'hi';
+  const cur = nbPalette(isHi ? 'hi' : 'pen').map(x => Object.assign({}, x));
+  if (!cur.some(x => x.id.toLowerCase() === hex.toLowerCase())) {
+    cur.push({ id: hex.toLowerCase(), name: hex.toUpperCase(), light: hex.toLowerCase(), dark: hex.toLowerCase() });
+  }
+  if (isHi) { UI.nbHiColors = cur; NB.hiColor = hex.toLowerCase(); }
+  else { UI.nbPenColors = cur; NB.tool = 'pen'; NB.penColor = hex.toLowerCase(); }
+  saveUI(); nbRefreshBar();
+}
+function nbRemoveColor(cid) {
+  const isHi = NB.tool === 'hi';
+  const cur = nbPalette(isHi ? 'hi' : 'pen').filter(x => x.id !== cid);
+  if (!cur.length) return;
+  if (isHi) { UI.nbHiColors = cur; if (NB.hiColor === cid) NB.hiColor = cur[0].id; }
+  else { UI.nbPenColors = cur; if (NB.penColor === cid) NB.penColor = cur[0].id; }
+  saveUI(); nbRefreshBar();
+}
+function nbResetStyle() {
+  if (NB.tool === 'hi') { UI.nbHiColors = null; UI.nbHiSize = 22; UI.nbHiAlpha = 0.34; NB.hiColor = 'yellow'; NB.hiSize = 22; }
+  else { UI.nbPenColors = null; UI.nbPenSize = 2.6; UI.nbPressure = 0.7; NB.penColor = 'ink'; NB.penSize = 2.6; }
+  saveUI(); nbRefreshBar(); toast('Restored default style');
+}
 function nbSetPaper(p) { if (!NB.cur) return; NB.cur.paper = p; NB.pages.forEach((_, i) => nbRenderBase(i)); nbMarkDirty(); }
 function nbApplyDark() {
   if (!NB.cur || !NB.pages.length) return;
@@ -7545,27 +7703,18 @@ function nbApplyDark() {
   NB.pages.forEach((p, i) => { p.el.classList.toggle('dark-paper', dark); nbRenderBase(i); nbRenderLive(i); });
   nbRefreshBar();
 }
-function nbToggleDark() { UI.nbDark = nbDarkOn() ? 'off' : 'on'; saveUI(); nbApplyDark(); }
 function nbToggleFinger() {
   UI.nbFinger = !UI.nbFinger; saveUI();
   NB.pages.forEach(p => p.el.classList.toggle('finger-on', !!UI.nbFinger));
   nbRefreshBar();
   toast(UI.nbFinger ? 'Finger drawing ON' : 'Apple Pencil mode: finger scrolls & pinches');
 }
-function nbAddPage() {
-  if (!NB.cur) return;
-  const page = { id: nbUid(), strokes: [] };
-  const idx = NB.cur.pages.length;
-  NB.cur.pages.push(page);
-  nbMountPages();
-  nbPushUndo({ type: 'add-page', pg: idx, page });
-  const last = NB.pages[idx];
-  if (last) last.wrap.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
 function nbDelPage(idx) {
-  if (!NB.cur || NB.cur.pages.length <= 1 || !confirm(`Delete page ${idx + 1}? (You can undo with ↶)`)) return;
+  if (!NB.cur || NB.cur.pages.length <= 1 || !confirm(`Delete page ${idx + 1}? (You can undo)`)) return;
   nbClearLasso();
   const page = NB.cur.pages.splice(idx, 1)[0];
+  if (!NB.cur.pages.length) NB.cur.pages.push({ id: nbUid(), strokes: [] });
+  nbEnsureTrailingPage();
   nbMountPages();
   nbPushUndo({ type: 'del-page', pg: idx, page });
 }
