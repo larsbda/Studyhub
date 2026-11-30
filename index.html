@@ -5920,6 +5920,684 @@ async function noteEdit(lid, key) {
   };
 }
 
+/* ===================================================================
+   Reading Library & PDF Reader (../Reading/ on Mac + encrypted on phone)
+   =================================================================== */
+const LS_LIBLOCAL = 'studyhub.liblocal.v1';
+const LIB = { items: [], folders: [], path: '', loaded: false, serverOk: false, serverErr: '', shelf: 'all', q: '' };
+const LR = { id: '', doc: null, box: null, page: 1, numPages: 0, saveT: 0, dirty: false, toc: null, hits: [], hitIdx: -1, searching: false, io: null, ro: null, gen: 0 };
+
+const libHref = id => '#/read/' + String(id).split('/').map(encodeURIComponent).join('/');
+const libSize = bytes => {
+  if (!bytes || bytes < 1024) return '< 1 KB';
+  if (bytes < 1024 * 1024) return Math.round(bytes / 1024) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0) + ' MB';
+};
+const libLocalList = () => {
+  const a = ls.get(LS_LIBLOCAL, []);
+  return Array.isArray(a) ? a : [];
+};
+const saveLibLocal = arr => ls.set(LS_LIBLOCAL, arr);
+function libProgress(id) {
+  const r = (P.reading || {})[id];
+  return r && !r.del && r.p ? r : null;
+}
+function libAllItems() {
+  const local = libLocalList().map(x => Object.assign({ local: true }, x));
+  return [...LIB.items, ...local];
+}
+function libAllFolders() {
+  const s = new Set(LIB.folders || []);
+  libAllItems().forEach(it => { if (it.folder) s.add(it.folder); });
+  return [...s].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+}
+function libItemSrc(it) {
+  if (!it) return '';
+  if (it.local) return 'idb:' + it.id;
+  if (window.STUDYHUB_PDFMAP) return STUDYHUB_PDFMAP[it.rel] ? 'enc:' + STUDYHUB_PDFMAP[it.rel] : '';
+  const segs = it.rel.split('/').map(encodeURIComponent).join('/');
+  return onServer() ? '/' + segs : '../' + segs;
+}
+async function libApi(path, method = 'GET', body) {
+  const r = await fetch('/library-api/' + path, method === 'GET' ? { cache: 'no-store' } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  let j = {}; try { j = await r.json(); } catch (e) { /* non-JSON */ }
+  if (!r.ok) { const e = new Error(j.error || 'HTTP ' + r.status); e.status = r.status; throw e; }
+  return j;
+}
+async function libRefresh() {
+  const bundled = window.STUDYHUB_LIBRARY || { items: [], folders: [] };
+  if (!window.STUDYHUB_STATIC && onServer()) {
+    try {
+      const j = await libApi('list');
+      LIB.items = j.items || []; LIB.folders = j.folders || []; LIB.path = j.path || '';
+      LIB.serverOk = true; LIB.serverErr = ''; LIB.loaded = true;
+      return;
+    } catch (e) {
+      LIB.serverOk = false; LIB.serverErr = e.message || 'server unavailable';
+    }
+  } else {
+    LIB.serverOk = false; LIB.serverErr = '';
+  }
+  LIB.items = bundled.items || [];
+  LIB.folders = bundled.folders || [];
+  LIB.loaded = true;
+}
+const libInvertOn = () => UI.libDark === 'on' ? true : UI.libDark === 'off' ? false : isDark();
+function libApplyDark() {
+  const st = $('#lib-stage'); if (!st) return;
+  const on = libInvertOn();
+  st.classList.toggle('invert', on);
+  const btn = $('[data-action="lib-dark"]');
+  if (btn) { btn.textContent = on ? '☀ Light pages' : '☾ Dark pages'; btn.setAttribute('aria-pressed', on ? 'true' : 'false'); }
+}
+function libToggleDark() {
+  UI.libDark = libInvertOn() ? 'off' : 'on';
+  saveUI();
+  libApplyDark();
+}
+function libSavePos(id, p, n, immediate) {
+  if (!id || !p || !n) return;
+  P.reading = P.reading || {};
+  P.reading[id] = { p, n, t: Date.now() };
+  LR.dirty = true;
+  clearTimeout(LR.saveT);
+  if (immediate) { LR.dirty = false; saveP(); }
+  else LR.saveT = setTimeout(() => { if (LR.dirty) { LR.dirty = false; saveP(); } }, 900);
+}
+function libFlushPos() {
+  clearTimeout(LR.saveT);
+  if (LR.dirty) { LR.dirty = false; saveP(); }
+}
+function libLeave() {
+  libFlushPos();
+  LR.gen++;
+  if (LR.io) { try { LR.io.disconnect(); } catch (e) {} LR.io = null; }
+  if (LR.ro) { try { LR.ro.disconnect(); } catch (e) {} LR.ro = null; }
+  LR.doc = null; LR.box = null; LR.id = ''; LR.toc = null; LR.hits = []; LR.hitIdx = -1; LR.searching = false;
+}
+
+function viewRead(r) {
+  if (r.item) return viewReadOpen(r.item);
+  main.innerHTML = `<div class="row" style="align-items:center;margin-bottom:6px">
+      <h1 style="margin:.1em 0;flex:1">Reading</h1>
+      <button class="btn primary" data-action="lib-upload">＋ Upload PDF</button>
+      <button class="btn" id="lib-newfolder-btn" data-action="lib-folder-new" hidden>＋ New folder</button>
+      <input type="file" id="lib-file" accept=".pdf,application/pdf" multiple hidden>
+    </div>
+    <p class="small muted" id="lib-sub" style="margin-top:0">Loading your library…</p>
+    <div class="lib-drop" id="lib-drop">
+      <div><b>Drop PDF books or papers here</b> — or press <b>＋ Upload PDF</b> above.</div>
+      <div class="small muted" id="lib-drop-hint" style="margin-top:4px"></div>
+      <div class="small" id="lib-up-status" style="margin-top:6px;color:var(--accent)" hidden></div>
+    </div>
+    <div id="lib-cont"></div>
+    <div class="row" style="align-items:center;gap:8px;margin-bottom:6px">
+      <div class="lib-shelves" id="lib-shelves" style="margin:0;flex:1"></div>
+      <input type="search" id="lib-q" value="${esc(LIB.q)}" placeholder="Filter library…" aria-label="Filter library" style="padding:6px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface);min-width:170px">
+    </div>
+    <div class="card list-card" id="lib-list"><div class="empty small">Loading…</div></div>`;
+  const fi = $('#lib-file');
+  if (fi) fi.addEventListener('change', ev => { const fs = [...(ev.target.files || [])]; ev.target.value = ''; if (fs.length) libUploadFiles(fs); });
+  const qi = $('#lib-q');
+  if (qi) qi.addEventListener('input', ev => { LIB.q = ev.target.value; renderLibList(); });
+  const dz = $('#lib-drop');
+  if (dz) {
+    ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
+    dz.addEventListener('drop', e => { const fs = [...(e.dataTransfer && e.dataTransfer.files || [])]; if (fs.length) libUploadFiles(fs); });
+  }
+  libRefresh().then(() => {
+    if (parseRoute().name !== 'read' || parseRoute().item) return;
+    renderLibList();
+  });
+}
+
+function renderLibList() {
+  const sub = $('#lib-sub'), nf = $('#lib-newfolder-btn'), hint = $('#lib-drop-hint'), shelves = $('#lib-shelves'), cont = $('#lib-cont'), list = $('#lib-list');
+  if (!list) return;
+  if (nf) nf.hidden = !LIB.serverOk;
+  if (sub) {
+    if (LIB.serverOk) sub.innerHTML = `Your personal PDF library in <code>Reading/</code> (${esc(LIB.path)}). Drop files in Finder or upload here — they encrypt and sync to your phone automatically on the next publish.`;
+    else if (window.STUDYHUB_STATIC) sub.innerHTML = `Synced from your Mac's <code>Reading/</code> folder with your page progress. Uploads here stay on this device in the browser.`;
+    else if (LIB.serverErr) sub.innerHTML = `Showing the last built library. Restart <b>Start StudyHub</b> to upload and organize PDFs in <code>Reading/</code>.`;
+    else sub.innerHTML = `Personal PDF library in <code>Reading/</code>. Open via <b>Start StudyHub</b> to upload straight to disk, or drop a PDF below to read in this browser.`;
+  }
+  const all = libAllItems(), folders = libAllFolders();
+  if (LIB.shelf !== 'all' && LIB.shelf !== '__root' && !folders.includes(LIB.shelf)) LIB.shelf = 'all';
+  if (hint) {
+    const dest = LIB.shelf === 'all' || LIB.shelf === '__root' ? 'Reading/' : 'Reading/' + LIB.shelf + '/';
+    hint.textContent = LIB.serverOk ? `Uploading to ${dest}` : 'Stored locally in this browser (private to this device)';
+  }
+  // Continue reading strip (items with saved progress, most recently read first)
+  if (cont) {
+    const recent = all.map(it => ({ it, pr: libProgress(it.id) })).filter(x => x.pr && x.pr.p > 0)
+      .sort((a, b) => (b.pr.t || 0) - (a.pr.t || 0)).slice(0, 4);
+    cont.innerHTML = recent.length ? `<h3 style="margin:4px 0 6px;font-size:.92rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em">Continue reading</h3>
+      <div class="lib-cont">${recent.map(({ it, pr }) => {
+        const pct = pr.n ? Math.min(100, Math.round(100 * pr.p / pr.n)) : 0, done = pr.n && pr.p >= pr.n;
+        return `<a class="lib-card" href="${libHref(it.id)}">
+          <div class="lt">${esc(it.name)}</div>
+          <div class="small muted">${it.folder ? esc(it.folder) + ' · ' : ''}p. ${pr.p}${pr.n ? ' / ' + pr.n + ' (' + pct + '%)' : ''}</div>
+          <div class="lib-prog${done ? ' done' : ''}"><i style="width:${pct}%"></i></div>
+        </a>`;
+      }).join('')}</div>` : '';
+  }
+  // Shelf filter pills
+  if (shelves) {
+    const counts = { all: all.length, __root: all.filter(x => !x.folder).length };
+    folders.forEach(f => { counts[f] = all.filter(x => x.folder === f || x.folder.startsWith(f + '/')).length; });
+    const pill = (k, label, n) => `<button class="lib-shelf ${LIB.shelf === k ? 'active' : ''}" data-action="lib-shelf" data-k="${esc(k)}">${esc(label)} <span class="cnt">${n}</span></button>`;
+    shelves.innerHTML = pill('all', 'All', counts.all)
+      + folders.map(f => pill(f, f, counts[f] || 0)).join('')
+      + (counts.__root > 0 ? pill('__root', 'Unfiled', counts.__root) : '');
+  }
+  // Filtered PDF list
+  const q = (LIB.q || '').trim().toLowerCase();
+  const shown = all.filter(it => {
+    if (LIB.shelf === '__root' && it.folder) return false;
+    if (LIB.shelf !== 'all' && LIB.shelf !== '__root' && it.folder !== LIB.shelf && !it.folder.startsWith(LIB.shelf + '/')) return false;
+    if (q && !(it.name.toLowerCase().includes(q) || (it.folder || '').toLowerCase().includes(q))) return false;
+    return true;
+  }).sort((a, b) => {
+    const pa = libProgress(a.id), pb = libProgress(b.id);
+    if (pa && pb && (pb.t || 0) !== (pa.t || 0)) return (pb.t || 0) - (pa.t || 0);
+    if (pa && !pb) return -1;
+    if (!pa && pb) return 1;
+    return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  });
+  if (!shown.length) {
+    list.innerHTML = `<div class="empty">${all.length ? 'No PDFs match this filter.' : 'No PDFs yet — drop a book or paper above, or put PDFs in the <code>Reading/</code> folder.'}</div>`;
+    return;
+  }
+  list.innerHTML = shown.map(it => {
+    const pr = libProgress(it.id), pct = pr && pr.n ? Math.min(100, Math.round(100 * pr.p / pr.n)) : 0, done = pr && pr.n && pr.p >= pr.n;
+    const unavail = !it.local && window.STUDYHUB_PDFMAP && !STUDYHUB_PDFMAP[it.rel];
+    const titleHtml = unavail
+      ? `<span style="flex:1;min-width:180px"><b>${esc(it.name)}</b> <span class="small muted">(over 95 MB — available on Mac / Tailscale)</span></span>`
+      : `<a style="flex:1;min-width:180px" href="${libHref(it.id)}"><b>${esc(it.name)}</b></a>`;
+    const progHtml = pr ? `<span class="lib-pmini${done ? ' done' : ''}" title="${pct}% read"><i style="width:${pct}%"></i></span><span class="small muted">p. ${pr.p}${pr.n ? '/' + pr.n : ''}</span>` : '';
+    const acts = it.local
+      ? `<span class="lib-badge" title="Saved in this browser only">This device</span><button class="btn sm ghost" data-action="lib-local-del" data-id="${esc(it.id)}">Remove</button>`
+      : (LIB.serverOk ? `<button class="btn sm ghost" data-action="lib-move" data-id="${esc(it.id)}" title="Rename or move to another folder">Move / Rename</button><button class="btn sm ghost" data-action="lib-del" data-id="${esc(it.id)}" title="Move to Reading/.trash">Delete</button>` : '');
+    return `<div class="lib-row">
+      <span class="code">PDF</span>
+      ${titleHtml}
+      <div class="lib-meta">
+        ${it.folder ? `<span class="lib-badge">${esc(it.folder)}</span>` : ''}
+        ${progHtml}
+        <span>${libSize(it.size)}</span>
+        ${acts}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function libUploadFiles(files) {
+  const pdfs = files.filter(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+  if (!pdfs.length) { toast('Choose one or more PDF files'); return; }
+  const st = $('#lib-up-status');
+  const setSt = msg => { if (st) { st.hidden = !msg; st.textContent = msg || ''; } };
+  const folder = LIB.shelf === 'all' || LIB.shelf === '__root' ? '' : LIB.shelf;
+  let okCount = 0;
+  for (let fi = 0; fi < pdfs.length; fi++) {
+    const file = pdfs[fi];
+    if (LIB.serverOk) {
+      try {
+        const CHUNK = 3 * 1024 * 1024;
+        const total = Math.max(1, Math.ceil(file.size / CHUNK));
+        const uid = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+        for (let c = 0; c < total; c++) {
+          const pct = Math.round(((c + 0.5) / total) * 100);
+          setSt(`Uploading "${file.name}"${pdfs.length > 1 ? ` (${fi + 1}/${pdfs.length})` : ''} — ${pct}%…`);
+          const buf = new Uint8Array(await file.slice(c * CHUNK, Math.min(file.size, (c + 1) * CHUNK)).arrayBuffer());
+          await libApi('upload', 'POST', { folder, name: file.name, data: ghB64(buf), chunk: c, chunks: total, uploadId: uid });
+        }
+        okCount++;
+      } catch (e) {
+        toast(`Could not upload "${file.name}": ` + e.message);
+      }
+    } else {
+      try {
+        setSt(`Saving "${file.name}" to this browser…`);
+        const id = 'local:' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+        await idb.put('idb:' + id, file);
+        const arr = libLocalList();
+        arr.push({ id, name: file.name.replace(/\.pdf$/i, ''), folder, size: file.size, mtime: Date.now() });
+        saveLibLocal(arr);
+        okCount++;
+      } catch (e) {
+        toast(`Could not save "${file.name}": ` + e.message);
+      }
+    }
+  }
+  setSt('');
+  if (okCount) {
+    toast(okCount === 1 ? `Added "${pdfs[0].name}"` : `Added ${okCount} PDFs`);
+    await libRefresh();
+    if (parseRoute().name === 'read' && !parseRoute().item) renderLibList();
+  }
+}
+
+async function libNewFolder() {
+  if (!LIB.serverOk) { toast('Start StudyHub on your Mac to create folders'); return; }
+  const name = (prompt('New folder name (e.g. "Books", "Papers", or "Papers/ML"):') || '').trim();
+  if (!name) return;
+  try {
+    const j = await libApi('folder', 'POST', { folder: name });
+    LIB.folders = j.folders || LIB.folders;
+    LIB.shelf = j.folder || 'all';
+    toast('Created folder "' + j.folder + '"');
+    renderLibList();
+  } catch (e) { toast('Could not create folder: ' + e.message); }
+}
+
+async function libMoveItem(id) {
+  const it = LIB.items.find(x => x.id === id);
+  if (!it || !LIB.serverOk) return;
+  const newName = prompt('PDF title:', it.name);
+  if (newName === null) return;
+  const folders = libAllFolders();
+  const hint = folders.length ? ` (existing: ${folders.join(', ')}; leave blank for Unfiled)` : ' (leave blank for Unfiled)';
+  const newFolder = prompt('Folder' + hint + ':', it.folder || '');
+  if (newFolder === null) return;
+  try {
+    const j = await libApi('move', 'POST', { id, name: newName.trim() || it.name, folder: newFolder.trim() });
+    if (j.item && j.item.id !== id && P.reading && P.reading[id]) {
+      P.reading[j.item.id] = Object.assign({}, P.reading[id], { t: Date.now() });
+      P.reading[id] = { del: true, t: Date.now() };
+      saveP();
+    }
+    toast('Updated "' + (j.item ? j.item.name : newName) + '"');
+    await libRefresh();
+    renderLibList();
+  } catch (e) { toast('Could not move/rename: ' + e.message); }
+}
+
+async function libDeleteItem(id) {
+  const it = LIB.items.find(x => x.id === id);
+  if (!it || !confirm(`Delete "${it.name}"? It is moved to Reading/.trash, so you can still recover it in Finder.`)) return;
+  try {
+    await libApi('delete', 'POST', { id });
+    if (P.reading && P.reading[id]) { P.reading[id] = { del: true, t: Date.now() }; saveP(); }
+    toast('Moved to Reading/.trash');
+    await libRefresh();
+    renderLibList();
+  } catch (e) { toast('Could not delete: ' + e.message); }
+}
+
+async function libDeleteLocal(id) {
+  const arr = libLocalList(), it = arr.find(x => x.id === id);
+  if (!it || !confirm(`Remove "${it.name}" from this browser?`)) return;
+  try { await idb.del('idb:' + id); } catch (e) {}
+  saveLibLocal(arr.filter(x => x.id !== id));
+  if (P.reading && P.reading[id]) { P.reading[id] = { del: true, t: Date.now() }; saveP(); }
+  renderLibList();
+}
+
+async function viewReadOpen(id) {
+  libLeave();
+  const gen = ++LR.gen;
+  main.classList.add('wide');
+  main.innerHTML = `<div class="card"><div class="empty small">Opening PDF…</div></div>`;
+  if (!LIB.loaded) await libRefresh();
+  if (LR.gen !== gen) return;
+  const it = libAllItems().find(x => x.id === id);
+  if (!it) {
+    main.innerHTML = `<div class="crumbs"><a href="#/read">Reading</a></div><div class="card"><h2 style="margin-top:0">PDF not found</h2><p class="muted">This PDF is not in your library (it may have been moved, deleted, or saved on another device).</p><a class="btn primary" href="#/read">← Back to Reading</a></div>`;
+    return;
+  }
+  const src = libItemSrc(it);
+  if (!src) {
+    main.innerHTML = `<div class="crumbs"><a href="#/read">Reading</a></div><div class="card"><h2 style="margin-top:0">${esc(it.name)}</h2><p class="muted">This PDF is not included in the phone copy (files over 95 MB stay on your Mac / Tailscale).</p><a class="btn primary" href="#/read">← Back to Reading</a></div>`;
+    return;
+  }
+  const saved = libProgress(id), startPage = saved && saved.p ? saved.p : 1;
+  const rawBtn = !it.local && !String(src).startsWith('enc:') ? `<a class="btn sm ghost" href="${esc(src)}" target="_blank" rel="noopener" title="Open raw PDF in a new tab">↗</a>` : '';
+  const inv = libInvertOn();
+  main.innerHTML = `<div class="lib-bar">
+      <a class="btn sm" href="#/read" title="Back to library">← Reading</a>
+      <span class="lib-bar-title" title="${esc(it.name)}">${esc(it.name)}</span>
+      <button class="btn sm ghost" id="lib-toc-btn" data-action="lib-toc" title="Table of contents (press T)" hidden>☰ Contents</button>
+      <div class="lib-pgctl">
+        <button class="btn sm ghost" data-action="lib-pg" data-d="-1" title="Previous page (←)" aria-label="Previous page">‹</button>
+        <input type="number" id="lib-pg-in" class="lib-page-in" min="1" value="${startPage}" aria-label="Current page">
+        <span class="small muted">/ <span id="lib-pg-tot">…</span></span>
+        <button class="btn sm ghost" data-action="lib-pg" data-d="1" title="Next page (→)" aria-label="Next page">›</button>
+      </div>
+      <button class="btn sm ghost" data-action="lib-search-toggle" title="Search inside PDF (press /)">⌕ Search</button>
+      <button class="btn sm ghost" data-action="lib-dark" title="Invert page colours for dark reading (press D)" aria-pressed="${inv ? 'true' : 'false'}">${inv ? '☀ Light pages' : '☾ Dark pages'}</button>
+      <div class="lib-pgctl">
+        <button class="btn sm ghost" data-action="lib-zoom" data-z="-" title="Zoom out" aria-label="Zoom out">−</button>
+        <span class="small muted" id="lib-z-lbl" style="min-width:38px;text-align:center">${Math.round((UI.libZoom || 1) * 100)}%</span>
+        <button class="btn sm ghost" data-action="lib-zoom" data-z="+" title="Zoom in" aria-label="Zoom in">+</button>
+        <button class="btn sm ghost" data-action="lib-zoom" data-z="0" title="Fit to width" aria-label="Fit to width">⤢</button>
+      </div>
+      ${rawBtn}
+      <div class="lib-pbar"><i id="lib-pbar" style="width:0%"></i></div>
+    </div>
+    <div class="lib-searchbar" id="lib-searchbar" hidden>
+      <div class="row" style="align-items:center;gap:6px">
+        <input type="search" id="lib-sq" placeholder="Search inside this PDF…" aria-label="Search inside this PDF" autocomplete="off">
+        <span class="small muted" id="lib-sstat"></span>
+        <button class="btn sm ghost" data-action="lib-search-step" data-d="-1" title="Previous match (Shift+Enter)">‹</button>
+        <button class="btn sm ghost" data-action="lib-search-step" data-d="1" title="Next match (Enter)">›</button>
+        <button class="btn sm ghost" data-action="lib-search-toggle" aria-label="Close search">✕</button>
+      </div>
+      <div class="lib-hits" id="lib-hits"></div>
+    </div>
+    <div class="lib-body" id="lib-body">
+      <aside class="lib-toc" id="lib-toc" hidden aria-label="Table of contents">
+        <div class="lib-toc-h"><span>Contents</span><button class="btn sm ghost" data-action="lib-toc" aria-label="Close contents">✕</button></div>
+        <div id="lib-toc-list"></div>
+      </aside>
+      <div class="lib-stage${inv ? ' invert' : ''}" id="lib-stage">
+        <div class="pdfjs" id="lib-pdf" role="document" aria-label="${esc(it.name)}"><p class="pdfmsg">Loading PDF…</p></div>
+      </div>
+    </div>`;
+  const pgin = $('#lib-pg-in');
+  if (pgin) {
+    pgin.addEventListener('change', () => { const v = Math.max(1, Math.min(LR.numPages || 1, parseInt(pgin.value, 10) || 1)); libJumpPage(v); });
+    pgin.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); const v = Math.max(1, Math.min(LR.numPages || 1, parseInt(pgin.value, 10) || 1)); libJumpPage(v); pgin.blur(); } });
+  }
+  const sq = $('#lib-sq');
+  if (sq) {
+    let stT = 0;
+    sq.addEventListener('input', () => { clearTimeout(stT); stT = setTimeout(() => libRunSearch(sq.value), 200); });
+    sq.addEventListener('keydown', ev => {
+      if (ev.key === 'Enter') { ev.preventDefault(); if (LR.hits.length) libSearchStep(ev.shiftKey ? -1 : 1); else libRunSearch(sq.value); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); libToggleSearch(false); }
+    });
+  }
+  mountReaderPdf(id, src, startPage, gen);
+}
+
+async function mountReaderPdf(id, src, startPage, gen) {
+  const box = $('#lib-pdf'); if (!box) return;
+  try {
+    const lib = await loadPdfJs();
+    let doc;
+    if (src.startsWith('idb:')) {
+      const blob = await idb.get(src);
+      if (!blob) throw new Error('This local PDF is no longer stored in this browser');
+      const data = new Uint8Array(await blob.arrayBuffer());
+      doc = await lib.getDocument({ data }).promise;
+    } else if (src.startsWith('enc:')) {
+      doc = await (pdfDocs[src] || (pdfDocs[src] = window.STUDYHUB_OPENPDF(src.slice(4)).then(data => lib.getDocument({ data }).promise)));
+    } else {
+      doc = await (pdfDocs[src] || (pdfDocs[src] = lib.getDocument(src).promise));
+    }
+    if (LR.gen !== gen || !box.isConnected) return;
+    LR.id = id; LR.doc = doc; LR.box = box; LR.numPages = doc.numPages;
+    const p1 = await doc.getPage(1);
+    if (LR.gen !== gen || !box.isConnected) return;
+    const vp1 = p1.getViewport({ scale: 1 });
+    const ratio1 = vp1.width + ' / ' + vp1.height;
+    const tot = $('#lib-pg-tot'), pgin = $('#lib-pg-in');
+    if (tot) tot.textContent = doc.numPages;
+    if (pgin) pgin.max = doc.numPages;
+    // Build all page slots instantaneously using page 1's aspect ratio (even 1,000-page books open immediately)
+    const frag = document.createDocumentFragment();
+    for (let i = 1; i <= doc.numPages; i++) {
+      const d = document.createElement('div');
+      d.className = 'pg'; d.dataset.p = i; d.style.aspectRatio = ratio1;
+      d.innerHTML = `<span class="pgno">${i}</span>`;
+      frag.appendChild(d);
+    }
+    box.innerHTML = '';
+    box.appendChild(frag);
+    const z = UI.libZoom || 1;
+    box.style.setProperty('--pz', z);
+    box.classList.toggle('zoomed', z > 1);
+    const zlbl = $('#lib-z-lbl'); if (zlbl) zlbl.textContent = Math.round(z * 100) + '%';
+
+    const initP = Math.max(1, Math.min(doc.numPages, startPage || 1));
+    LR.page = initP;
+    libUpdatePageUi(initP);
+    if (initP > 1) {
+      const target = box.querySelector(`.pg[data-p="${initP}"]`);
+      if (target) box.scrollTop = target.offsetTop - 8;
+    }
+
+    const io = new IntersectionObserver(es => es.forEach(e => {
+      const d = e.target;
+      if (e.isIntersecting) renderLibPage(doc, d, gen);
+      else if (d.dataset.r) { d.dataset.r = ''; const c = d.querySelector('canvas'); if (c) c.remove(); }
+    }), { root: box, rootMargin: '120% 0px' });
+    box.querySelectorAll('.pg').forEach(d => io.observe(d));
+    LR.io = io;
+
+    const ro = new ResizeObserver(() => box.querySelectorAll('.pg[data-bw]').forEach(d => d.style.setProperty('--scale-factor', d.clientWidth / +d.dataset.bw)));
+    ro.observe(box);
+    LR.ro = ro;
+
+    let scRaf = 0;
+    box.addEventListener('scroll', () => {
+      if (scRaf) return;
+      scRaf = requestAnimationFrame(() => {
+        scRaf = 0;
+        if (LR.gen !== gen) return;
+        const cur = libDetectPage(box);
+        if (cur && cur !== LR.page) {
+          LR.page = cur;
+          libUpdatePageUi(cur);
+          libSavePos(id, cur, doc.numPages, false);
+        }
+      });
+    }, { passive: true });
+    box.addEventListener('wheel', e => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      e.preventDefault();
+      libSetZoom((UI.libZoom || 1) * Math.exp(-e.deltaY * 0.01));
+    }, { passive: false });
+
+    // Record initial open if never saved yet (or keep total pages updated)
+    const prev = libProgress(id);
+    if (!prev || prev.n !== doc.numPages) libSavePos(id, initP, doc.numPages, false);
+    libLoadToc(doc, gen);
+  } catch (e) {
+    delete pdfDocs[src];
+    if (LR.gen === gen && box.isConnected) {
+      box.innerHTML = `<p class="pdfmsg">Could not open this PDF: ${esc(e.message || String(e))}.</p>`;
+    }
+  }
+}
+
+async function renderLibPage(doc, d, gen) {
+  if (d.dataset.r || LR.gen !== gen) return;
+  d.dataset.r = '1';
+  try {
+    const page = await doc.getPage(+d.dataset.p);
+    if (!d.dataset.r || LR.gen !== gen) return;
+    const base = page.getViewport({ scale: 1 });
+    d.style.aspectRatio = base.width + ' / ' + base.height;
+    const vp = page.getViewport({ scale: (d.clientWidth || 600) * Math.min(2, window.devicePixelRatio || 1) / base.width });
+    const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
+    if (!d.dataset.r || LR.gen !== gen) return;
+    const old = d.querySelector('canvas'); if (old) old.remove();
+    d.prepend(c);
+    pdfLayers(doc, page, d);
+  } catch (e) { d.dataset.r = ''; }
+}
+
+function libDetectPage(box) {
+  const pgs = box.querySelectorAll('.pg');
+  if (!pgs.length) return 1;
+  const mark = box.scrollTop + Math.min(180, box.clientHeight * 0.25);
+  let lo = 0, hi = pgs.length - 1, best = 0;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (pgs[mid].offsetTop <= mark) { best = mid; lo = mid + 1; } else hi = mid - 1;
+  }
+  return best + 1;
+}
+
+function libUpdatePageUi(p) {
+  const inp = $('#lib-pg-in'), bar = $('#lib-pbar');
+  if (inp && document.activeElement !== inp) inp.value = p;
+  if (bar && LR.numPages) bar.style.width = Math.min(100, Math.round(100 * p / LR.numPages)) + '%';
+}
+
+function libJumpPage(p) {
+  if (!LR.box || !LR.numPages) return;
+  const targetP = Math.max(1, Math.min(LR.numPages, p));
+  const d = LR.box.querySelector(`.pg[data-p="${targetP}"]`);
+  if (d) LR.box.scrollTop = d.offsetTop - 8;
+  LR.page = targetP;
+  libUpdatePageUi(targetP);
+  libSavePos(LR.id, targetP, LR.numPages, false);
+}
+
+function libStepPage(delta) {
+  if (!LR.numPages) return;
+  libJumpPage(LR.page + delta);
+}
+
+function libSetZoom(z) {
+  if (!LR.box || !LR.doc) return;
+  z = Math.max(0.5, Math.min(3, Math.round(z * 20) / 20));
+  UI.libZoom = z; saveUI();
+  const box = LR.box, curP = LR.page;
+  const ratioX = box.scrollWidth ? box.scrollLeft / box.scrollWidth : 0;
+  box.style.setProperty('--pz', z);
+  box.classList.toggle('zoomed', z > 1);
+  const lbl = $('#lib-z-lbl'); if (lbl) lbl.textContent = Math.round(z * 100) + '%';
+  const gen = LR.gen;
+  box.querySelectorAll('.pg').forEach(d => {
+    if (d.dataset.bw) d.style.setProperty('--scale-factor', d.clientWidth / +d.dataset.bw);
+    if (d.dataset.r) { d.dataset.r = ''; if (d.querySelector('canvas')) renderLibPage(LR.doc, d, gen); }
+  });
+  const curEl = box.querySelector(`.pg[data-p="${curP}"]`);
+  if (curEl) box.scrollTop = curEl.offsetTop - 8;
+  box.scrollLeft = ratioX * box.scrollWidth;
+}
+
+function libZoomAction(z) {
+  const cur = UI.libZoom || 1;
+  libSetZoom(z === '0' ? 1 : cur * (z === '+' ? 1.25 : 0.8));
+}
+
+async function libResolveDestPage(doc, dest) {
+  try {
+    const d = typeof dest === 'string' ? await doc.getDestination(dest) : dest;
+    if (!d || !d.length) return null;
+    const idx = typeof d[0] === 'number' ? d[0] : await doc.getPageIndex(d[0]);
+    return idx + 1;
+  } catch (e) { return null; }
+}
+
+async function libLoadToc(doc, gen) {
+  try {
+    const outline = await doc.getOutline();
+    if (LR.gen !== gen || !outline || !outline.length) return;
+    const flat = [];
+    const walk = (items, depth) => {
+      for (const it of items) {
+        flat.push({ title: it.title || 'Untitled', dest: it.dest, depth: Math.min(depth, 4), p: null });
+        if (it.items && it.items.length) walk(it.items, depth + 1);
+      }
+    };
+    walk(outline, 0);
+    if (!flat.length) return;
+    LR.toc = flat;
+    const btn = $('#lib-toc-btn'), list = $('#lib-toc-list');
+    if (btn) btn.hidden = false;
+    // Resolve page numbers in small batches so TOC shows chapter page numbers without stalling render
+    for (let i = 0; i < flat.length; i++) {
+      if (LR.gen !== gen) return;
+      if (flat[i].dest) flat[i].p = await libResolveDestPage(doc, flat[i].dest);
+      if (i % 12 === 11) await new Promise(r => setTimeout(r, 0));
+    }
+    if (LR.gen !== gen || !list) return;
+    const valid = flat.filter(x => x.p);
+    if (!valid.length) { if (btn) btn.hidden = true; return; }
+    list.innerHTML = valid.map(x => `<button class="lib-toc-btn" data-action="lib-toc-go" data-p="${x.p}" style="padding-left:${8 + x.depth * 14}px"><span>${esc(x.title)}</span><span class="tp">${x.p}</span></button>`).join('');
+  } catch (e) { /* PDF has no outline */ }
+}
+
+function libToggleToc(force) {
+  const toc = $('#lib-toc'), body = $('#lib-body');
+  if (!toc || !body) return;
+  const open = force !== undefined ? !!force : toc.hidden;
+  toc.hidden = !open;
+  body.classList.toggle('toc-open', open);
+}
+
+function libToggleSearch(force) {
+  const bar = $('#lib-searchbar'), inp = $('#lib-sq');
+  if (!bar) return;
+  const open = force !== undefined ? !!force : bar.hidden;
+  bar.hidden = !open;
+  if (open && inp) { inp.focus(); inp.select(); }
+}
+
+async function libEnsureText(doc, gen, onProg) {
+  if (doc._shText) return doc._shText;
+  const arr = new Array(doc.numPages);
+  for (let i = 1; i <= doc.numPages; i++) {
+    if (LR.gen !== gen) return null;
+    try {
+      const pg = await doc.getPage(i);
+      const tc = await pg.getTextContent();
+      arr[i - 1] = tc.items.map(x => x.str).join(' ').replace(/\s+/g, ' ');
+    } catch (e) { arr[i - 1] = ''; }
+    if (i % 8 === 0) { if (onProg) onProg(i, doc.numPages); await new Promise(r => setTimeout(r, 0)); }
+  }
+  doc._shText = arr;
+  return arr;
+}
+
+async function libRunSearch(rawQ) {
+  const stat = $('#lib-sstat'), box = $('#lib-hits');
+  if (!LR.doc || !stat || !box) return;
+  const q = (rawQ || '').trim();
+  LR.hits = []; LR.hitIdx = -1;
+  if (q.length < 2) { stat.textContent = ''; box.innerHTML = ''; return; }
+  const gen = LR.gen;
+  stat.textContent = LR.doc._shText ? 'Searching…' : `Indexing 0 / ${LR.numPages}…`;
+  const texts = await libEnsureText(LR.doc, gen, (i, n) => { if (stat && LR.gen === gen) stat.textContent = `Indexing ${i} / ${n}…`; });
+  if (!texts || LR.gen !== gen) return;
+  const ql = q.toLowerCase(), hits = [];
+  for (let i = 0; i < texts.length; i++) {
+    const t = texts[i], tl = t.toLowerCase();
+    let idx = tl.indexOf(ql), cnt = 0, first = idx;
+    while (idx >= 0) { cnt++; idx = tl.indexOf(ql, idx + ql.length); }
+    if (cnt) {
+      const a = Math.max(0, first - 36), b = Math.min(t.length, first + q.length + 56);
+      const snip = (a > 0 ? '…' : '') + t.slice(a, b) + (b < t.length ? '…' : '');
+      hits.push({ p: i + 1, n: cnt, snip });
+    }
+  }
+  LR.hits = hits;
+  if (!hits.length) { stat.textContent = 'No matches'; box.innerHTML = ''; return; }
+  const totalMatches = hits.reduce((s, h) => s + h.n, 0);
+  stat.textContent = `${totalMatches} match${totalMatches === 1 ? '' : 'es'} on ${hits.length} page${hits.length === 1 ? '' : 's'}`;
+  const mark = s => {
+    const ix = s.toLowerCase().indexOf(ql);
+    return ix < 0 ? esc(s) : esc(s.slice(0, ix)) + '<mark>' + esc(s.slice(ix, ix + q.length)) + '</mark>' + esc(s.slice(ix + q.length));
+  };
+  box.innerHTML = hits.slice(0, 80).map((h, i) => `<button class="lib-hit" data-action="lib-search-go" data-i="${i}"><b>p. ${h.p}</b>${h.n > 1 ? `<span class="small muted">(${h.n}×)</span>` : ''}<span>${mark(h.snip)}</span></button>`).join('')
+    + (hits.length > 80 ? `<div class="small muted" style="padding:4px 8px">Showing first 80 of ${hits.length} matching pages</div>` : '');
+  libSearchJump(0);
+}
+
+function libSearchJump(idx) {
+  if (!LR.hits.length) return;
+  LR.hitIdx = ((idx % LR.hits.length) + LR.hits.length) % LR.hits.length;
+  const h = LR.hits[LR.hitIdx];
+  libJumpPage(h.p);
+  const stat = $('#lib-sstat');
+  if (stat) stat.textContent = `Page ${LR.hitIdx + 1} / ${LR.hits.length} (p. ${h.p})`;
+  $$('#lib-hits .lib-hit').forEach((el, i) => el.classList.toggle('on', i === LR.hitIdx));
+  const active = $(`#lib-hits .lib-hit[data-i="${LR.hitIdx}"]`);
+  if (active) active.scrollIntoView({ block: 'nearest' });
+}
+
+function libSearchStep(delta) {
+  if (!LR.hits.length) return;
+  libSearchJump(LR.hitIdx + delta);
+}
+
 /* ---------- boot ---------- */
 if (P.theme) document.documentElement.dataset.theme = P.theme;
 // Night/day for parts that cannot read the CSS colour variables: the LaTeX editor and the compiled PDF.
