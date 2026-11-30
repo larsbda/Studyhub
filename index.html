@@ -132,7 +132,7 @@ html.dark .tex-pdf .pdfjs .pg{background:#141414}
 .lib-toc-btn{display:flex;align-items:baseline;gap:6px;width:100%;text-align:left;background:none;border:0;padding:5px 8px;border-radius:7px;cursor:pointer;font-size:.85rem;line-height:1.35;color:var(--text)}
 .lib-toc-btn:hover{background:var(--surface2)}
 .lib-toc-btn .tp{margin-left:auto;font-size:.76rem;color:var(--muted);flex:none}
-.lib-stage .pdfjs{height:calc(100vh - 180px);min-height:420px}
+.lib-stage .pdfjs{height:calc(100vh - 180px);min-height:420px;touch-action:pan-x pan-y;overscroll-behavior:contain}
 body.top-hidden .lib-stage .pdfjs,body.top-hidden .lib-toc{height:calc(100vh - 120px);max-height:calc(100vh - 120px)}
 .lib-stage.invert .pdfjs{background:#1b1d22}
 .lib-stage.invert .pdfjs .pg{background:#141414}
@@ -144,8 +144,7 @@ body.top-hidden .lib-stage .pdfjs,body.top-hidden .lib-toc{height:calc(100vh - 1
   .lib-stage .pdfjs,body.top-hidden .lib-stage .pdfjs{height:76vh}
 }
 /* ---------- Handwritten Notebooks (iPad Apple Pencil + Mac) ---------- */
-.nb-bar{position:sticky;top:56px;z-index:25;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:12px;margin-bottom:12px;box-shadow:var(--shadow);-webkit-user-select:none;user-select:none}
-body.top-hidden .nb-bar{top:8px}
+.nb-bar{position:relative;z-index:25;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;background:var(--surface);border:1px solid var(--border);border-radius:12px;margin-bottom:8px;box-shadow:var(--shadow);-webkit-user-select:none;user-select:none}
 .nb-title{font:inherit;font-weight:700;font-size:.98rem;border:1px solid transparent;background:transparent;color:var(--text);padding:4px 8px;border-radius:8px;min-width:110px;max-width:220px}
 .nb-title:hover,.nb-title:focus{border-color:var(--border);background:var(--bg)}
 .nb-grp{display:inline-flex;align-items:center;gap:3px;padding:2px;background:var(--surface2);border-radius:10px;border:1px solid var(--border)}
@@ -174,9 +173,13 @@ body.top-hidden .nb-bar{top:8px}
 .nb-pop-chip i{width:13px;height:13px;border-radius:50%;display:block;border:1px solid rgba(128,128,128,.35)}
 .nb-pop-chip button{border:0;background:none;color:var(--muted);cursor:pointer;padding:0 2px;font-size:.85rem;line-height:1}
 .nb-pop-chip button:hover{color:var(--bad)}
-.nb-pages{display:flex;flex-direction:column;align-items:center;gap:18px;padding-bottom:60px}
-.nb-page-wrap{width:min(100%,860px);position:relative}
-.nb-page{position:relative;width:100%;aspect-ratio:820 / 1120;border-radius:10px;overflow:hidden;border:1px solid var(--border);box-shadow:var(--shadow);background:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:pan-x pan-y pinch-zoom}
+.nb-viewport{position:relative;height:calc(100vh - 156px);min-height:420px;overflow:auto;-webkit-overflow-scrolling:touch;border-radius:12px;padding:12px 12px 60px;touch-action:pan-x pan-y;overscroll-behavior:contain;background:color-mix(in srgb,var(--bg) 55%,var(--surface2));border:1px solid var(--border)}
+body.top-hidden .nb-viewport{height:calc(100vh - 96px)}
+@media (max-width:900px){.nb-viewport{height:calc(100vh - 182px)}body.top-hidden .nb-viewport{height:calc(100vh - 122px)}}
+.nb-pages{display:flex;flex-direction:column;align-items:center;gap:18px;transform-origin:0 0;min-width:100%}
+.nb-pages.zoomed{align-items:flex-start}
+.nb-page-wrap{width:calc(var(--nb-bw, min(100%, 840px)) * var(--nb-z, 1));flex:none;position:relative}
+.nb-page{position:relative;width:100%;aspect-ratio:820 / 1120;border-radius:10px;overflow:hidden;border:1px solid var(--border);box-shadow:var(--shadow);background:#fff;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:pan-x pan-y}
 .nb-page.finger-on{touch-action:none}
 .nb-page.dark-paper{background:#161b24;border-color:#2b3548}
 .nb-page canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
@@ -186,8 +189,9 @@ body.top-hidden .nb-bar{top:8px}
 .nb-lasso-bar[hidden]{display:none}
 @media print{
   .nb-bar,.nb-page-foot,.nb-add-wrap,.nb-lasso-bar{display:none!important}
+  .nb-viewport{height:auto!important;overflow:visible!important;border:0!important;padding:0!important;background:none!important}
   .nb-pages{gap:0;padding:0}
-  .nb-page-wrap{width:100%;page-break-after:always;break-after:page}
+  .nb-page-wrap{width:100%!important;page-break-after:always;break-after:page}
   .nb-page-wrap:last-child{page-break-after:auto;break-after:auto}
   .nb-page{border:0;box-shadow:none;border-radius:0}
 }
@@ -4836,6 +4840,7 @@ function handleClick(ev) {
     case 'nb-redo': nbRedo(); break;
     case 'nb-paper': nbSetPaper(d.p); break;
     case 'nb-finger': nbToggleFinger(); break;
+    case 'nb-zoom': nbZoomStep(d.z); break;
     case 'nb-del-page': nbDelPage(+d.i); break;
     case 'nb-export': nbExportJson(); break;
     case 'nb-print': nbPrint(); break;
@@ -6476,6 +6481,32 @@ async function mountReaderPdf(id, src, startPage, gen) {
       e.preventDefault();
       libSetZoom((UI.libZoom || 1) * Math.exp(-e.deltaY * 0.01));
     }, { passive: false });
+    // iPad Safari: pinch zooms only the PDF inside its scroll box so the top toolbar stays pinned at 100%
+    box.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
+    box.addEventListener('gesturechange', e => e.preventDefault(), { passive: false });
+    let pdfPinch = null;
+    box.addEventListener('touchstart', e => {
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        pdfPinch = { d: Math.max(10, d), z0: UI.libZoom || 1, z: UI.libZoom || 1 };
+      } else pdfPinch = null;
+    }, { passive: false });
+    box.addEventListener('touchmove', e => {
+      if (!pdfPinch || e.touches.length !== 2) return;
+      e.preventDefault();
+      const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      pdfPinch.z = Math.max(0.5, Math.min(3, pdfPinch.z0 * (d / pdfPinch.d)));
+      const lbl = $('#lib-z-lbl'); if (lbl) lbl.textContent = Math.round(pdfPinch.z * 100) + '%';
+    }, { passive: false });
+    const endPdfPinch = e => {
+      if (pdfPinch && e.touches.length < 2) {
+        const nz = pdfPinch.z; pdfPinch = null;
+        if (Math.abs(nz - (UI.libZoom || 1)) > 0.03) libSetZoom(nz);
+      }
+    };
+    box.addEventListener('touchend', endPdfPinch, { passive: true });
+    box.addEventListener('touchcancel', endPdfPinch, { passive: true });
 
     // Record initial open if never saved yet (or keep total pages updated)
     const prev = libProgress(id);
@@ -6737,6 +6768,7 @@ const NB = {
   cur: null, dirty: false, saveT: 0, saving: false,
   tool: 'pen', penColor: 'ink', hiColor: 'yellow',
   penSize: Number(UI.nbPenSize) || 2.6, hiSize: Number(UI.nbHiSize) || 22,
+  zoom: 1,
   styleOpen: false,
   undo: [], redo: [],
   active: null, // active pointer stroke / eraser / lasso
@@ -7006,6 +7038,11 @@ function nbToolbarHtml() {
       </select>
       <button class="nb-tbtn ${UI.nbFinger ? 'on' : ''}" data-action="nb-finger" title="${UI.nbFinger ? 'Finger drawing is ON (tap to switch back to Pencil-only palm rejection)' : 'Apple Pencil mode: finger scrolls &amp; pinches (tap to allow finger drawing)'}">${UI.nbFinger ? NB_IC.finger + '<span>Finger</span>' : NB_IC.pencil + '<span>Pencil</span>'}</button>
     </div>
+    <div class="nb-grp">
+      <button class="nb-tbtn" data-action="nb-zoom" data-z="-" title="Zoom out" aria-label="Zoom out" style="padding:4px 8px">−</button>
+      <button class="nb-tbtn" data-action="nb-zoom" data-z="0" title="Reset zoom to 100%" id="nb-z-lbl" style="padding:4px 6px;font-size:.8rem;min-width:44px;justify-content:center">${Math.round((NB.zoom || 1) * 100)}%</button>
+      <button class="nb-tbtn" data-action="nb-zoom" data-z="+" title="Zoom in" aria-label="Zoom in" style="padding:4px 8px">+</button>
+    </div>
     <button class="btn sm ghost" data-action="nb-print" title="Print / Save as PDF">PDF</button>
     <button class="btn sm ghost" data-action="nb-export" title="Export notebook JSON">JSON</button>
     <span class="small muted" id="nb-status" style="margin-left:auto">${NB.dirty ? 'Saving…' : 'Saved'}</span>`;
@@ -7053,10 +7090,116 @@ function nbWireBarEvents() {
 
 function renderNbEditor() {
   const nb = NB.cur; if (!nb) return;
+  NB.zoom = 1;
   main.innerHTML = `<div class="nb-bar" id="nb-bar">${nbToolbarHtml()}</div>
-    <div class="nb-pages" id="nb-pages"></div>`;
+    <div class="nb-viewport" id="nb-vp"><div class="nb-pages" id="nb-pages"></div></div>`;
   nbWireBarEvents();
+  nbUpdateBaseWidth();
+  nbBindViewportZoom($('#nb-vp'));
   nbMountPages();
+}
+
+function nbUpdateBaseWidth() {
+  const vp = $('#nb-vp'); if (!vp) return;
+  const bw = Math.min(840, Math.max(300, Math.round(vp.clientWidth - 28)));
+  vp.style.setProperty('--nb-bw', bw + 'px');
+  vp.style.setProperty('--nb-z', NB.zoom || 1);
+  const pages = $('#nb-pages');
+  if (pages) pages.classList.toggle('zoomed', (NB.zoom || 1) > 1.01);
+}
+
+function nbSetZoom(z, anchorX, anchorY, viewX, viewY) {
+  const vp = $('#nb-vp'), pages = $('#nb-pages');
+  if (!vp || !pages) return;
+  const oldZ = NB.zoom || 1;
+  const newZ = Math.max(0.6, Math.min(3.5, Math.round(z * 20) / 20));
+  const vx = viewX !== undefined ? viewX : vp.clientWidth * 0.5;
+  const vy = viewY !== undefined ? viewY : vp.clientHeight * 0.35;
+  const ax = anchorX !== undefined ? anchorX : vp.scrollLeft + vx;
+  const ay = anchorY !== undefined ? anchorY : vp.scrollTop + vy;
+  const ratio = newZ / oldZ;
+  NB.zoom = newZ;
+  vp.style.setProperty('--nb-z', newZ);
+  pages.classList.toggle('zoomed', newZ > 1.01);
+  const lbl = $('#nb-z-lbl'); if (lbl) lbl.textContent = Math.round(newZ * 100) + '%';
+  // Keep the exact point under your fingers/cursor anchored in the viewport
+  vp.scrollLeft = Math.max(0, ax * ratio - vx);
+  vp.scrollTop = Math.max(0, ay * ratio - vy);
+  clearTimeout(window._nbZoomT);
+  window._nbZoomT = setTimeout(() => NB.pages.forEach((_, i) => nbSizePage(i)), 90);
+}
+
+function nbZoomStep(z) {
+  const cur = NB.zoom || 1;
+  nbSetZoom(z === '0' ? 1 : cur * (z === '+' ? 1.25 : 0.8));
+}
+
+function nbBindViewportZoom(vp) {
+  if (!vp) return;
+  // Block iPad Safari's native outer-page pinch-zoom so the toolbar stays pinned at 100% scale
+  vp.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
+  vp.addEventListener('gesturechange', e => e.preventDefault(), { passive: false });
+  let pinch = null;
+  vp.addEventListener('touchstart', ev => {
+    if (ev.touches.length === 2 && !NB.penDown && !NB.active) {
+      ev.preventDefault();
+      const t0 = ev.touches[0], t1 = ev.touches[1];
+      const r = vp.getBoundingClientRect();
+      const mx = (t0.clientX + t1.clientX) * 0.5, my = (t0.clientY + t1.clientY) * 0.5;
+      pinch = {
+        d0: Math.max(10, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY)),
+        z0: NB.zoom || 1, z: NB.zoom || 1,
+        mx0: mx, my0: my, mx, my,
+        ax: vp.scrollLeft + (mx - r.left), ay: vp.scrollTop + (my - r.top),
+        r, active: false
+      };
+    } else if (ev.touches.length !== 2) {
+      pinch = null;
+    }
+  }, { passive: false });
+  vp.addEventListener('touchmove', ev => {
+    if (!pinch || ev.touches.length !== 2) return;
+    ev.preventDefault();
+    const t0 = ev.touches[0], t1 = ev.touches[1];
+    const d = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+    const mx = (t0.clientX + t1.clientX) * 0.5, my = (t0.clientY + t1.clientY) * 0.5;
+    if (Math.abs(d - pinch.d0) > 6 || Math.hypot(mx - pinch.mx0, my - pinch.my0) > 14) pinch.active = true;
+    if (!pinch.active) return;
+    pinch.mx = mx; pinch.my = my;
+    pinch.z = Math.max(0.6, Math.min(3.5, pinch.z0 * (d / pinch.d0)));
+    const ratio = pinch.z / pinch.z0;
+    const tx = (mx - pinch.mx0) - pinch.ax * (ratio - 1);
+    const ty = (my - pinch.my0) - pinch.ay * (ratio - 1);
+    const pages = $('#nb-pages');
+    if (pages) pages.style.transform = `translate3d(${tx.toFixed(1)}px,${ty.toFixed(1)}px,0) scale(${ratio.toFixed(4)})`;
+    const lbl = $('#nb-z-lbl'); if (lbl) lbl.textContent = Math.round(pinch.z * 100) + '%';
+  }, { passive: false });
+  const endPinch = ev => {
+    if (!pinch || ev.touches.length >= 2) return;
+    const p = pinch; pinch = null;
+    const pages = $('#nb-pages');
+    if (pages) pages.style.transform = '';
+    if (p.active) nbSetZoom(p.z, p.ax, p.ay, p.mx - p.r.left, p.my - p.r.top);
+  };
+  vp.addEventListener('touchend', endPinch, { passive: true });
+  vp.addEventListener('touchcancel', endPinch, { passive: true });
+  // Mac trackpad pinch / Ctrl+wheel zoom inside the notebook viewport
+  vp.addEventListener('wheel', ev => {
+    if (!(ev.ctrlKey || ev.metaKey)) return;
+    ev.preventDefault();
+    const r = vp.getBoundingClientRect();
+    const vx = ev.clientX - r.left, vy = ev.clientY - r.top;
+    nbSetZoom((NB.zoom || 1) * Math.exp(-ev.deltaY * 0.01), vp.scrollLeft + vx, vp.scrollTop + vy, vx, vy);
+  }, { passive: false });
+  if (typeof ResizeObserver === 'function') {
+    let lastW = vp.clientWidth;
+    new ResizeObserver(() => {
+      if (!NB.cur || !vp.isConnected || Math.abs(vp.clientWidth - lastW) < 4) return;
+      lastW = vp.clientWidth;
+      clearTimeout(window._nbResT);
+      window._nbResT = setTimeout(() => { nbUpdateBaseWidth(); NB.pages.forEach((_, i) => nbSizePage(i)); }, 100);
+    }).observe(vp);
+  }
 }
 
 function nbAppendPageDom(idx) {
@@ -7121,8 +7264,9 @@ function nbSizePage(idx) {
   const pObj = NB.pages[idx]; if (!pObj) return;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   const w = Math.max(300, Math.round(pObj.el.clientWidth || 820));
-  const h = Math.round(w * NB_H / NB_W);
-  const bw = Math.round(w * dpr), bh = Math.round(h * dpr);
+  // Cap backing-store width to 2048px so zooming to 300% stays crisp without exceeding iPad Safari canvas memory
+  const bw = Math.min(2048, Math.round(w * dpr));
+  const bh = Math.round(bw * NB_H / NB_W);
   if (pObj.base.width !== bw || pObj.base.height !== bh) {
     pObj.base.width = bw; pObj.base.height = bh;
     pObj.live.width = bw; pObj.live.height = bh;
@@ -7135,7 +7279,7 @@ function nbSizePage(idx) {
 window.addEventListener('resize', () => {
   if (!NB.cur || !NB.pages.length) return;
   clearTimeout(window._nbResT);
-  window._nbResT = setTimeout(() => NB.pages.forEach((_, i) => nbSizePage(i)), 120);
+  window._nbResT = setTimeout(() => { nbUpdateBaseWidth(); NB.pages.forEach((_, i) => nbSizePage(i)); }, 120);
 });
 
 function nbDrawPaper(ctx, paper, dark) {
