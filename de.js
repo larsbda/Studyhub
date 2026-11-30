@@ -413,7 +413,7 @@ function dePlay(keep) {
     <div class="card zh-card ${s.flipped ? 'flipped' : ''}" ${s.flipped || dir === 'art' ? '' : 'data-de="flip" tabindex="0" role="button" aria-label="Show answer"'}>
       ${s.flipped ? deBack(c) : `<div class="zh-front"><span class="zh-lbl">${({ no: 'Meaning', listen: 'Listen', type: 'Type the German', forms: 'Verb forms', plural: 'Plural', art: 'Article' })[dir] || (ex ? 'In context' : 'Wort')}</span>${front}${dir === 'art' ? '' : '<span class="zh-hint">click or <span class="kbd">Space</span></span>'}</div>`}</div>
     ${deRateHtml()}
-    <p class="muted small zh-keys"><span class="kbd">Space</span> flip · <span class="kbd">1</span>–<span class="kbd">4</span> rate · <span class="kbd">S</span> listen · <span class="kbd">←</span> undo. ${s.until ? `A card leaves the set when its score reaches ${deLearnAt()}.` : `"Don't know" brings the card back later in this set.`}</p></div>`;
+    <p class="muted small zh-keys"><span class="kbd">Space</span> flip · <span class="kbd">1</span>–<span class="kbd">4</span> rate · <span class="kbd">S</span> listen · <span class="kbd">←</span> undo. ${s.until ? `A card stays in the set until you press Good (3) or Easy (4) and its score reaches ${deLearnAt()}.` : `"Don't know" brings the card back later in this set.`}</p></div>`;
   if (keep && s.flipped) deToCard(); else window.scrollTo({ top: 0, behavior: 'instant' });
   if (!s.flipped && dir === 'listen' && s.spoken !== s.ids[s.i] + '|' + s.i) { s.spoken = s.ids[s.i] + '|' + s.i; deSpeak(deBare(c.w), true); }
   if (!s.flipped && deIsTyped(dir)) { const t = $('#de-type'); if (t) t.focus({ preventScroll: true }); }
@@ -469,8 +469,8 @@ function deRateDo(c, l) {
     if (l >= 2) s.good++; else { s.again++; if (!s.missed.includes(c.id)) s.missed.push(c.id); }
     s.ids.splice(s.i, 1);
     const r = deRec(c);
-    // a card learned before the set leaves on its first right answer, even if a miss on the way left it weak
-    if (deLearned(c) || (l >= 2 && (s.wasL || []).includes(c.id))) s.learnedN++; else if (r && r.cap) s.capN++; else s.ids.splice(Math.min(s.ids.length, s.i + 4), 0, c.id);
+    // a card only leaves the set on Good (3) or Easy (4) once learned (or capped for tomorrow); Don't know (1) / Hard (2) always keep it in the set
+    if (l >= 2 && (deLearned(c) || (s.wasL || []).includes(c.id))) s.learnedN++; else if (l >= 2 && r && r.cap) s.capN++; else s.ids.splice(Math.min(s.ids.length, s.i + 4), 0, c.id);
     s.flipped = false; return;
   }
   const again = s.req.includes(c.id);

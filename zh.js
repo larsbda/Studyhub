@@ -571,7 +571,7 @@ function zhPlay(keep) {
     <div class="card zh-card ${s.flipped ? 'flipped' : ''}" ${s.flipped ? '' : 'data-zh="flip" tabindex="0" role="button" aria-label="Show answer"'}>
       ${s.flipped ? zhBack(c) : `<div class="zh-front"><span class="zh-lbl">${({ en: 'Meaning', listen: 'Listen', type: 'Type the pinyin' })[dir] || (ex ? 'In context' : 'Word')}</span>${front}<span class="zh-hint">click or <span class="kbd">Space</span></span></div>`}</div>
     ${zhRateHtml()}
-    <p class="muted small zh-keys"><span class="kbd">Space</span> flip · <span class="kbd">1</span>–<span class="kbd">4</span> rate · <span class="kbd">S</span> listen · <span class="kbd">←</span> undo. ${s.until ? `A card leaves the set when its score reaches ${zhLearnAt()} (Good +100, Easy +150, Hard +25 but never learned, Don't know halves it).` : `"Don't know" brings the card back later in this set.`}</p></div>`;
+    <p class="muted small zh-keys"><span class="kbd">Space</span> flip · <span class="kbd">1</span>–<span class="kbd">4</span> rate · <span class="kbd">S</span> listen · <span class="kbd">←</span> undo. ${s.until ? `A card stays in the set until you press Good (3) or Easy (4) and its score reaches ${zhLearnAt()}.` : `"Don't know" brings the card back later in this set.`}</p></div>`;
   if (keep && s.flipped) zhToCard(); else window.scrollTo({ top: 0, behavior: 'instant' });
   if (!s.flipped && dir === 'listen' && s.spoken !== s.ids[s.i] + '|' + s.i) { s.spoken = s.ids[s.i] + '|' + s.i; zhSpeak(c.s, true); }
   if (!s.flipped && dir === 'type') { const t = $('#zh-type'); if (t) t.focus({ preventScroll: true }); }
@@ -621,9 +621,9 @@ function zhRateDo(c, l) {
     if (l >= 2) s.good++; else { s.again++; if (!s.missed.includes(c.id)) s.missed.push(c.id); }
     s.ids.splice(s.i, 1);
     const r = zhRec(c);
-    // a card learned before the set leaves on its first right answer, even if a miss on the way left it weak
-    if (zhLearned(c) || (l >= 2 && (s.wasL || []).includes(c.id))) s.learnedN++;         // counted in the bar at the top (no pop-up)
-    else if (r && r.cap) s.capN++;          // right today; learned after one more right answer on another day (no pop-up)
+    // a card only leaves the set on Good (3) or Easy (4) once learned (or capped for tomorrow); Don't know (1) / Hard (2) always keep it in the set
+    if (l >= 2 && (zhLearned(c) || (s.wasL || []).includes(c.id))) s.learnedN++;         // counted in the bar at the top (no pop-up)
+    else if (l >= 2 && r && r.cap) s.capN++;          // right today; learned after one more right answer on another day (no pop-up)
     else s.ids.splice(Math.min(s.ids.length, s.i + 4), 0, c.id);
     s.flipped = false; return;
   }
