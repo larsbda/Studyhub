@@ -295,7 +295,7 @@ body.top-hidden .sl-frame{height:calc(100vh - 272px)}body.top-hidden .sl-list{ma
 /* the notes scroll with the page (the slides stay pinned beside them): Safari mis-draws a separate scrolling notes panel
    on a zoomed page, so clicks hit something other than what is shown */
 .sidepane{min-width:0}
-body.static-site a[href^="#/docs/"]{display:none}
+body.no-docs a[href^="#/docs/"]{display:none}
 body.only-zh .topbar .search,body.only-zh .topbar a[href="#/manage"],body.only-zh #ask-host{display:none}
 @media (max-width:1100px){.split{grid-template-columns:minmax(0,1fr);gap:16px}.split-handle{display:none}.pdfpane{position:static}.sidepane{max-height:none}}
 main{padding:24px;max-width:1040px;width:100%;margin:0 auto}
@@ -2310,7 +2310,7 @@ function parseRoute() {
   const r = { name: 'home', parts };
   // the public copy (engine/publish.py) carries only the Chinese part: every address opens it
   if (window.STUDYHUB_ONLY_ZH && parts[0] !== 'zh') return { name: 'zh', sub: '', parts: ['zh'] };
-  if (window.STUDYHUB_STATIC && parts[0] === 'docs') return r;      // the document editors need the server on the Mac
+  if (window.STUDYHUB_STATIC && !ghCfg() && parts[0] === 'docs') return r;      // the document editors need the server on the Mac or GitHub sync
   if (!parts.length) return r;
   if (parts[0] === 'c' && parts[1]) {
     r.course = getCourse(parts[1]);
@@ -2341,6 +2341,7 @@ function render() {
   main.classList.remove('wide');
   document.body.classList.toggle('only-zh', !!window.STUDYHUB_ONLY_ZH);
   document.body.classList.toggle('static-site', !!window.STUDYHUB_STATIC);   // GitHub Pages copy: no server on the Mac behind it
+  document.body.classList.toggle('no-docs', !!window.STUDYHUB_STATIC && !ghCfg());
   if (session && session.noRecord && r.name !== 'play') session = null;
   renderSidebar(r);
   if (ghCfg()) $('#sidebar').insertAdjacentHTML('beforeend', `<div id="gh-status" class="gh-status small muted">${ghStatusText()}</div>`);
@@ -4661,6 +4662,7 @@ function handleClick(ev) {
     case 'doc-export': docExport(d.f); break;
     case 'doc-reload': docOpen(DOC.cid, DOC.name, true); break;
     case 'doc-force': docSave(true); break;
+    case 'doc-sync': docsSyncNow(true); break;
     case 'tex-compile': texCompile(); break;
     case 'tex-reload': texOpen(getCourse(TEX.cid), TEX.path, true); break;
     case 'tex-force': texSave(true); break;
@@ -5296,17 +5298,237 @@ async function docsApi(path, method = 'GET', body) {
   if (!r.ok) { const e = new Error(j.error || 'HTTP ' + r.status); e.status = r.status; e.data = j; throw e; }
   return j;
 }
+const LS_DOCGH = 'studyhub.docgh.v1', LS_DOCDEL = 'studyhub.docdel.v1';
 const DOC = { cid: '', name: '', ed: null, mtime: 0, dirty: false, timer: 0, saving: false, conflict: false };
+const DOCGH = { syncing: false, again: false, timer: 0, at: 0, err: '', docs: {} };
+const docsServerMode = () => !window.STUDYHUB_STATIC && onServer();
+const docsGhEnabled = () => !!ghCfg() && !window.STUDYHUB_ONLY_ZH;
+const docsGhMode = () => !docsServerMode() && docsGhEnabled();
+const docKey = (cid, name) => cid + '::' + name;
+async function docSlug(key) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
+  return [...new Uint8Array(buf).slice(0, 10)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function docGhLoadCache() {
+  const c = ls.get(LS_DOCGH, null);
+  if (c && typeof c === 'object') DOCGH.docs = c;
+}
+function docGhSaveCache() { ls.set(LS_DOCGH, DOCGH.docs); }
+const docDelMap = () => { const d = ls.get(LS_DOCDEL, {}); return d && typeof d === 'object' ? d : {}; };
+const saveDocDelMap = d => ls.set(LS_DOCDEL, d);
+function docGhSyncLabel() {
+  if (!docsGhEnabled()) return '';
+  if (DOCGH.syncing) return 'Syncing…';
+  if (DOCGH.err) return 'Sync error: ' + DOCGH.err;
+  if (!DOCGH.at) return '';
+  const m = Math.round((Date.now() - DOCGH.at) / 60000);
+  return 'Synced ' + (m < 1 ? 'just now' : m === 1 ? '1 min ago' : m + ' min ago');
+}
+async function docGhFetchState() {
+  try {
+    const ref = await ghApi('git/ref/heads/docs');
+    const sha = ref.object.sha;
+    const commit = await ghApi('git/commits/' + sha);
+    const tree = await ghApi('git/trees/' + commit.tree.sha + '?recursive=1');
+    let idxSha = null;
+    const blobs = {};
+    for (const e of (tree.tree || [])) {
+      if (e.type !== 'blob') continue;
+      if (e.path === 'index.enc') idxSha = e.sha;
+      else if (e.path.startsWith('doc/') && e.path.endsWith('.enc')) blobs[e.path.slice(4, -4)] = e.sha;
+    }
+    let docs = {};
+    if (idxSha) {
+      try {
+        const parsed = await nbUnpack((await ghApi('git/blobs/' + idxSha)).content);
+        if (parsed && parsed.docs && typeof parsed.docs === 'object') docs = parsed.docs;
+      } catch (e) { /* different key */ }
+    }
+    return { exists: true, sha, docs, blobs };
+  } catch (e) {
+    if (e.status === 404) return { exists: false, sha: null, docs: {}, blobs: {} };
+    throw e;
+  }
+}
+async function docInlineImages(html, dir) {
+  if (!/<img\b/i.test(html || '')) return html;
+  const parsed = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html');
+  const base = location.origin + '/' + encodeURIComponent(dir) + '/Documents/';
+  let changed = false;
+  for (const img of parsed.querySelectorAll('img[src]')) {
+    const src = img.getAttribute('src') || '';
+    if (!src || /^data:|^https?:\/\//i.test(src)) continue;
+    try {
+      const r = await fetch(new URL(src, base).href, { cache: 'no-store' });
+      if (!r.ok) continue;
+      const blob = await r.blob();
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      img.setAttribute('src', `data:${blob.type || 'image/png'};base64,${ghB64(buf)}`);
+      changed = true;
+    } catch (e) { /* keep original src */ }
+  }
+  return changed ? parsed.body.innerHTML : html;
+}
+async function docGhCommit(mutator) {
+  const st = await docGhFetchState();
+  await mutator(st);
+  const nextTree = [];
+  const cleanDocs = {};
+  for (const [k, rec] of Object.entries(st.docs || {})) {
+    if (!rec) continue;
+    cleanDocs[k] = rec;
+    if (!rec.del && rec.blob && rec.slug) {
+      nextTree.push({ path: 'doc/' + rec.slug + '.enc', mode: '100644', type: 'blob', sha: rec.blob });
+    }
+  }
+  const idxB64 = await nbPack({ v: 1, docs: cleanDocs });
+  const idxBlob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: idxB64, encoding: 'base64' }) });
+  nextTree.unshift({ path: 'index.enc', mode: '100644', type: 'blob', sha: idxBlob.sha });
+  const tree = await ghApi('git/trees', { method: 'POST', body: JSON.stringify({ tree: nextTree }) });
+  const commit = await ghApi('git/commits', { method: 'POST', body: JSON.stringify({ message: 'StudyHub documents', tree: tree.sha, parents: [] }) });
+  if (st.exists) {
+    await ghApi('git/refs/heads/docs', { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: true }) });
+  } else {
+    await ghApi('git/refs', { method: 'POST', body: JSON.stringify({ ref: 'refs/heads/docs', sha: commit.sha }) });
+  }
+  DOCGH.docs = cleanDocs;
+  DOCGH.at = Date.now(); DOCGH.err = '';
+  docGhSaveCache();
+}
+function docsSyncSoon(ms = 1800) {
+  if (!docsGhEnabled()) return;
+  clearTimeout(DOCGH.timer);
+  DOCGH.timer = setTimeout(() => docsSyncNow(false), ms);
+}
+async function docsSyncNow(manual = false) {
+  if (!docsGhEnabled()) return;
+  if (DOCGH.syncing) { DOCGH.again = true; return; }
+  DOCGH.syncing = true; clearTimeout(DOCGH.timer);
+  const sm = $('#doc-sync-msg'); if (sm) sm.textContent = docGhSyncLabel();
+  try {
+    docGhLoadCache();
+    const st = await docGhFetchState();
+    const delMap = docDelMap();
+    let needPush = false, localChanged = false;
+    const nextDocs = Object.assign({}, st.docs);
+
+    if (docsServerMode()) {
+      // Two-way sync between Mac <course>/Documents/*.html and refs/heads/docs
+      const localMap = {};
+      for (const C of COURSES) {
+        const dir = courseDir(C);
+        try {
+          const j = await docsApi('list?dir=' + encodeURIComponent(dir));
+          for (const d of (j.docs || [])) localMap[docKey(C.id, d.name)] = { cid: C.id, dir, name: d.name, mtime: d.mtime || 0 };
+        } catch (e) { /* course folder may not exist yet */ }
+      }
+      const allKeys = new Set([...Object.keys(localMap), ...Object.keys(st.docs), ...Object.keys(delMap)]);
+      if (!allKeys.size && !st.exists) { DOCGH.at = Date.now(); DOCGH.err = ''; return; }
+      for (const k of [...allKeys].sort()) {
+        const loc = localMap[k] || null, locDel = delMap[k] || 0, rem = st.docs[k] || null;
+        const locT = loc ? loc.mtime : 0, lt = Math.max(locT, locDel), isLocDel = locDel > 0 && locDel >= locT;
+        const rt = rem ? (rem.mtime || 0) : 0, isRemDel = !!(rem && rem.del);
+        if (rt > lt + 1000) {
+          const cid = rem.cid, C = getCourse(cid); if (!C) continue;
+          const dir = courseDir(C);
+          if (isRemDel) {
+            if (loc) { await docsApi('delete', 'POST', { dir, name: rem.name }).catch(() => {}); localChanged = true; }
+            delMap[k] = rt; saveDocDelMap(delMap);
+            nextDocs[k] = rem;
+          } else if (rem.blob) {
+            const payload = await nbUnpack((await ghApi('git/blobs/' + rem.blob)).content);
+            if (payload && typeof payload.html === 'string') {
+              await docsApi('file', 'PUT', { dir, name: rem.name, html: payload.html, force: true });
+              if (delMap[k]) { delete delMap[k]; saveDocDelMap(delMap); }
+              localChanged = true;
+            }
+            nextDocs[k] = rem;
+          }
+        } else if (lt > rt + 1000) {
+          needPush = true;
+          const slug = (rem && rem.slug) || await docSlug(k);
+          if (isLocDel) {
+            const parts = k.split('::');
+            nextDocs[k] = { cid: parts[0], name: parts.slice(1).join('::'), mtime: locDel, slug, del: true };
+          } else if (loc) {
+            const f = await docsApi(`file?dir=${encodeURIComponent(loc.dir)}&name=${encodeURIComponent(loc.name)}`);
+            const html = await docInlineImages(f.html || '', loc.dir);
+            const b64 = await nbPack({ cid: loc.cid, name: loc.name, html, mtime: f.mtime || loc.mtime });
+            const blob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: b64, encoding: 'base64' }) });
+            nextDocs[k] = { cid: loc.cid, name: loc.name, mtime: f.mtime || loc.mtime, slug, blob: blob.sha };
+          }
+        } else if (rem) {
+          nextDocs[k] = rem;
+        }
+      }
+      if (needPush) {
+        const nextTree = [];
+        for (const rec of Object.values(nextDocs)) {
+          if (rec && !rec.del && rec.blob && rec.slug) nextTree.push({ path: 'doc/' + rec.slug + '.enc', mode: '100644', type: 'blob', sha: rec.blob });
+        }
+        const idxB64 = await nbPack({ v: 1, docs: nextDocs });
+        const idxBlob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: idxB64, encoding: 'base64' }) });
+        nextTree.unshift({ path: 'index.enc', mode: '100644', type: 'blob', sha: idxBlob.sha });
+        const tree = await ghApi('git/trees', { method: 'POST', body: JSON.stringify({ tree: nextTree }) });
+        const commit = await ghApi('git/commits', { method: 'POST', body: JSON.stringify({ message: 'StudyHub documents', tree: tree.sha, parents: [] }) });
+        if (st.exists) await ghApi('git/refs/heads/docs', { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: true }) });
+        else await ghApi('git/refs', { method: 'POST', body: JSON.stringify({ ref: 'refs/heads/docs', sha: commit.sha }) });
+      }
+      DOCGH.docs = nextDocs; docGhSaveCache();
+      if (localChanged && parseRoute().name === 'docs' && !parseRoute().doc) render();
+    } else {
+      // GitHub Pages mode: pull remote index into local cache
+      DOCGH.docs = st.docs || {};
+      docGhSaveCache();
+      const r = parseRoute();
+      if (r.name === 'docs' && !r.doc) renderDocGhList(r.course);
+    }
+    DOCGH.at = Date.now(); DOCGH.err = '';
+    if (manual) toast('Documents synced');
+  } catch (e) {
+    DOCGH.err = e.message || String(e);
+    if (manual) toast('Document sync failed: ' + DOCGH.err);
+  } finally {
+    DOCGH.syncing = false;
+    const sm2 = $('#doc-sync-msg'); if (sm2) sm2.textContent = docGhSyncLabel();
+    if (DOCGH.again) { DOCGH.again = false; docsSyncSoon(1000); }
+  }
+}
+function docsSyncStart() {
+  if (!docsGhEnabled()) return;
+  docGhLoadCache();
+  setTimeout(() => docsSyncNow(false), 3800);
+  setInterval(() => { if (document.visibilityState === 'visible') docsSyncNow(false); }, 90000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') docsSyncSoon(1200); });
+}
 function docStatus(t) { const el = $('#doc-status'); if (el) el.textContent = t; }
 async function docSave(force) {
   if (!DOC.ed || DOC.saving || (!DOC.dirty && !force)) return;
   DOC.saving = true; clearTimeout(DOC.timer); docStatus('Saving…');
   const html = DOC.ed.getContent(), dir = courseDir(getCourse(DOC.cid));
   try {
-    const j = await docsApi('file', 'PUT', { dir, name: DOC.name, html, base: DOC.mtime, basever: DOC.ver, force: !!force });
-    DOC.mtime = j.mtime; DOC.ver = j.ver || ''; DOC.dirty = false; DOC.conflict = false;
-    docStatus('Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-    const b = $('#doc-conflict'); if (b) b.hidden = true;
+    if (docsGhMode()) {
+      const k = docKey(DOC.cid, DOC.name), slug = await docSlug(k), now = Date.now();
+      await idb.put('doc:' + k, { cid: DOC.cid, name: DOC.name, html, mtime: now });
+      await docGhCommit(async st => {
+        const existing = st.docs[k];
+        if (!force && existing && !existing.del && DOC.mtime && existing.mtime > DOC.mtime + 500) {
+          const err = new Error('changed elsewhere'); err.status = 409; throw err;
+        }
+        const b64 = await nbPack({ cid: DOC.cid, name: DOC.name, html, mtime: now });
+        const blob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: b64, encoding: 'base64' }) });
+        st.docs[k] = { cid: DOC.cid, name: DOC.name, mtime: now, slug, blob: blob.sha };
+      });
+      DOC.mtime = now; DOC.ver = ''; DOC.dirty = false; DOC.conflict = false;
+      docStatus('Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      const b = $('#doc-conflict'); if (b) b.hidden = true;
+    } else {
+      const j = await docsApi('file', 'PUT', { dir, name: DOC.name, html, base: DOC.mtime, basever: DOC.ver, force: !!force });
+      DOC.mtime = j.mtime; DOC.ver = j.ver || ''; DOC.dirty = false; DOC.conflict = false;
+      docStatus('Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      const b = $('#doc-conflict'); if (b) b.hidden = true;
+      docsSyncSoon(2000);
+    }
   } catch (e) {
     if (e.status === 409) { DOC.conflict = true; const b = $('#doc-conflict'); if (b) b.hidden = false; docStatus('Not saved - changed on another device'); }
     else docStatus('Not saved: ' + e.message);
@@ -5324,19 +5546,40 @@ function docLeave() {          // called on every navigation: save pending text,
   const ed = DOC.ed; DOC.ed = null; setTimeout(() => { try { ed.remove(); } catch (e) { /* already gone */ } }, 0);
 }
 window.addEventListener('beforeunload', ev => { if (typeof libFlushPos === 'function') libFlushPos(); if (typeof nbFlushSave === 'function') nbFlushSave(); if (SLIDES.dirty && slDoc()) { slSave(); ev.preventDefault(); ev.returnValue = ''; } if (TEX.cm && TEX.dirty) { texSave(); ev.preventDefault(); ev.returnValue = ''; } if (DOC.ed && DOC.dirty) { docSave(); ev.preventDefault(); ev.returnValue = ''; } });
+function renderDocGhList(C) {
+  const el = $('#doc-list'); if (!el || !C) return;
+  docGhLoadCache();
+  const docs = Object.values(DOCGH.docs || {}).filter(d => d && !d.del && d.cid === C.id).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+  el.innerHTML = docs.length ? docs.map(d => `<div class="lec-row"><span class="code">DOC</span><a style="flex:1" href="#/docs/${esc(C.id)}/${encodeURIComponent(d.name)}"><b>${esc(d.name)}</b></a>
+    <span class="small muted">${new Date(d.mtime || Date.now()).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+    <button class="btn sm ghost" data-action="doc-del" data-c="${esc(C.id)}" data-n="${esc(d.name)}" title="Delete from synced documents">Delete</button></div>`).join('')
+    : '<div class="empty">No documents yet — press <b>+ New document</b> to start a report.</div>';
+}
 function viewDocs(r) {
   const C = r.course, dir = courseDir(C);
-  if (!onServer()) {
-    main.innerHTML = `${courseCrumbs(r)}<div class="card"><h2 style="margin-top:0">Documents</h2><p>Documents are saved as files in the course folder, so they need StudyHub's own server: open StudyHub with <b>Start StudyHub</b> (not as a file).</p></div>`;
+  if (!docsServerMode() && !docsGhMode()) {
+    main.innerHTML = `${courseCrumbs(r)}<div class="card"><h2 style="margin-top:0">Documents</h2><p>Documents need either StudyHub's local server (<b>Start StudyHub</b>) or GitHub sync.</p></div>`;
     return;
   }
-  if (r.tex) return texOpen(C, r.tex);
-  if (r.pdf) return docPdf(r, C, r.pdf);
-  if (r.slides) return slidesOpen(r, C, r.slides);
-  if (r.present) return slPresent(r, C, r.present);
+  if (docsServerMode()) {
+    if (r.tex) return texOpen(C, r.tex);
+    if (r.pdf) return docPdf(r, C, r.pdf);
+    if (r.slides) return slidesOpen(r, C, r.slides);
+    if (r.present) return slPresent(r, C, r.present);
+  }
   if (r.doc) return docOpen(C.id, r.doc);
-  main.innerHTML = `${courseCrumbs(r)}<div class="row" style="align-items:center"><h1 style="margin:.2em 0;flex:1">Documents · ${esc(C.name.replace(/\s*\(.*\)$/, ''))}</h1><button class="btn primary" data-action="doc-new" data-c="${esc(C.id)}">＋ New document</button></div>
-    <p class="small muted" style="margin-top:0">Reports and notes you write yourself. Saved automatically as files in <code>${esc(dir)}/Documents</code> (open them in Word or a browser too).</p>
+  if (docsGhMode()) {
+    main.innerHTML = `${courseCrumbs(r)}<div class="row" style="align-items:center"><h1 style="margin:.2em 0;flex:1">Documents · ${esc(C.name.replace(/\s*\(.*\)$/, ''))}</h1>
+      <button class="btn primary" data-action="doc-new" data-c="${esc(C.id)}">+ New document</button>
+      <button class="btn" data-action="doc-sync">Sync now</button></div>
+      <p class="small muted" style="margin-top:0">Reports and write-ups synced encrypted across your Mac, iPad, and iPhone. <span id="doc-sync-msg">${esc(docGhSyncLabel())}</span></p>
+      <div class="card list-card" id="doc-list"><div class="empty small">Loading…</div></div>`;
+    renderDocGhList(C);
+    docsSyncNow(false);
+    return;
+  }
+  main.innerHTML = `${courseCrumbs(r)}<div class="row" style="align-items:center"><h1 style="margin:.2em 0;flex:1">Documents · ${esc(C.name.replace(/\s*\(.*\)$/, ''))}</h1><button class="btn primary" data-action="doc-new" data-c="${esc(C.id)}">+ New document</button>${docsGhEnabled() ? `<button class="btn" data-action="doc-sync">Sync now</button>` : ''}</div>
+    <p class="small muted" style="margin-top:0">Reports and notes you write yourself. Saved automatically as files in <code>${esc(dir)}/Documents</code> (open them in Word or a browser too). <span id="doc-sync-msg">${esc(docGhSyncLabel())}</span></p>
     <div class="card list-card" id="doc-list"><div class="empty small">Loading…</div></div>
     <div id="pdf-list"></div>
     <div id="slides-list"></div>
@@ -5370,58 +5613,135 @@ function viewDocs(r) {
 async function docNew(cid) {
   const name = (prompt('Name of the new document (e.g. "Project report"):') || '').trim();
   if (!name) return;
-  try { await docsApi('file', 'PUT', { dir: courseDir(getCourse(cid)), name, html: '<h1>' + esc(name) + '</h1><p></p>', create: true }); location.hash = `#/docs/${cid}/${encodeURIComponent(name)}`; }
-  catch (e) { toast(e.status === 409 ? 'A document with that name already exists' : 'Could not create it: ' + e.message); }
+  const initHtml = '<h1>' + esc(name) + '</h1><p></p>';
+  try {
+    if (docsGhMode()) {
+      const k = docKey(cid, name), slug = await docSlug(k), now = Date.now();
+      await docGhCommit(async st => {
+        if (st.docs[k] && !st.docs[k].del) { const e = new Error('exists'); e.status = 409; throw e; }
+        const b64 = await nbPack({ cid, name, html: initHtml, mtime: now });
+        const blob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: b64, encoding: 'base64' }) });
+        st.docs[k] = { cid, name, mtime: now, slug, blob: blob.sha };
+      });
+      await idb.put('doc:' + k, { cid, name, html: initHtml, mtime: now });
+      location.hash = `#/docs/${cid}/${encodeURIComponent(name)}`;
+    } else {
+      await docsApi('file', 'PUT', { dir: courseDir(getCourse(cid)), name, html: initHtml, create: true });
+      docsSyncSoon(1000);
+      location.hash = `#/docs/${cid}/${encodeURIComponent(name)}`;
+    }
+  } catch (e) { toast(e.status === 409 ? 'A document with that name already exists' : 'Could not create it: ' + e.message); }
 }
 async function docDel(cid, name) {
-  if (!confirm(`Delete "${name}"? It is moved to the Documents/.trash folder, so you can still get it back in Finder.`)) return;
-  try { await docsApi('delete', 'POST', { dir: courseDir(getCourse(cid)), name }); render(); } catch (e) { toast('Could not delete: ' + e.message); }
+  const msg = docsGhMode()
+    ? `Delete "${name}" from your synced documents across all devices?`
+    : `Delete "${name}"? It is moved to the Documents/.trash folder, so you can still get it back in Finder.`;
+  if (!confirm(msg)) return;
+  try {
+    const k = docKey(cid, name), now = Date.now();
+    if (docsGhMode()) {
+      const slug = await docSlug(k);
+      await docGhCommit(st => { st.docs[k] = { cid, name, mtime: now, slug, del: true }; });
+      idb.del('doc:' + k).catch(() => {});
+      renderDocGhList(getCourse(cid));
+    } else {
+      await docsApi('delete', 'POST', { dir: courseDir(getCourse(cid)), name });
+      const dm = docDelMap(); dm[k] = now; saveDocDelMap(dm);
+      docsSyncSoon(600);
+      render();
+    }
+  } catch (e) { toast('Could not delete: ' + e.message); }
 }
 async function docOpen(cid, name, reload) {
-  const C = getCourse(cid);
+  const C = getCourse(cid), ghOnly = docsGhMode();
   if (!reload) {
     main.classList.add('wide');
     main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › <a href="#/c/${esc(C.id)}">${esc(C.name)}</a> › <a href="#/docs/${esc(C.id)}">Documents</a></div>
       <div class="row doc-head" style="align-items:center;margin-bottom:10px"><input id="doc-title" class="doc-title" value="${esc(name)}" aria-label="Document name" title="Rename the document">
         <span class="small muted" id="doc-status">Loading…</span><span class="spacer"></span>
-        <button class="btn sm ghost" data-action="hist-open" data-k="doc" title="Earlier versions of this document">History</button><button class="btn sm" data-action="doc-export" data-f="docx" title="Saves a Word file (.docx) next to the document and downloads it">⬇ Word</button><button class="btn sm" data-action="doc-export" data-f="pdf">⬇ PDF</button></div>
+        ${ghOnly ? '' : `<button class="btn sm ghost" data-action="hist-open" data-k="doc" title="Earlier versions of this document">History</button>`}<button class="btn sm" data-action="doc-export" data-f="docx" title="${ghOnly ? 'Downloads a Word-compatible .doc file' : 'Saves a Word file (.docx) next to the document and downloads it'}">Word</button><button class="btn sm" data-action="doc-export" data-f="pdf">PDF</button></div>
       <div class="warn-box small" id="doc-conflict" hidden>This document was changed on another device after you opened it. <button class="btn sm" data-action="doc-reload">Load that version</button> <button class="btn sm" data-action="doc-force">Keep mine (overwrite)</button></div>
       <div id="hist-box" hidden></div>
       <div class="doc-wrap"><textarea id="doc-ed"></textarea></div>`;
   }
   try {
-    const j = await docsApi(`file?dir=${encodeURIComponent(courseDir(C))}&name=${encodeURIComponent(name)}`);
+    let j;
+    if (ghOnly) {
+      const k = docKey(cid, name);
+      const st = await docGhFetchState().catch(() => null);
+      const rec = st && st.docs[k] && !st.docs[k].del ? st.docs[k] : (DOCGH.docs[k] && !DOCGH.docs[k].del ? DOCGH.docs[k] : null);
+      let payload = null;
+      if (rec && rec.blob && (reload || !st ? true : true)) {
+        const cached = !reload ? await idb.get('doc:' + k).catch(() => null) : null;
+        if (cached && cached.mtime >= (rec.mtime || 0)) payload = cached;
+        else {
+          payload = await nbUnpack((await ghApi('git/blobs/' + rec.blob)).content);
+          if (payload) await idb.put('doc:' + k, payload).catch(() => {});
+        }
+      } else {
+        payload = await idb.get('doc:' + k).catch(() => null);
+      }
+      if (!payload) throw new Error('document not found');
+      j = { name, html: payload.html || '', mtime: (rec && rec.mtime) || payload.mtime || Date.now(), ver: '' };
+    } else {
+      j = await docsApi(`file?dir=${encodeURIComponent(courseDir(C))}&name=${encodeURIComponent(name)}`);
+    }
     Object.assign(DOC, { cid, name, mtime: j.mtime, ver: j.ver || '', dirty: false, conflict: false });
     const b = $('#doc-conflict'); if (b) b.hidden = true;
     if (reload && DOC.ed) { DOC.ed.setContent(j.html); DOC.dirty = false; docStatus('Loaded the latest version'); return; }
     const ed = await makeEditor($('#doc-ed'), docEditorOpts(C));
     if (parseRoute().doc !== name) { ed.remove(); return; }       // navigated away while loading
     DOC.ed = ed; ed.setContent(j.html); ed.undoManager.clear();
-    // images pasted before this update are stored inside the document: move them into "<name> files" once
-    if (/<img(?![^>]*class="eq")[^>]*src="data:image\//.test(j.html)) ed.uploadImages().then(() => { if (DOC.ed === ed) { DOC.dirty = true; docSave(); } }).catch(() => {});
+    // on Mac server, move inline pasted images into "<name> files" once
+    if (!ghOnly && /<img(?![^>]*class="eq")[^>]*src="data:image\//.test(j.html)) ed.uploadImages().then(() => { if (DOC.ed === ed) { DOC.dirty = true; docSave(); } }).catch(() => {});
     ed.on('input change undo redo keyup ExecCommand', () => { if (!DOC.ed) return; DOC.dirty = true; docStatus('Editing…'); clearTimeout(DOC.timer); DOC.timer = setTimeout(docSave, 1200); });
-    docStatus('Saved');
+    docStatus(ghOnly ? 'Synced' : 'Saved');
     const t = $('#doc-title');
     if (t) t.addEventListener('change', async () => {
       const to = t.value.trim(); if (!to || to === DOC.name) return;
       await docSave();
-      try { const k = await docsApi('rename', 'POST', { dir: courseDir(C), name: DOC.name, to }); DOC.name = k.name; history.replaceState(null, '', `#/docs/${C.id}/${encodeURIComponent(k.name)}`); toast('Renamed'); await docOpen(C.id, k.name, true); }
-      catch (e) { t.value = DOC.name; toast(e.status === 409 ? 'A document with that name already exists' : 'Could not rename: ' + e.message); }
+      try {
+        if (ghOnly) {
+          const oldK = docKey(C.id, DOC.name), newK = docKey(C.id, to), now = Date.now();
+          const newSlug = await docSlug(newK), html = DOC.ed ? DOC.ed.getContent() : '';
+          await docGhCommit(async st => {
+            if (st.docs[newK] && !st.docs[newK].del) { const e = new Error('exists'); e.status = 409; throw e; }
+            const b64 = await nbPack({ cid: C.id, name: to, html, mtime: now });
+            const blob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: b64, encoding: 'base64' }) });
+            st.docs[newK] = { cid: C.id, name: to, mtime: now, slug: newSlug, blob: blob.sha };
+            st.docs[oldK] = { cid: C.id, name: DOC.name, mtime: now, slug: await docSlug(oldK), del: true };
+          });
+          await idb.put('doc:' + newK, { cid: C.id, name: to, html, mtime: now }).catch(() => {});
+          idb.del('doc:' + oldK).catch(() => {});
+          DOC.name = to; DOC.mtime = now;
+          history.replaceState(null, '', `#/docs/${C.id}/${encodeURIComponent(to)}`); toast('Renamed');
+        } else {
+          const oldK = docKey(C.id, DOC.name);
+          const k = await docsApi('rename', 'POST', { dir: courseDir(C), name: DOC.name, to });
+          const dm = docDelMap(); dm[oldK] = Date.now(); saveDocDelMap(dm);
+          DOC.name = k.name; history.replaceState(null, '', `#/docs/${C.id}/${encodeURIComponent(k.name)}`); toast('Renamed');
+          docsSyncSoon(800);
+          await docOpen(C.id, k.name, true);
+        }
+      } catch (e) { t.value = DOC.name; toast(e.status === 409 ? 'A document with that name already exists' : 'Could not rename: ' + e.message); }
     });
   } catch (e) { docStatus('Could not open: ' + e.message); }
 }
-// TinyMCE settings for documents: pictures become files in "<name> files" next to the document, and an Equation button
+// TinyMCE settings for documents: on Mac server pictures become files in "<name> files"; on GitHub Pages they stay inline
 function docEditorOpts(C) {
-  return {
-    document_base_url: location.origin + '/' + encodeURIComponent(courseDir(C)) + '/Documents/', relative_urls: true, convert_urls: true,
-    automatic_uploads: true, images_dataimg_filter: img => !(img.classList && img.classList.contains('eq')),
-    images_upload_handler: blobInfo => docsApi('upload', 'POST', { dir: courseDir(getCourse(DOC.cid)), name: DOC.name, type: blobInfo.blob().type, data: blobInfo.base64() }).then(j => j.src),
+  const baseOpts = {
     toolbar: 'undo redo | blocks | bold italic underline | bullist numlist outdent indent | table image link equation | alignleft aligncenter alignright | removeformat',
     setup: ed => {
       ed.ui.registry.addButton('equation', { text: 'Σ', tooltip: 'Insert an equation (LaTeX)', onAction: () => eqDialog(ed) });
       ed.on('dblclick', e => { const t = e.target; if (t && t.classList && t.classList.contains('eq')) eqDialog(ed, t); });
     }
   };
+  if (docsGhMode()) return Object.assign(baseOpts, { paste_data_images: true, automatic_uploads: false });
+  return Object.assign(baseOpts, {
+    document_base_url: location.origin + '/' + encodeURIComponent(courseDir(C)) + '/Documents/', relative_urls: true, convert_urls: true,
+    automatic_uploads: true, images_dataimg_filter: img => !(img.classList && img.classList.contains('eq')),
+    images_upload_handler: blobInfo => docsApi('upload', 'POST', { dir: courseDir(getCourse(DOC.cid)), name: DOC.name, type: blobInfo.blob().type, data: blobInfo.base64() }).then(j => j.src)
+  });
 }
 /* Equations: typed as LaTeX, rendered once by MathJax into a self-contained SVG picture (class "eq", LaTeX kept in data-latex),
    so they look the same in the editor, the saved file, the PDF and Word (exported as a sharp PNG). Double-click to edit. */
@@ -5480,16 +5800,20 @@ async function docExport(fmt) {
   const style = 'body{font-family:Calibri,Helvetica,Arial,sans-serif;font-size:12pt;line-height:1.45;max-width:800px;margin:24px auto;color:#000} table{border-collapse:collapse} td,th{border:1px solid #888;padding:4px 8px} img{max-width:100%}';
   if (fmt === 'docx') {
     docStatus('Making the Word file…');
-    try {
-      if (DOC.dirty) await docSave();
-      const j = await docsApi('docx', 'POST', { dir: courseDir(C), name: DOC.name, html: await eqToPng(DOC.ed.getContent(), base) });
-      const a = document.createElement('a'); a.href = j.url + '?t=' + Date.now(); a.download = title + '.docx'; document.body.appendChild(a); a.click(); a.remove();
-      docStatus(`Saved ${title}.docx in Documents`); return;
-    } catch (e) { docStatus('Word export needs the updated server (restart Start StudyHub) - saved a .doc instead'); }
-    // older server: HTML with Word's namespaces (Word opens it as a document; File -> Save As -> .docx)
-    const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><base href="${esc(base)}"><title>${esc(title)}</title><style>${style}</style></head><body>${DOC.ed.getContent()}</body></html>`;
+    if (DOC.dirty) await docSave();
+    const content = await eqToPng(DOC.ed.getContent(), base);
+    if (!docsGhMode()) {
+      try {
+        const j = await docsApi('docx', 'POST', { dir: courseDir(C), name: DOC.name, html: content });
+        const a = document.createElement('a'); a.href = j.url + '?t=' + Date.now(); a.download = title + '.docx'; document.body.appendChild(a); a.click(); a.remove();
+        docStatus(`Saved ${title}.docx in Documents`); return;
+      } catch (e) { docStatus('Word export needs the updated server - saved a .doc instead'); }
+    }
+    const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><base href="${esc(base)}"><title>${esc(title)}</title><style>${style}</style></head><body>${content}</body></html>`;
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿', html], { type: 'application/msword' })); a.download = title + '.doc'; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 4000); return;
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    if (docsGhMode()) docStatus('Downloaded ' + title + '.doc');
+    return;
   }
   const f = document.createElement('iframe'); f.style.cssText = 'position:fixed;width:0;height:0;border:0';
   document.body.appendChild(f);
@@ -8466,6 +8790,7 @@ render();
 syncNow(true);
 ghStart();
 nbSyncStart();
+docsSyncStart();
 setInterval(() => { if (SYNC.on && document.visibilityState === 'visible') syncNow(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (SYNC.on && document.visibilityState === 'visible') syncNow(); });
 </script>
