@@ -828,11 +828,26 @@ blockquote.note p{margin:.3em 0}
     // the same key encrypts the synced progress (two-way sync through the private GitHub repo)
     window.STUDYHUB_CRYPT = {
       enc: async b => { const v = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: v }, key, b)), o = new Uint8Array(12 + ct.length); o.set(v); o.set(ct, 12); return o; },
-      dec: async b => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12)))
+      dec: async b => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))),
+      decAad: async (b, aad) => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: aad }, key, b.slice(12)))
     };
     window.STUDYHUB_OPENPDF = async name => {
       const r = await fetch(name); if (!r.ok) throw new Error('slides not found (' + r.status + ')');
       const b = new Uint8Array(await r.arrayBuffer());
+      if (b.length >= 16 && b[0] === 83 && b[1] === 72 && b[2] === 67 && b[3] === 49) {
+        const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+        const csz = dv.getUint32(4), orig = Number(dv.getBigUint64(8)), wire = csz + 28;
+        const out = new Uint8Array(orig);
+        const aad = new Uint8Array(16); aad.set([83, 72, 67, 49]);
+        const adv = new DataView(aad.buffer); adv.setBigUint64(8, BigInt(orig));
+        for (let i = 0, off = 0; off < orig; i++, off += csz) {
+          const plen = Math.min(csz, orig - off), w0 = 16 + i * wire;
+          adv.setUint32(4, i);
+          const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(w0, w0 + 12), additionalData: aad }, key, b.slice(w0 + 12, w0 + plen + 28)));
+          out.set(pt, off);
+        }
+        return out;
+      }
       return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12)));
     };
     return text;
@@ -3067,11 +3082,41 @@ function courseTabsHtml(C, activeTab, rvCount, taskCount) {
     ${tabBtn('info', 'Tasks & Info', taskCount)}
   </div>`;
 }
+function courseHeaderHtml(r, C, activeTab, rvCount, taskCount) {
+  const lecs = C.lectures, st = progressStats(lecs);
+  const rvN = rvCount !== undefined ? rvCount : reviewList(C).length;
+  const cfgT = COURSE_TASKS[C.id];
+  const openT = taskCount !== undefined ? taskCount : (cfgT ? cfgT.tasks.filter(([id]) => !(P.milestones || {})[C.id + '/' + id]?.done).length : 0);
+  const coreC = lecs.reduce((n, l) => n + l.cards.length, 0);
+  const dueN = dueCards(lecs).length;
+  const lastRec = UI.lastLec && UI.lastLec[C.id];
+  const lastLec = lastRec && lecs.find(l => l.slug === lastRec.slug);
+  const contBtn = lastLec
+    ? `<a class="btn primary" href="#/c/${esc(C.id)}/${esc(lastLec.slug)}/${esc(lastRec.tab || 'study')}">Continue ${esc(lastLec.code || lastLec.title.slice(0, 22))} →</a>`
+    : '';
+  const showDesc = !!(UI.cDesc && UI.cDesc[C.id]);
+  const descToggle = C.tagline
+    ? `<button type="button" class="btn sm ghost" data-action="c-desc" data-c="${esc(C.id)}" aria-expanded="${showDesc}" style="padding:2px 8px;font-size:.78rem">${showDesc ? 'Hide topics ▴' : 'Topics ▾'}</button>`
+    : '';
+  return `${courseCrumbs(r)}
+    <div class="hero" style="--c:${esc(C.color)};margin-bottom:12px"><div>
+      <div class="row" style="align-items:baseline;gap:8px;flex-wrap:wrap"><h1 style="margin:0">${esc(C.name)}</h1>${descToggle}</div>
+      ${showDesc && C.tagline ? `<div class="muted" style="margin-top:6px;font-size:.92rem">${esc(C.tagline)}</div>` : ''}
+      <div class="c-stats"><span class="c-bar"><i style="width:${st.coverage || 0}%"></i></span><b>${progressPct(st.coverage)}</b> coverage · ${dueN} cards due · ${rvN} to review</div>
+      ${C.finished ? '<div class="small" style="margin-top:6px"><span class="pill small">Finished</span> Kept for reference: left out of the dashboard plan, due reviews and weak spots.</div>' : ''}
+    </div></div>
+    <div class="row" style="margin-bottom:14px">
+      ${contBtn}
+      <button class="btn ${contBtn ? '' : 'primary'}" data-action="study-due" data-id="c:${esc(C.id)}">Review flashcards (${batchLabel(dueN || coreC)})</button>
+      <button class="btn" data-action="review-q" data-id="${esc(C.id)}">Smart review</button>
+    </div>
+    ${courseTabsHtml(C, activeTab, rvN, openT)}`;
+}
 function viewCourse(r) {
   const C = r.course, lecs = C.lectures;
   const unseen = courseUnseenPractice(C);
   const mset = midSet(C), ml = midLecs(C);
-  const st = progressStats(lecs), rv = reviewList(C);
+  const rv = reviewList(C);
   const cfgTasks = COURSE_TASKS[C.id];
   const openTasks = cfgTasks ? cfgTasks.tasks.filter(([id]) => !(P.milestones || {})[C.id + '/' + id]?.done).length : 0;
   // Default to Lectures; honour dOpen.practice for automated tests / explicit practice links
@@ -3090,12 +3135,6 @@ function viewCourse(r) {
   const coreC = lecs.reduce((n, l) => n + l.cards.length, 0), allC = lecs.reduce((n, l) => n + (l.allCards || l.cards).length, 0);
   const coreQ = lecs.reduce((n, l) => n + l.questions.length, 0), allQ = lecs.reduce((n, l) => n + (l.allQuestions || l.questions).length, 0);
   const hasCoreSplit = allC > coreC || allQ > coreQ || UI.core === false;
-  const dueN = dueCards(lecs).length;
-  const lastRec = UI.lastLec && UI.lastLec[C.id];
-  const lastLec = lastRec && lecs.find(l => l.slug === lastRec.slug);
-  const contBtn = lastLec
-    ? `<a class="btn primary" href="#/c/${esc(C.id)}/${esc(lastLec.slug)}/${esc(lastRec.tab || 'study')}">Continue ${esc(lastLec.code || lastLec.title.slice(0, 22))} →</a>`
-    : '';
 
   let bodyHtml = '';
   if (tab === 'lectures') {
@@ -3141,23 +3180,14 @@ function viewCourse(r) {
       ${useBox ? midBox : `<div class="row"><button class="btn sm ghost" data-action="mid-edit">Set a custom midterm scope</button></div>`}`;
   } else {
     bodyHtml = `${courseTaskPanel(C)}
+      ${C.tagline ? dd('topics', 'Course topics', `<p class="small muted" style="margin:0">${esc(C.tagline)}</p>`) : ''}
       ${dd('progress', 'Progress details', progressBlock(lecs), true)}
       ${dd('grade', 'Your grade', `<div class="gcourse" style="--c:${esc(C.color)}"><div class="row"><span class="spacer"></span><a class="small" href="#/grades">All courses</a></div>${gradesBlock(C.id)}</div>`)}
       ${C.exam ? dd('prof', 'How the professor tests', `<div class="md">${mdBlock(C.exam)}</div>`, true) : ''}
       ${dd('tools', 'Export & tools', `<div class="row">${exportMenu('c:' + C.id)}<button class="btn ghost" data-action="notes-md" data-id="${esc(C.id)}">⬇ Notes (.md)</button>${useBox ? '' : `<button class="btn sm" data-action="mid-edit">Set a custom midterm scope</button>`}${batchPick()}</div>`)}`;
   }
 
-  main.innerHTML = `${courseCrumbs(r)}
-    <div class="hero" style="--c:${esc(C.color)};margin-bottom:12px"><div><h1>${esc(C.name)}</h1><div class="muted">${esc(C.tagline)}</div>
-      <div class="c-stats"><span class="c-bar"><i style="width:${st.coverage || 0}%"></i></span><b>${progressPct(st.coverage)}</b> coverage · ${dueN} cards due · ${rv.length} to review</div>
-      ${C.finished ? '<div class="small" style="margin-top:6px"><span class="pill small">Finished</span> Kept for reference: left out of the dashboard plan, due reviews and weak spots.</div>' : ''}</div></div>
-    <div class="row" style="margin-bottom:14px">
-      ${contBtn}
-      <button class="btn ${contBtn ? '' : 'primary'}" data-action="study-due" data-id="c:${esc(C.id)}">Review flashcards (${batchLabel(dueN || coreC)})</button>
-      <button class="btn" data-action="review-q" data-id="${esc(C.id)}">Smart review</button>
-    </div>
-    ${courseTabsHtml(C, tab, rv.length, openTasks)}
-    ${bodyHtml}`;
+  main.innerHTML = `${courseHeaderHtml(r, C, tab, rv.length, openTasks)}${bodyHtml}`;
 }
 
 
@@ -3618,30 +3648,166 @@ function loadPdfJs() {
     document.head.appendChild(t);
   }));
 }
+/* Encrypted chunked PDF Range transport (SHC1) + IndexedDB caching + nearest-to-viewport render priority queue */
+function makePdfQueue(box, renderFn) {
+  const pending = new Set();
+  let running = 0;
+  const pump = () => {
+    while (running < 2 && pending.size > 0) {
+      if (!box.isConnected) { pending.clear(); return; }
+      const vc = box.scrollTop + box.clientHeight * 0.42;
+      let best = null, bestD = Infinity;
+      for (const d of pending) {
+        if (!d.isConnected || d.dataset.r) { pending.delete(d); continue; }
+        const dist = Math.abs((d.offsetTop + d.offsetHeight * 0.5) - vc);
+        if (dist < bestD) { bestD = dist; best = d; }
+      }
+      if (!best) return;
+      pending.delete(best);
+      running++;
+      Promise.resolve(renderFn(best)).catch(() => {}).finally(() => { running--; pump(); });
+    }
+  };
+  return {
+    add(d) { if (d && !d.dataset.r) { pending.add(d); pump(); } },
+    drop(d) { pending.delete(d); },
+    clear() { pending.clear(); }
+  };
+}
+async function openPdfDoc(lib, src) {
+  if (src.startsWith('enc:')) {
+    const url = src.slice(4);
+    try {
+      const cached = await idb.get('encpdf:' + url);
+      if (cached) {
+        const raw = cached instanceof Uint8Array ? cached.slice() : cached instanceof ArrayBuffer ? new Uint8Array(cached.slice(0)) : new Uint8Array(await cached.arrayBuffer());
+        return lib.getDocument({ data: raw }).promise;
+      }
+    } catch (e) {}
+    if (window.STUDYHUB_CRYPT && window.STUDYHUB_CRYPT.decAad) {
+      try {
+        const hr = await fetch(url, { headers: { Range: 'bytes=0-15' } });
+        if (hr.status === 206) {
+          const hb = new Uint8Array(await hr.arrayBuffer());
+          if (hb.length >= 16 && hb[0] === 83 && hb[1] === 72 && hb[2] === 67 && hb[3] === 49) {
+            const dv = new DataView(hb.buffer, hb.byteOffset, hb.byteLength);
+            const csz = dv.getUint32(4), orig = Number(dv.getBigUint64(8)), wire = csz + 28;
+            const mem = new Map(), inFlight = new Map();
+            const makeAad = idx => {
+              const a = new Uint8Array(16); a.set([83, 72, 67, 49]);
+              const adv = new DataView(a.buffer); adv.setUint32(4, idx); adv.setBigUint64(8, BigInt(orig));
+              return a;
+            };
+            const fetchRun = async (i0, i1) => {
+              const w0 = 16 + i0 * wire;
+              const lastPlen = Math.min(csz, orig - i1 * csz);
+              const w1 = 16 + i1 * wire + lastPlen + 28 - 1;
+              const rr = await fetch(url, { headers: { Range: `bytes=${w0}-${w1}` } });
+              if (!rr.ok) throw new Error('chunk HTTP ' + rr.status);
+              const buf = new Uint8Array(await rr.arrayBuffer());
+              for (let i = i0; i <= i1; i++) {
+                const plen = Math.min(csz, orig - i * csz);
+                const rel = (i - i0) * wire;
+                const pt = await window.STUDYHUB_CRYPT.decAad(buf.subarray(rel, rel + plen + 28), makeAad(i));
+                mem.set(i, pt);
+                idb.put('encch:' + url + ':' + i, pt.slice()).catch(() => {});
+              }
+            };
+            const ensureChunks = async (c0, c1) => {
+              const need = [];
+              for (let i = c0; i <= c1; i++) {
+                if (mem.has(i)) continue;
+                if (inFlight.has(i)) continue;
+                try {
+                  const ch = await idb.get('encch:' + url + ':' + i);
+                  if (ch) { mem.set(i, ch instanceof Uint8Array ? ch : new Uint8Array(ch)); continue; }
+                } catch (e) {}
+                need.push(i);
+              }
+              if (need.length) {
+                let s = need[0], e = need[0];
+                const runs = [];
+                for (let k = 1; k < need.length; k++) {
+                  if (need[k] === e + 1) e = need[k];
+                  else { runs.push([s, e]); s = e = need[k]; }
+                }
+                runs.push([s, e]);
+                for (const [r0, r1] of runs) {
+                  const p = fetchRun(r0, r1).finally(() => { for (let i = r0; i <= r1; i++) inFlight.delete(i); });
+                  for (let i = r0; i <= r1; i++) inFlight.set(i, p);
+                }
+              }
+              const waits = [];
+              for (let i = c0; i <= c1; i++) if (inFlight.has(i)) waits.push(inFlight.get(i));
+              if (waits.length) await Promise.all(waits);
+            };
+            class EncRangeTransport extends lib.PDFDataRangeTransport {
+              requestDataRange(begin, end) {
+                const clampedEnd = Math.min(end, orig);
+                if (begin >= clampedEnd) { this.onDataRange(begin, new Uint8Array(0)); return; }
+                const c0 = Math.floor(begin / csz), c1 = Math.floor((clampedEnd - 1) / csz);
+                ensureChunks(c0, c1).then(() => {
+                  const out = new Uint8Array(clampedEnd - begin);
+                  for (let i = c0; i <= c1; i++) {
+                    const ch = mem.get(i);
+                    const chStart = i * csz;
+                    const sOff = Math.max(0, begin - chStart);
+                    const eOff = Math.min(ch.length, clampedEnd - chStart);
+                    out.set(ch.subarray(sOff, eOff), chStart + sOff - begin);
+                  }
+                  this.onDataRange(begin, out);
+                }).catch(() => this.onDataRange(begin, new Uint8Array(0)));
+              }
+            }
+            return lib.getDocument({ length: orig, range: new EncRangeTransport(orig, null), rangeChunkSize: csz, disableAutoFetch: true, disableStream: true }).promise;
+          }
+        }
+      } catch (e) { /* fall back to full download */ }
+    }
+    const raw = await window.STUDYHUB_OPENPDF(url);
+    idb.put('encpdf:' + url, raw.slice()).catch(() => {});
+    return lib.getDocument({ data: raw }).promise;
+  }
+  if (/^(blob:|data:)/.test(src)) return lib.getDocument(src).promise;
+  return lib.getDocument({ url: src, rangeChunkSize: 262144, disableAutoFetch: true, disableStream: true }).promise;
+}
 async function mountPdfJs(box) {
   box.dataset.init = '1';
   const src = box.dataset.src; if (!src) return;
   try {
     const lib = await loadPdfJs();
-    const doc = await (pdfDocs[src] || (pdfDocs[src] = src.startsWith('enc:')
-      ? window.STUDYHUB_OPENPDF(src.slice(4)).then(data => lib.getDocument({ data }).promise)
-      : lib.getDocument(src).promise));
+    const doc = await (pdfDocs[src] || (pdfDocs[src] = openPdfDoc(lib, src)));
     if (!box.isConnected) return;
-    box.innerHTML = '';
+    const p1 = await doc.getPage(1);
+    if (!box.isConnected) return;
+    const vp1 = p1.getViewport({ scale: 1 });
+    const ratio1 = vp1.width + ' / ' + vp1.height;
+    const frag = document.createDocumentFragment();
     for (let i = 1; i <= doc.numPages; i++) {
-      const vp = (await doc.getPage(i)).getViewport({ scale: 1 });
-      const d = document.createElement('div'); d.className = 'pg'; d.dataset.p = i; d.style.aspectRatio = vp.width + ' / ' + vp.height;
-      d.innerHTML = `<span class="pgno">${i}</span>`; box.appendChild(d);
+      const d = document.createElement('div'); d.className = 'pg'; d.dataset.p = i; d.style.aspectRatio = ratio1;
+      d.innerHTML = `<span class="pgno">${i}</span>`; frag.appendChild(d);
     }
+    box.innerHTML = '';
+    box.appendChild(frag);
+    const initP = Math.max(1, Math.min(doc.numPages, +box.dataset.page || 1));
+    if (initP > 1) pdfJsGoto(box, initP);
+    const q = makePdfQueue(box, d => renderPdfPage(doc, d));
+    box._pdfQ = q;
+    // Render the landing slide FIRST before preloading neighbors
+    q.add(box.querySelector(`.pg[data-p="${initP}"]`));
+    if (initP < doc.numPages) q.add(box.querySelector(`.pg[data-p="${initP + 1}"]`));
     const io = new IntersectionObserver(es => es.forEach(e => {
       const d = e.target;
-      if (e.isIntersecting) renderPdfPage(doc, d);
-      else if (d.dataset.r) {
-        d.dataset.r = '';
-        const c = d.querySelector('canvas:not(.lib-ann-cv)'); if (c) c.remove();
-        const ac = d.querySelector('canvas.lib-ann-cv'); if (ac) { ac.width = 0; ac.height = 0; }
+      if (e.isIntersecting) q.add(d);
+      else {
+        q.drop(d);
+        if (d.dataset.r) {
+          d.dataset.r = '';
+          const c = d.querySelector('canvas:not(.lib-ann-cv)'); if (c) c.remove();
+          const ac = d.querySelector('canvas.lib-ann-cv'); if (ac) { ac.width = 0; ac.height = 0; }
+        }
       }   // free memory far away
-    }), { root: box, rootMargin: '150% 0px' });
+    }), { root: box, rootMargin: '120% 0px' });
     box.querySelectorAll('.pg').forEach(d => io.observe(d));
     pdfZoomUi(box, doc);
     new ResizeObserver(() => box.querySelectorAll('.pg[data-bw]').forEach(d => {
@@ -3651,13 +3817,13 @@ async function mountPdfJs(box) {
         if (d.dataset.r && typeof libAnnDrawPage === 'function') libAnnDrawPage(d);
       }
     })).observe(box);
-    if (+box.dataset.page) pdfJsGoto(box, +box.dataset.page);
     if (box.dataset.annId && typeof libAnnLoad === 'function') libAnnLoad(box.dataset.annId, box, box.closest('.pdfpane'));
   } catch (e) { delete pdfDocs[src]; box.innerHTML = `<p class="pdfmsg">Could not show the slides here: ${esc(e.message || String(e))}. Use "open the PDF in a new tab" below.</p>`; }
 }
 async function renderPdfPage(doc, d) {
   if (d.dataset.r) return; d.dataset.r = '1';
   const page = await doc.getPage(+d.dataset.p), base = page.getViewport({ scale: 1 });
+  d.style.aspectRatio = base.width + ' / ' + base.height;
   const vp = page.getViewport({ scale: (d.clientWidth || 600) * Math.min(2, window.devicePixelRatio || 1) / base.width });
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
   await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
@@ -3724,7 +3890,7 @@ function pdfZoomUi(box, doc) {
   box._pdfDoc = doc;
   if ((UI.pdfZoom || 1) !== 1) pdfZoomSet(box, doc, UI.pdfZoom); else { const l = box.parentElement.querySelector('.pdfzoom span'); if (l) l.textContent = '100%'; }
 }
-function pdfJsGoto(box, p) { const d = box.querySelector(`.pg[data-p="${p}"]`); if (d) box.scrollTop = d.offsetTop - 8; else box.dataset.page = p; }
+function pdfJsGoto(box, p) { const d = box.querySelector(`.pg[data-p="${p}"]`); if (d) { box.scrollTop = d.offsetTop - 8; if (box._pdfQ) box._pdfQ.add(d); } else box.dataset.page = p; }
 function gotoSlide(p, btn) {
   if (!SLIDE_SRC) return;
   if (pdfIdx !== SLIDE_PDF) { pdfIdx = SLIDE_PDF; const keep = window.scrollY; render(); window.scrollTo(0, keep); }
@@ -5076,6 +5242,7 @@ function handleClick(ev) {
     case 'c-tab': COURSE_TAB[d.c] = d.t; viewCourse(parseRoute()); break;
     case 'c-tab-go': COURSE_TAB[d.c] = d.t; break;
     case 'c-filter': COURSE_FILTER[d.c] = d.f; viewCourse(parseRoute()); break;
+    case 'c-desc': UI.cDesc = UI.cDesc || {}; UI.cDesc[d.c] = !UI.cDesc[d.c]; saveUI(); render(); break;
     case 'sb-lecs': UI.sbLecCollapsed = !UI.sbLecCollapsed; saveUI(); renderSidebar(parseRoute()); break;
     case 'qk-open': qkOpen(); break;
     case 'qk-close': qkClose(); break;
@@ -5883,24 +6050,21 @@ function viewDocs(r) {
     if (r.present) return slPresent(r, C, r.present);
   }
   if (r.doc) return docOpen(C.id, r.doc);
-  const rvN = reviewList(C).length, cfgT = COURSE_TASKS[C.id];
-  const openT = cfgT ? cfgT.tasks.filter(([id]) => !(P.milestones || {})[C.id + '/' + id]?.done).length : 0;
-  const cTabs = courseTabsHtml(C, 'docs', rvN, openT);
+  const head = courseHeaderHtml(r, C, 'docs');
   if (docsGhMode()) {
-    main.innerHTML = `${courseCrumbs(r)}<div class="row" style="align-items:center"><h1 style="margin:.2em 0;flex:1">${esc(C.name.replace(/\s*\(.*\)$/, ''))}</h1>
-      <button class="btn primary" data-action="doc-new" data-c="${esc(C.id)}">+ New document</button>
-      <button class="btn" data-action="doc-sync">Sync now</button></div>
-      ${cTabs}
-      <p class="small muted" style="margin-top:0">Reports and LaTeX files synced encrypted across your Mac, iPad, and iPhone. <span id="doc-sync-msg">${esc(docGhSyncLabel())}</span></p>
+    main.innerHTML = `${head}
+      <div class="row" style="align-items:center;margin-bottom:10px;gap:8px"><span class="small muted" style="flex:1">Reports and LaTeX files synced encrypted across your Mac, iPad, and iPhone. <span id="doc-sync-msg">${esc(docGhSyncLabel())}</span></span>
+        <button class="btn sm primary" data-action="doc-new" data-c="${esc(C.id)}">+ New document</button>
+        <button class="btn sm" data-action="doc-sync">Sync now</button></div>
       <div class="card list-card" id="doc-list"><div class="empty small">Loading…</div></div>
       <div id="tex-list"></div>`;
     renderDocGhList(C);
     docsSyncNow(false);
     return;
   }
-  main.innerHTML = `${courseCrumbs(r)}<div class="row" style="align-items:center"><h1 style="margin:.2em 0;flex:1">${esc(C.name.replace(/\s*\(.*\)$/, ''))}</h1><button class="btn primary" data-action="doc-new" data-c="${esc(C.id)}">+ New document</button>${docsGhEnabled() ? `<button class="btn" data-action="doc-sync">Sync now</button>` : ''}</div>
-    ${cTabs}
-    <p class="small muted" style="margin-top:0">Reports and notes you write yourself. Saved automatically as files in <code>${esc(dir)}/Documents</code> (open them in Word or a browser too). <span id="doc-sync-msg">${esc(docGhSyncLabel())}</span></p>
+  main.innerHTML = `${head}
+    <div class="row" style="align-items:center;margin-bottom:10px;gap:8px"><span class="small muted" style="flex:1">Reports and notes in <code>${esc(dir)}/Documents</code>. <span id="doc-sync-msg">${esc(docGhSyncLabel())}</span></span>
+      <button class="btn sm primary" data-action="doc-new" data-c="${esc(C.id)}">+ New document</button>${docsGhEnabled() ? `<button class="btn sm" data-action="doc-sync">Sync now</button>` : ''}</div>
     <div class="card list-card" id="doc-list"><div class="empty small">Loading…</div></div>
     <div id="pdf-list"></div>
     <div id="slides-list"></div>
@@ -7348,10 +7512,8 @@ async function mountReaderPdf(id, src, startPage, gen) {
         await idb.put(src, raw.slice()).catch(() => {});
         return lib.getDocument({ data: raw }).promise;
       })()));
-    } else if (src.startsWith('enc:')) {
-      doc = await (pdfDocs[src] || (pdfDocs[src] = window.STUDYHUB_OPENPDF(src.slice(4)).then(data => lib.getDocument({ data }).promise)));
     } else {
-      doc = await (pdfDocs[src] || (pdfDocs[src] = lib.getDocument(src).promise));
+      doc = await (pdfDocs[src] || (pdfDocs[src] = openPdfDoc(lib, src)));
     }
     if (LR.gen !== gen || !box.isConnected) return;
     LR.id = id; LR.doc = doc; LR.box = box; LR.numPages = doc.numPages;
@@ -7385,15 +7547,24 @@ async function mountReaderPdf(id, src, startPage, gen) {
       if (target) box.scrollTop = target.offsetTop - 8;
     }
 
+    const q = makePdfQueue(box, d => renderLibPage(doc, d, gen));
+    box._pdfQ = q;
+    // Render the exact page you're opening FIRST, then the next page, then preload neighbors via IntersectionObserver
+    q.add(box.querySelector(`.pg[data-p="${initP}"]`));
+    if (initP < doc.numPages) q.add(box.querySelector(`.pg[data-p="${initP + 1}"]`));
+
     const io = new IntersectionObserver(es => es.forEach(e => {
       const d = e.target;
-      if (e.isIntersecting) renderLibPage(doc, d, gen);
-      else if (d.dataset.r) {
-        d.dataset.r = ''; d.dataset.inv = '';
-        const c = d.querySelector('canvas:not(.lib-ann-cv)'); if (c) c.remove();
-        const ac = d.querySelector('canvas.lib-ann-cv'); if (ac) { ac.width = 0; ac.height = 0; }
+      if (e.isIntersecting) q.add(d);
+      else {
+        q.drop(d);
+        if (d.dataset.r) {
+          d.dataset.r = ''; d.dataset.inv = '';
+          const c = d.querySelector('canvas:not(.lib-ann-cv)'); if (c) c.remove();
+          const ac = d.querySelector('canvas.lib-ann-cv'); if (ac) { ac.width = 0; ac.height = 0; }
+        }
       }
-    }), { root: box, rootMargin: '220% 0px' });
+    }), { root: box, rootMargin: '120% 0px' });
     box.querySelectorAll('.pg').forEach(d => io.observe(d));
     LR.io = io;
 
@@ -7517,7 +7688,7 @@ function libJumpPage(p) {
   if (!LR.box || !LR.numPages) return;
   const targetP = Math.max(1, Math.min(LR.numPages, p));
   const d = LR.box.querySelector(`.pg[data-p="${targetP}"]`);
-  if (d) LR.box.scrollTop = d.offsetTop - 8;
+  if (d) { LR.box.scrollTop = d.offsetTop - 8; if (LR.box._pdfQ) LR.box._pdfQ.add(d); }
   LR.page = targetP;
   libUpdatePageUi(targetP);
   libSavePos(LR.id, targetP, LR.numPages, false);
