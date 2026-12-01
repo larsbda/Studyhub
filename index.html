@@ -141,16 +141,19 @@ body.top-hidden .lib-stage .pdfjs,body.top-hidden .lib-toc{height:calc(100vh - 1
 .lib-stage .pdfzoom{display:none}
 .lib-ann-bar{position:relative;z-index:24;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:4px;padding:5px 10px;background:var(--surface);border:1px solid var(--border);border-radius:999px;margin:0 auto 8px;max-width:fit-content;box-shadow:var(--shadow);-webkit-user-select:none;user-select:none}
 .lib-ann-bar[hidden]{display:none}
-.lib-stage .pdfjs .pg{position:relative}
+.lib-stage .pdfjs .pg,.pdfpane .pdfjs .pg{position:relative}
 .lib-ann-cv{position:absolute;inset:0;width:100%;height:100%;z-index:4;pointer-events:none;display:block;touch-action:pan-x pan-y}
-.lib-stage.ann-draw .lib-ann-cv{pointer-events:auto;cursor:crosshair}
-.lib-stage.ann-text .lib-ann-cv{pointer-events:auto;cursor:text}
-.lib-stage.ann-finger .lib-ann-cv{touch-action:none}
+.lib-stage.ann-draw .lib-ann-cv,.pdfpane.ann-draw .lib-ann-cv{pointer-events:auto;cursor:crosshair}
+.lib-stage.ann-text .lib-ann-cv,.pdfpane.ann-text .lib-ann-cv{pointer-events:auto;cursor:text}
+.lib-stage.ann-finger .lib-ann-cv,.pdfpane.ann-finger .lib-ann-cv{touch-action:none}
 .lib-ann-tx{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:visible}
-.lib-stage.ann-draw .lib-ann-tx .ann-tbox{pointer-events:none}
+.lib-stage.ann-draw .lib-ann-tx .ann-tbox,.pdfpane.ann-draw .lib-ann-tx .ann-tbox{pointer-events:none}
 .ann-tbox,.nb-tbox{position:absolute;min-width:68px;max-width:92%;border-radius:7px;border:1.5px solid transparent;padding:2px 5px;pointer-events:auto;box-sizing:border-box;transition:border-color .12s,background .12s}
-.ann-tbox{background:rgba(255,255,255,.86);box-shadow:0 1px 4px rgba(0,0,0,.10)}
-html.dark .ann-tbox{background:rgba(22,27,36,.88);box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.ann-tbox{background:rgba(255,255,255,.90);box-shadow:0 1px 4px rgba(0,0,0,.10)}
+html.dark .lib-stage.invert .ann-tbox{background:rgba(22,27,36,.88);box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.pdfpane .lib-ann-bar{margin:0 0 8px;max-width:100%;border-radius:12px;justify-content:flex-start;padding:4px 8px}
+.slide-top{display:flex;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:wrap}
+.slide-top .slide-search{flex:1 1 160px;margin:0}
 .ann-tbox.active,.ann-tbox:focus-within,.nb-tbox.active,.nb-tbox:focus-within{border-color:var(--accent);background:color-mix(in srgb,var(--surface) 92%,transparent);z-index:9}
 .ann-tbox-hd,.nb-tbox-hd{position:absolute;top:-26px;left:-1px;display:none;align-items:center;gap:2px;padding:2px 4px;background:var(--surface);border:1px solid var(--border);border-radius:7px;box-shadow:var(--shadow);white-space:nowrap;-webkit-user-select:none;user-select:none}
 .ann-tbox.active .ann-tbox-hd,.ann-tbox:focus-within .ann-tbox-hd,.nb-tbox.active .nb-tbox-hd,.nb-tbox:focus-within .nb-tbox-hd{display:flex}
@@ -3512,12 +3515,23 @@ async function mountPdfJs(box) {
     const io = new IntersectionObserver(es => es.forEach(e => {
       const d = e.target;
       if (e.isIntersecting) renderPdfPage(doc, d);
-      else if (d.dataset.r) { d.dataset.r = ''; const c = d.querySelector('canvas'); if (c) c.remove(); }   // free memory far away
+      else if (d.dataset.r) {
+        d.dataset.r = '';
+        const c = d.querySelector('canvas:not(.lib-ann-cv)'); if (c) c.remove();
+        const ac = d.querySelector('canvas.lib-ann-cv'); if (ac) { ac.width = 0; ac.height = 0; }
+      }   // free memory far away
     }), { root: box, rootMargin: '150% 0px' });
     box.querySelectorAll('.pg').forEach(d => io.observe(d));
     pdfZoomUi(box, doc);
-    new ResizeObserver(() => box.querySelectorAll('.pg[data-bw]').forEach(d => d.style.setProperty('--scale-factor', d.clientWidth / +d.dataset.bw))).observe(box);
+    new ResizeObserver(() => box.querySelectorAll('.pg[data-bw]').forEach(d => {
+      d.style.setProperty('--scale-factor', d.clientWidth / +d.dataset.bw);
+      if (box.dataset.annId) {
+        d.style.setProperty('--ann-fs', (d.clientWidth / 1000).toFixed(4));
+        if (d.dataset.r && typeof libAnnDrawPage === 'function') libAnnDrawPage(d);
+      }
+    })).observe(box);
     if (+box.dataset.page) pdfJsGoto(box, +box.dataset.page);
+    if (box.dataset.annId && typeof libAnnLoad === 'function') libAnnLoad(box.dataset.annId, box, box.closest('.pdfpane'));
   } catch (e) { delete pdfDocs[src]; box.innerHTML = `<p class="pdfmsg">Could not show the slides here: ${esc(e.message || String(e))}. Use "open the PDF in a new tab" below.</p>`; }
 }
 async function renderPdfPage(doc, d) {
@@ -3527,8 +3541,10 @@ async function renderPdfPage(doc, d) {
   const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
   await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
   if (!d.dataset.r) return;
-  const old = d.querySelector('canvas'); if (old) old.remove(); d.prepend(c);
+  const old = d.querySelector('canvas:not(.lib-ann-cv)'); if (old) old.remove(); d.prepend(c);
   pdfLayers(doc, page, d);
+  const box = d.closest('.pdfjs');
+  if (box && box.dataset.annId && typeof libAnnMountPage === 'function') libAnnMountPage(d);
 }
 // invisible text layer (select and copy) and clickable links on top of a rendered page; built once per page.
 // Positions are in % and font sizes use --scale-factor, so they stay aligned when the pane is resized.
@@ -3563,7 +3579,8 @@ function pdfZoomSet(box, doc, z) {
   const lbl = box.parentElement && box.parentElement.querySelector('.pdfzoom span'); if (lbl) lbl.textContent = Math.round(z * 100) + '%';
   box.querySelectorAll('.pg').forEach(d => {
     if (d.dataset.bw) d.style.setProperty('--scale-factor', d.clientWidth / +d.dataset.bw);
-    if (d.dataset.r) { d.dataset.r = ''; if (d.querySelector('canvas')) renderPdfPage(doc, d); }   // sharper (or lighter) canvas at the new size
+    if (box.dataset.annId) d.style.setProperty('--ann-fs', (d.clientWidth / 1000).toFixed(4));
+    if (d.dataset.r) { d.dataset.r = ''; if (d.querySelector('canvas:not(.lib-ann-cv)')) renderPdfPage(doc, d); }   // sharper (or lighter) canvas at the new size
   });
   box.scrollTop = ratio * box.scrollHeight; box.scrollLeft = ratioX * box.scrollWidth;
 }
@@ -3629,9 +3646,14 @@ function studyBody(L, C, page, tail = '') {
   if (isIdb) ensurePdf(cur);
   const searchable = L.slides && L.slides.text && pdfIdx === L.slides.pdf && !isIdb;
   if (searchable) { SLIDE_SRC = base; SLIDE_PDF = pdfIdx; SLIDE_LEC = L; }
+  const usePdfJs = !isIdb && (PDFJS_MODE || /^https?:$/.test(location.protocol));
+  const annId = usePdfJs ? 'slide::' + cur : '';
   const sbox = searchable ? `<div class="slide-search"><input type="search" id="slide-q" placeholder="Search these slides…" aria-label="Search these slides" autocomplete="off"><div id="slide-res" class="slide-res" role="list"></div></div>` : '';
+  const annBtn = usePdfJs ? `<button class="btn sm ghost" id="lib-ann-btn" data-action="lib-ann-toggle" title="Annotate slides with Apple Pencil or typed notes">${NB_IC.pencil} Annotate</button>` : '';
   return `<div class="split" style="${splitStyle()}"><div class="pdfpane">${L.pdfs.length > 1 ? `<div class="row" style="margin-bottom:6px">${L.pdfs.map((x, i) => `<button class="btn sm ${i === pdfIdx ? 'primary' : ''}" data-action="pdf" data-k="${i}">${x.startsWith('idb:') ? 'Uploaded slides' : esc(x.split('/').pop().replace(/\.pdf$/, '').slice(0, 40))}</button>`).join('')}</div>` : ''}
-    ${sbox}${PDFJS_MODE && !isIdb ? `<div class="pdfjs" role="document" aria-label="Lecture slides" data-src="${esc(base)}" data-page="${page || ''}"><p class="pdfmsg">Loading slides...</p></div>` : `<iframe title="Lecture slides" ${src ? `src="${src}"` : ''} data-idb="${isIdb ? esc(cur) : ''}" class="pdfframe"></iframe>`}
+    ${sbox || annBtn ? `<div class="slide-top">${sbox}${annBtn}</div>` : ''}
+    ${usePdfJs ? '<div class="lib-ann-bar" id="lib-ann-bar" hidden></div>' : ''}
+    ${usePdfJs ? `<div class="pdfjs" role="document" aria-label="Lecture slides" data-src="${esc(base)}" data-ann-id="${esc(annId)}" data-page="${page || ''}"><p class="pdfmsg">Loading slides...</p></div>` : `<iframe title="Lecture slides" ${src ? `src="${src}"` : ''} data-idb="${isIdb ? esc(cur) : ''}" class="pdfframe"></iframe>`}
     ${String(base).startsWith('enc:') ? '' : `<div class="small muted" style="margin-top:6px">If the slides don't show, <a href="${src}" target="_blank" rel="noopener">open the PDF in a new tab</a>. PDFs are read from the course folders next to StudyHub.</div>`}</div>
     <div class="split-handle" role="separator" aria-orientation="vertical" aria-label="Resize slides and notes" tabindex="0" title="Drag to resize (double-click to reset)"></div>
     <div class="sidecol"><div class="sidepane card" id="sidepane">${panelHtml(L)}</div>${tail}</div></div>`;
@@ -4695,7 +4717,7 @@ function handleClick(ev) {
       box._t = setInterval(() => { if (!document.body.contains(box)) { clearInterval(box._t); return; } const k = +box.dataset.i + 1; if (k >= +box.dataset.n) { sbStop(box); return; } sbShow(box, k); }, 3500);
       break; }
     case 'ptab': panelTab = d.k; { const sp = $('#sidepane'), Lc = parseRoute().lec; if (sp && Lc) sp.innerHTML = panelHtml(Lc); } xNavUpdate(); xAnchorWatch(); break;
-    case 'pdf': { const y = window.scrollY; pdfIdx = +d.k; render(); window.scrollTo(0, y); } break;
+    case 'pdf': { if (typeof libAnnFlush === 'function') libAnnFlush(); if (typeof libAnnReset === 'function') libAnnReset(); const y = window.scrollY; pdfIdx = +d.k; render(); window.scrollTo(0, y); } break;
     case 'toggle-nav': document.body.classList.toggle('nav-open'); break;
     case 'close-nav': document.body.classList.remove('nav-open'); break;
     case 'toggle-sidebar': toggleSidebar(); break;
@@ -5764,6 +5786,60 @@ function viewDocs(r) {
     const sd = $('#slides-list'), lone = decks.filter(x => !pdfNames.has(x.name));
     if (sd) sd.innerHTML = lone.length ? `<h3 style="margin:22px 0 4px">Slide decks</h3><div class="card list-card">${lone.map(x => `<div class="lec-row"><span class="code">▶</span><a style="flex:1" href="${deckHref(x.name)}"><b>${esc(x.name)}</b></a><a class="btn sm primary" href="${deckHref(x.name)}">Edit slides</a></div>`).join('')}</div>` : '';
     const other = links.filter(l => !pdfNames.has(l.name));
+    if (pl && ((j.pdfs || []).length || other.length)) pl.innerHTML = ((j.pdfs || []).length ? `<h3 style="margin:22px 0 4px">PDFs to read</h3><p class="small muted" style="margin:0 0 8px">Papers and handouts in <code>${esc(dir)}/Documents</code> - drop a PDF there to add it. A web link with the same name (drag the address into the folder) adds an Edit button.</p>
+      <div class="card list-card">${j.pdfs.sort((a, b) => a.name.localeCompare(b.name)).map(d => `<div class="lec-row"><span class="code">PDF</span><a style="flex:1" href="#/docs/${esc(C.id)}/pdf/${encodeURIComponent(d.name)}"><b>${esc(d.name)}</b></a>${editBtn(d.name)}<span class="small muted">${Math.max(1, Math.round(d.size / 1e6))} MB</span></div>`).join('')}</div>` : '')
+      + (other.length ? `<h3 style="margin:22px 0 4px">Links</h3><div class="card list-card">${other.map(l => `<div class="lec-row"><span class="code">↗</span><a style="flex:1" href="${esc(l.url)}" target="_blank" rel="noopener"><b>${esc(l.name)}</b> <span class="small muted">${esc(l.url.replace(/^https?:\/\//, '').slice(0, 60))}</span></a></div>`).join('')}</div>` : '');
+  }).catch(e => { const el = $('#doc-list'); if (el) el.innerHTML = `<div class="empty small">Could not list the documents: ${esc(e.message)}. Restart Start StudyHub if it was running before this update.</div>`; });
+}
+async function docNew(cid) {
+  const name = (prompt('Name of the new document (e.g. "Project report"):') || '').trim();
+  if (!name) return;
+  const initHtml = '<h1>' + esc(name) + '</h1><p></p>';
+  try {
+    if (docsGhMode()) {
+      const k = docKey(cid, name), slug = await docSlug(k), now = Date.now();
+      await docGhCommit(async st => {
+        if (st.docs[k] && !st.docs[k].del) { const e = new Error('exists'); e.status = 409; throw e; }
+        const b64 = await nbPack({ cid, name, html: initHtml, mtime: now });
+        const blob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: b64, encoding: 'base64' }) });
+        st.docs[k] = { cid, name, mtime: now, slug, blob: blob.sha };
+      });
+      await idb.put('doc:' + k, { cid, name, html: initHtml, mtime: now });
+      location.hash = `#/docs/${cid}/${encodeURIComponent(name)}`;
+    } else {
+      await docsApi('file', 'PUT', { dir: courseDir(getCourse(cid)), name, html: initHtml, create: true });
+      docsSyncSoon(1000);
+      location.hash = `#/docs/${cid}/${encodeURIComponent(name)}`;
+    }
+  } catch (e) { toast(e.status === 409 ? 'A document with that name already exists' : 'Could not create it: ' + e.message); }
+}
+async function docDel(cid, name) {
+  const msg = docsGhMode()
+    ? `Delete "${name}" from your synced documents across all devices?`
+    : `Delete "${name}"? It is moved to the Documents/.trash folder, so you can still get it back in Finder.`;
+  if (!confirm(msg)) return;
+  try {
+    const k = docKey(cid, name), now = Date.now();
+    if (docsGhMode()) {
+      const slug = await docSlug(k);
+      await docGhCommit(st => { st.docs[k] = { cid, name, mtime: now, slug, del: true }; });
+      idb.del('doc:' + k).catch(() => {});
+      renderDocGhList(getCourse(cid));
+    } else {
+      await docsApi('delete', 'POST', { dir: courseDir(getCourse(cid)), name });
+      const dm = docDelMap(); dm[k] = now; saveDocDelMap(dm);
+      docsSyncSoon(600);
+      render();
+    }
+  } catch (e) { toast('Could not delete: ' + e.message); }
+}
+async function docOpen(cid, name, reload) {
+  const C = getCourse(cid), ghOnly = docsGhMode();
+  if (!reload) {
+    main.classList.add('wide');
+    main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › <a href="#/c/${esc(C.id)}">${esc(C.name)}</a> › <a href="#/docs/${esc(C.id)}">Documents</a></div>
+      <div class="row doc-head" style="align-items:center;margin-bottom:10px"><input id="doc-title" class="doc-title" value="${esc(name)}" aria-label="Document name" title="Rename the document">
+        <span class="small muted" id="doc-status">Loading…</span><span class="spacer"></span>
         ${ghOnly ? '' : `<button class="btn sm ghost" data-action="hist-open" data-k="doc" title="Earlier versions of this document">History</button>`}<button class="btn sm" data-action="doc-export" data-f="docx" title="${ghOnly ? 'Downloads a Word-compatible .doc file' : 'Saves a Word file (.docx) next to the document and downloads it'}">Word</button><button class="btn sm" data-action="doc-export" data-f="pdf">PDF</button></div>
       <div class="warn-box small" id="doc-conflict" hidden>This document was changed on another device after you opened it. <button class="btn sm" data-action="doc-reload">Load that version</button> <button class="btn sm" data-action="doc-force">Keep mine (overwrite)</button></div>
       <div id="hist-box" hidden></div>
@@ -7239,7 +7315,7 @@ async function mountReaderPdf(id, src, startPage, gen) {
     const prev = libProgress(id);
     if (!prev || prev.n !== doc.numPages) libSavePos(id, initP, doc.numPages, false);
     libLoadToc(doc, gen);
-    if (typeof libAnnLoad === 'function') libAnnLoad(id, gen);
+    if (typeof libAnnLoad === 'function') libAnnLoad(id, box, $('#lib-stage'));
   } catch (e) {
     delete pdfDocs[src];
     if (LR.gen === gen && box.isConnected) {
@@ -7464,7 +7540,8 @@ function libSearchStep(delta) {
    =================================================================== */
 const LA_W = 1000;
 const LA = {
-  id: '', open: false, tool: 'pen', // cursor | text | pen | pencil | hi | eraser
+  id: '', gen: 0, box: null, stage: null,
+  open: false, tool: 'pen', // cursor | text | pen | pencil | hi | eraser
   penColor: 'blue', hiColor: 'yellow',
   penSize: 3.0, hiSize: 24, textSize: 18,
   data: null, // { v: 1, id, updated, pages: { [pStr]: { strokes: [], texts: [] } } }
@@ -7472,6 +7549,8 @@ const LA = {
   undo: [], redo: [], active: null, activeText: null, penDown: false
 };
 const laSlug = id => docSlug('libann::' + id);
+const laDarkPaper = () => !!(LA.stage && LA.stage.id === 'lib-stage' && libInvertOn());
+const laServerMode = () => !window.STUDYHUB_STATIC && onServer();
 function laPageData(pStr, create) {
   if (!LA.data) return null;
   LA.data.pages = LA.data.pages || {};
@@ -7491,11 +7570,14 @@ function laTotalCount() {
 }
 function libAnnReset() {
   clearTimeout(LA.saveT); clearTimeout(LA.syncT);
-  LA.id = ''; LA.open = false; LA.data = null; LA.dirty = false;
+  LA.gen++;
+  if (LA.stage) LA.stage.classList.remove('ann-draw', 'ann-text', 'ann-finger');
+  LA.id = ''; LA.box = null; LA.stage = null; LA.open = false; LA.data = null; LA.dirty = false;
   LA.undo = []; LA.redo = []; LA.active = null; LA.activeText = null; LA.penDown = false;
 }
 function libAnnSyncClasses() {
-  const st = $('#lib-stage'); if (!st) return;
+  const st = LA.stage || $('#lib-stage') || $('.pdfpane'); if (!st) return;
+  if (LA.open) st.classList.remove('unpinned');
   const drawOn = LA.open && (LA.tool === 'pen' || LA.tool === 'pencil' || LA.tool === 'hi' || LA.tool === 'eraser');
   const textOn = LA.open && LA.tool === 'text';
   st.classList.toggle('ann-draw', drawOn);
@@ -7515,7 +7597,7 @@ function libAnnRenderBar() {
   libAnnUpdateBtn();
   libAnnSyncClasses();
   if (!LA.open) return;
-  const dark = libInvertOn();
+  const dark = laDarkPaper();
   const isHi = LA.tool === 'hi', isTxt = LA.tool === 'text';
   const pal = nbPalette(isHi ? 'hi' : 'pen').slice(0, 6);
   const curCol = isHi ? LA.hiColor : LA.penColor;
@@ -7561,7 +7643,7 @@ function libAnnSetColor(c) {
       const t = pg && pg.texts.find(x => x.id === LA.activeText.id);
       if (t) {
         t.color = c;
-        const d = LR.box && LR.box.querySelector(`.pg[data-p="${LA.activeText.p}"]`);
+        const d = LA.box && LA.box.querySelector(`.pg[data-p="${LA.activeText.p}"]`);
         if (d) libAnnRenderTexts(d, true);
         libAnnMarkDirty();
       }
@@ -7581,7 +7663,7 @@ function libAnnSetSize(s) {
       const t = pg && pg.texts.find(x => x.id === LA.activeText.id);
       if (t) {
         t.size = LA.textSize;
-        const d = LR.box && LR.box.querySelector(`.pg[data-p="${LA.activeText.p}"]`);
+        const d = LA.box && LA.box.querySelector(`.pg[data-p="${LA.activeText.p}"]`);
         if (d) libAnnRenderTexts(d, true);
         libAnnMarkDirty();
       }
@@ -7624,7 +7706,7 @@ function libAnnDrawPage(d, liveStroke, predPts) {
   const pg = laPageData(pStr, false);
   const hasLive = !!(liveStroke && liveStroke.pts && liveStroke.pts.length);
   if ((!pg || !pg.strokes.length) && !hasLive) return;
-  const vh = LA_W * (ch / cw), sc = bw / LA_W, dark = libInvertOn();
+  const vh = LA_W * (ch / cw), sc = bw / LA_W, dark = laDarkPaper();
   ctx.save();
   ctx.setTransform(sc, 0, 0, sc, 0, 0);
   const drawOne = s => {
@@ -7645,7 +7727,7 @@ function libAnnDrawPage(d, liveStroke, predPts) {
 function libAnnRenderTexts(d, keepFocus) {
   const tx = d && d.querySelector('.lib-ann-tx'); if (!tx) return;
   const pStr = String(d.dataset.p || ''), pg = laPageData(pStr, false);
-  const dark = libInvertOn(), texts = (pg && pg.texts) || [];
+  const dark = laDarkPaper(), texts = (pg && pg.texts) || [];
   if (keepFocus) {
     for (const t of texts) {
       const box = tx.querySelector(`.ann-tbox[data-tid="${t.id}"]`);
@@ -7732,8 +7814,8 @@ function libAnnRenderTexts(d, keepFocus) {
 }
 
 function libAnnRedrawAll() {
-  if (!LR.box) return;
-  LR.box.querySelectorAll('.pg').forEach(d => {
+  if (!LA.box) return;
+  LA.box.querySelectorAll('.pg').forEach(d => {
     if (d.dataset.r) { libAnnDrawPage(d); libAnnRenderTexts(d); }
   });
   libAnnRenderBar();
@@ -7763,7 +7845,7 @@ function libAnnBindCanvas(d, cv) {
     const isPen = ev.pointerType === 'pen', isMouse = ev.pointerType === 'mouse';
     if (!isPen && !isMouse && !(UI.libAnnFinger && !LA.penDown)) return;
     ev.preventDefault();
-    if (!LA.data) LA.data = { v: 1, id: LR.id, updated: Date.now(), pages: {} };
+    if (!LA.data) LA.data = { v: 1, id: LA.id, updated: Date.now(), pages: {} };
     const pt = ptFromEv(ev);
     if (LA.tool === 'text') {
       const pg = laPageData(pStr, true);
@@ -7834,7 +7916,6 @@ function libAnnBindCanvas(d, cv) {
       return;
     }
     const pg = laPageData(pStr, true);
-    // Support scribble-to-erase on PDF pages with Pen or Pencil too
     if (UI.nbScribble !== false && (a.stroke.tool === 'pen' || a.stroke.tool === 'pencil') && pg.strokes.length) {
       const vh = LA_W * ((d.clientHeight || 800) / Math.max(1, d.clientWidth || 600));
       const scaled = { pts: a.stroke.pts.map(pt => [pt[0] * LA_W, pt[1] * vh, pt[2]]) };
@@ -7907,7 +7988,7 @@ function libAnnRedo() {
   libAnnMarkDirty(); libAnnRenderBar();
 }
 function libAnnApplyAct(act, rev) {
-  const pg = laPageData(act.p, true), d = LR.box && LR.box.querySelector(`.pg[data-p="${act.p}"]`);
+  const pg = laPageData(act.p, true), d = LA.box && LA.box.querySelector(`.pg[data-p="${act.p}"]`);
   if (!pg) return;
   if (act.type === 'add') {
     if (rev) pg.strokes = pg.strokes.filter(s => s.id !== act.stroke.id);
@@ -7959,25 +8040,28 @@ async function libAnnSaveLocal() {
   const id = LA.id, data = LA.data;
   LA.dirty = false;
   try { await idb.put('libann:' + id, data); } catch (e) {}
-  if (!window.STUDYHUB_STATIC && LIB.serverOk) {
+  if (laServerMode()) {
     try { await libApi('ann', 'PUT', { id, data }); } catch (e) {}
   }
   const st = $('#lib-ann-st'); if (st && !LA.syncing) st.textContent = LA.syncAt ? 'Synced' : 'Saved';
 }
-async function libAnnLoad(id, gen) {
+async function libAnnLoad(id, box, stage) {
+  const gen = ++LA.gen;
   LA.id = id;
+  LA.box = box || $('#lib-pdf') || $('.pdfpane .pdfjs');
+  LA.stage = stage || $('#lib-stage') || $('.pdfpane');
   if (!LA.data || LA.data.id !== id) LA.data = { v: 1, id, updated: 0, pages: {} };
   LA.undo = []; LA.redo = []; LA.dirty = false; LA.syncErr = ''; LA.syncAt = 0;
   let loaded = false;
   try {
     const cached = await idb.get('libann:' + id);
-    if (LR.gen !== gen) return;
+    if (LA.gen !== gen) return;
     if (cached && cached.pages && (cached.updated || 0) > (LA.data.updated || 0)) { LA.data = cached; loaded = true; }
   } catch (e) {}
-  if (!window.STUDYHUB_STATIC && LIB.serverOk) {
+  if (laServerMode()) {
     try {
       const r = await libApi('ann?id=' + encodeURIComponent(id));
-      if (LR.gen !== gen) return;
+      if (LA.gen !== gen) return;
       if (r && r.data && r.data.pages && (r.data.updated || 0) > (LA.data.updated || 0)) {
         LA.data = r.data; loaded = true;
         idb.put('libann:' + id, LA.data).catch(() => {});
@@ -8008,16 +8092,16 @@ async function libAnnSyncGh(manual = false, gen) {
       }
     } catch (e) { if (e.status !== 404) throw e; }
 
-    if (gen !== undefined && LR.gen !== gen) return;
+    if (gen !== undefined && LA.gen !== gen) return;
     const rem = remoteIdx[id] || null;
     const locT = LA.data.updated || 0, remT = rem ? (rem.updated || 0) : 0;
     if (rem && rem.blob && remT > locT + 500) {
       const payload = await nbUnpack((await ghApi('git/blobs/' + rem.blob)).content);
-      if (gen !== undefined && LR.gen !== gen) return;
+      if (gen !== undefined && LA.gen !== gen) return;
       if (payload && payload.pages) {
         LA.data = payload;
         await idb.put('libann:' + id, payload).catch(() => {});
-        if (!window.STUDYHUB_STATIC && LIB.serverOk) libApi('ann', 'PUT', { id, data: payload }).catch(() => {});
+        if (laServerMode()) libApi('ann', 'PUT', { id, data: payload }).catch(() => {});
         libAnnRedrawAll();
       }
     } else if (locT > remT + 500 && (laTotalCount() > 0 || (rem && rem.blob))) {
@@ -8048,7 +8132,7 @@ async function libAnnSyncGh(manual = false, gen) {
 }
 
 document.addEventListener('keydown', ev => {
-  if (!LA.open || parseRoute().name !== 'read' || !parseRoute().item) return;
+  if (!LA.open || !LA.box || !LA.box.isConnected) return;
   if (ev.target && (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName))) return;
   if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'z') {
     ev.preventDefault();
