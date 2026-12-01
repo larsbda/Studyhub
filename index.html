@@ -762,6 +762,7 @@ blockquote.note p{margin:.3em 0}
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
         <input id="search" type="search" placeholder="Search everything…  (press /)" aria-label="Search">
       </div>
+      <button class="icon-btn" data-action="qk-open" title="Quick jump to any lecture, document, PDF, or notebook (⌘K)" aria-label="Quick jump">Jump <span class="kbd" style="margin-left:4px;font-size:.74rem">⌘K</span></button>
       <span class="spacer"></span>
       <button class="icon-btn" data-action="toggle-top" title="Hide the top bar (press ])" aria-label="Hide the top bar">▴</button>
       <a class="icon-btn" href="#/manage" title="Add lecture notes">＋ <span class="hide-sm">Add notes</span></a>
@@ -2365,10 +2366,12 @@ function renderSidebar(r) {
         const s = progressStats([L]);
         return `<a class="lec-link ${r.lec && r.lec.id === L.id ? 'active' : ''}" href="#/c/${esc(c.id)}/${esc(L.slug)}" title="${esc(L.title)}"><span class="code">${esc(L.code || '·')}</span><span class="t">${esc(L.title.replace(/^(Lectures?|Lecture) [\d\-–]+\s*[-–:]\s*/i, ''))}</span><span class="mini-bar" title="${progressPct(s.coverage)} practice coverage"><i style="width:${s.coverage || 0}%"></i></span></a>`;
       };
-      const g = lecGroups(c);
-      h += '<div class="lec-list">' + (g.other.length ? '<div class="lec-sub">Lectures</div>' : '') + g.lectures.map(link).join('')
-        + (g.other.length ? '<div class="lec-sub">Quizzes &amp; practice</div>' + g.other.map(link).join('') : '')
-        + `<a class="lec-link ${r.name === 'docs' ? 'active' : ''}" href="#/docs/${esc(c.id)}" style="margin-top:4px"><span class="code">DOCS</span><span class="t">Documents</span></a></div>`;
+      const g = lecGroups(c), totalLecs = g.lectures.length + g.other.length;
+      const collapsed = !!UI.sbLecCollapsed && !r.lec;
+      h += `<div class="lec-list">
+        <a class="lec-link ${r.name === 'docs' ? 'active' : ''}" href="#/docs/${esc(c.id)}"><span class="code">DOCS</span><span class="t">Documents &amp; LaTeX</span></a>
+        <button class="lec-toggle" data-action="sb-lecs" aria-expanded="${!collapsed}"><span>${collapsed ? '▸' : '▾'}</span><span>Lectures (${totalLecs})</span></button>
+        ${collapsed ? '' : `<div class="lec-scroll">${g.lectures.map(link).join('')}${g.other.length ? '<div class="lec-sub">Quizzes &amp; practice</div>' + g.other.map(link).join('') : ''}</div>`}</div>`;
     }
   });
   $('#sidebar').innerHTML = h;
@@ -3045,11 +3048,38 @@ function courseTaskPanel(C) {
       return `<label class="opt" style="cursor:pointer"><input type="checkbox" data-change="milestone" data-id="${esc(C.id + '/' + id)}" ${done ? 'checked' : ''}><span>${esc(label)}${due ? ` <span class="gdue ${late ? 'late' : ''}">${fmtDue(due)}</span>` : ''}</span></label>`; }).join('')}
     <div class="row" style="margin-top:12px">${projectLecture ? `<a class="btn sm" href="#/c/${esc(C.id)}/${esc(projectLecture.slug)}/study">Project guidance</a>` : ''}<a class="btn sm" href="#/docs/${esc(C.id)}">Course documents</a><a class="btn sm" href="#/grades">Assessment requirements &amp; grades</a></div></div>`;
 }
+const COURSE_TAB = {}, COURSE_FILTER = {};
+function courseDocCount(cid) {
+  docGhLoadCache();
+  const nd = Object.values(DOCGH.docs || {}).filter(d => d && !d.del && d.cid === cid).length;
+  const nt = Object.values(DOCGH.tex || {}).filter(f => f && !f.del && f.cid === cid).length;
+  return nd + nt;
+}
+function courseTabsHtml(C, activeTab, rvCount, taskCount) {
+  const docN = courseDocCount(C.id);
+  const tabBtn = (k, label, cnt) => activeTab === 'docs'
+    ? `<a class="c-tab" href="#/c/${esc(C.id)}" data-action="c-tab-go" data-c="${esc(C.id)}" data-t="${k}">${label}${cnt ? `<span class="cnt">${cnt}</span>` : ''}</a>`
+    : `<button class="c-tab ${activeTab === k ? 'on' : ''}" data-action="c-tab" data-c="${esc(C.id)}" data-t="${k}">${label}${cnt ? `<span class="cnt">${cnt}</span>` : ''}</button>`;
+  return `<div class="c-tabs" role="tablist" aria-label="Course sections">
+    ${tabBtn('lectures', 'Lectures', C.lectures.length)}
+    ${tabBtn('practice', 'Review & Practice', rvCount)}
+    <a class="c-tab doc-only-tab ${activeTab === 'docs' ? 'on' : ''}" href="#/docs/${esc(C.id)}">Documents${docN ? `<span class="cnt">${docN}</span>` : ''}</a>
+    ${tabBtn('info', 'Tasks & Info', taskCount)}
+  </div>`;
+}
 function viewCourse(r) {
   const C = r.course, lecs = C.lectures;
   const unseen = courseUnseenPractice(C);
   const mset = midSet(C), ml = midLecs(C);
-  const midBox = `<div class="callout" style="--c:${esc(C.color)};margin-bottom:22px"><h3>Midterm focus</h3>
+  const st = progressStats(lecs), rv = reviewList(C);
+  const cfgTasks = COURSE_TASKS[C.id];
+  const openTasks = cfgTasks ? cfgTasks.tasks.filter(([id]) => !(P.milestones || {})[C.id + '/' + id]?.done).length : 0;
+  // Default to Lectures; honour dOpen.practice for automated tests / explicit practice links
+  let tab = COURSE_TAB[C.id];
+  if (!tab) tab = dOpen.practice ? 'practice' : 'lectures';
+  if (midEdit) tab = 'lectures';
+
+  const midBox = `<div class="callout" style="--c:${esc(C.color)};margin-bottom:18px"><h3>Midterm focus</h3>
     <p class="small" style="margin:.2em 0 .7em">${midEdit ? 'Tick every lecture that is on the midterm. It saves as you tick.' : mset ? `${ml.length} of ${lecs.length} lectures are marked as midterm material (${pluralize(ml.reduce((n, l) => n + l.questions.length, 0), 'question')}, ${pluralize(ml.reduce((n, l) => n + l.cards.length, 0), 'card')}). Drills below use only these.` : 'Does this course have a midterm? Mark which lectures it covers and get drills that use only those.'}</p>
     <div class="row">${mset && !midEdit ? `<button class="btn primary" data-action="mid-drill" data-id="${esc(C.id)}">Midterm drill (25 questions)</button><button class="btn" data-action="study-due" data-id="m:${esc(C.id)}">Midterm flashcards</button><a class="btn" href="#/exam/${esc(C.id)}~mid">Timed midterm simulation</a>` : ''}
     <button class="btn ${mset || midEdit ? '' : 'primary'}" data-action="mid-edit">${midEdit ? 'Done' : mset ? 'Edit midterm lectures' : 'Choose midterm lectures'}</button>${mset && !midEdit ? '<button class="btn ghost" data-action="mid-clear" data-id="' + esc(C.id) + '">Clear</button>' : ''}</div></div>`;
@@ -3060,30 +3090,74 @@ function viewCourse(r) {
   const coreC = lecs.reduce((n, l) => n + l.cards.length, 0), allC = lecs.reduce((n, l) => n + (l.allCards || l.cards).length, 0);
   const coreQ = lecs.reduce((n, l) => n + l.questions.length, 0), allQ = lecs.reduce((n, l) => n + (l.allQuestions || l.questions).length, 0);
   const hasCoreSplit = allC > coreC || allQ > coreQ || UI.core === false;
+  const dueN = dueCards(lecs).length;
+  const lastRec = UI.lastLec && UI.lastLec[C.id];
+  const lastLec = lastRec && lecs.find(l => l.slug === lastRec.slug);
+  const contBtn = lastLec
+    ? `<a class="btn primary" href="#/c/${esc(C.id)}/${esc(lastLec.slug)}/${esc(lastRec.tab || 'study')}">Continue ${esc(lastLec.code || lastLec.title.slice(0, 22))} →</a>`
+    : '';
+
+  let bodyHtml = '';
+  if (tab === 'lectures') {
+    const flt = COURSE_FILTER[C.id] || 'all';
+    const rvLecs = new Set(rv.map(x => x.L.id));
+    const g = lecGroups(C);
+    const matchesFlt = L => {
+      if (flt === 'review') return rvLecs.has(L.id);
+      if (flt === 'unstudied') return !progressStats([L]).coverage;
+      return true;
+    };
+    const filterBar = !mset && !midEdit ? `<div class="c-filters" role="group" aria-label="Filter lectures">
+      <button class="c-fbtn ${flt === 'all' ? 'on' : ''}" data-action="c-filter" data-c="${esc(C.id)}" data-f="all">All (${lecs.length})</button>
+      ${rvLecs.size ? `<button class="c-fbtn ${flt === 'review' ? 'on' : ''}" data-action="c-filter" data-c="${esc(C.id)}" data-f="review">Needs review (${rvLecs.size})</button>` : ''}
+      <button class="c-fbtn ${flt === 'unstudied' ? 'on' : ''}" data-action="c-filter" data-c="${esc(C.id)}" data-f="unstudied">Not started</button>
+      ${g.other.length ? `<button class="c-fbtn ${flt === 'quizzes' ? 'on' : ''}" data-action="c-filter" data-c="${esc(C.id)}" data-f="quizzes">Quizzes &amp; practice (${g.other.length})</button>` : ''}
+    </div>` : '';
+    if (midEdit) {
+      bodyHtml = midBox + `<div class="card list-card">${lecs.map(L => lecRow(C, L)).join('')}</div>`;
+    } else if (mset) {
+      bodyHtml = `<div class="row" style="align-items:baseline;margin-bottom:6px"><h2 style="margin:0">Midterm material</h2><span class="spacer"></span><button class="btn sm ghost" data-action="mid-clear" data-id="${esc(C.id)}">Clear midterm filter</button></div>
+        <div class="card list-card">${ml.map(L => lecRow(C, L)).join('')}</div>
+        <h2 style="margin-top:22px">Not on the midterm</h2><div class="card list-card" style="opacity:.85">${lecs.filter(L => !mset.has(L.slug)).map(L => lecRow(C, L)).join('') || '<div class="empty">All lectures are on the midterm.</div>'}</div>`;
+    } else if (flt === 'quizzes') {
+      bodyHtml = filterBar + `<div class="card list-card">${g.other.map(L => lecRow(C, L)).join('') || '<div class="empty">No quizzes in this course.</div>'}</div>`;
+    } else {
+      const shownLecs = g.lectures.filter(matchesFlt);
+      const shownOther = g.other.filter(matchesFlt);
+      bodyHtml = filterBar
+        + `<div class="card list-card">${shownLecs.map(L => lecRow(C, L)).join('') || '<div class="empty">No lectures match this filter.</div>'}</div>`
+        + (shownOther.length ? `<h3 style="margin:22px 0 8px">Quizzes &amp; practice</h3><div class="card list-card">${shownOther.map(L => lecRow(C, L)).join('')}</div>` : '');
+    }
+  } else if (tab === 'practice') {
+    bodyHtml = `${hasCoreSplit ? `<div class="small muted" style="margin:0 0 12px"><label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-change="core-set" ${UI.core === false ? '' : 'checked'}><span>${UI.core === false ? `Showing all ${allC} cards &amp; ${allQ} questions (tick for core set only)` : `Core set only (${coreC}/${allC} cards, ${coreQ}/${allQ} questions — untick to show all)`}</span></label></div>` : ''}
+      ${reviewBlock(C)}
+      <div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">Practice &amp; exams</h3>
+        <div class="row">${nEx ? `<button class="btn" data-action="exam-style" data-id="${esc(C.id)}" title="Written questions in the style of the course's assessment, with marking points">Exam-style questions (${nEx})</button>` : ''}<button class="btn" data-action="quiz-course" data-id="${esc(C.id)}">Quiz the whole course</button>${examBtn}</div>
+        <p class="small muted" style="margin:14px 0 6px"><b>Unseen practice</b> · only lectures with the Study step completed; questions you answered and cards you rated are left out.</p>
+        <div class="row"><button class="btn" data-action="course-unseen-cards" data-id="${esc(C.id)}" ${unseen.cards.length ? '' : 'disabled'}>Unseen flashcards (${unseen.cards.length})</button>
+        <button class="btn" data-action="course-unseen-questions" data-id="${esc(C.id)}" ${unseen.questions.length ? '' : 'disabled'}>Unseen test questions (${unseen.questions.length})</button></div>
+        ${!unseen.cards.length && !unseen.questions.length ? '<p class="small muted" style="margin-bottom:0">No unseen practice remains in completed lectures. Unfinished lectures unlock when you complete their Study step.</p>' : ''}
+      </div>
+      ${useBox ? midBox : `<div class="row"><button class="btn sm ghost" data-action="mid-edit">Set a custom midterm scope</button></div>`}`;
+  } else {
+    bodyHtml = `${courseTaskPanel(C)}
+      ${dd('progress', 'Progress details', progressBlock(lecs), true)}
+      ${dd('grade', 'Your grade', `<div class="gcourse" style="--c:${esc(C.color)}"><div class="row"><span class="spacer"></span><a class="small" href="#/grades">All courses</a></div>${gradesBlock(C.id)}</div>`)}
+      ${C.exam ? dd('prof', 'How the professor tests', `<div class="md">${mdBlock(C.exam)}</div>`, true) : ''}
+      ${dd('tools', 'Export & tools', `<div class="row">${exportMenu('c:' + C.id)}<button class="btn ghost" data-action="notes-md" data-id="${esc(C.id)}">⬇ Notes (.md)</button>${useBox ? '' : `<button class="btn sm" data-action="mid-edit">Set a custom midterm scope</button>`}${batchPick()}</div>`)}`;
+  }
+
   main.innerHTML = `${courseCrumbs(r)}
-    <div class="hero" style="--c:${esc(C.color)}"><div><h1>${esc(C.name)}</h1><div class="muted">${esc(C.tagline)}</div>${C.finished ? '<div class="small" style="margin-top:6px"><span class="pill small">Finished</span> Kept for reference: left out of the dashboard plan, due reviews and weak spots.</div>' : ''}</div></div>
+    <div class="hero" style="--c:${esc(C.color)};margin-bottom:12px"><div><h1>${esc(C.name)}</h1><div class="muted">${esc(C.tagline)}</div>
+      <div class="c-stats"><span class="c-bar"><i style="width:${st.coverage || 0}%"></i></span><b>${progressPct(st.coverage)}</b> coverage · ${dueN} cards due · ${rv.length} to review</div>
+      ${C.finished ? '<div class="small" style="margin-top:6px"><span class="pill small">Finished</span> Kept for reference: left out of the dashboard plan, due reviews and weak spots.</div>' : ''}</div></div>
     <div class="row" style="margin-bottom:14px">
-      <button class="btn primary" data-action="study-due" data-id="c:${esc(C.id)}">Review flashcards (${batchLabel(dueCards(lecs).length || coreC)})</button>
-      <button class="btn" data-action="review-q" data-id="${esc(C.id)}">Smart review (due + weak)</button>
-      <a class="btn" href="#/docs/${esc(C.id)}">Documents</a>
+      ${contBtn}
+      <button class="btn ${contBtn ? '' : 'primary'}" data-action="study-due" data-id="c:${esc(C.id)}">Review flashcards (${batchLabel(dueN || coreC)})</button>
+      <button class="btn" data-action="review-q" data-id="${esc(C.id)}">Smart review</button>
     </div>
-    ${hasCoreSplit ? `<div class="small muted" style="margin:-6px 0 14px"><label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-change="core-set" ${UI.core === false ? '' : 'checked'}><span>${UI.core === false ? `Showing all ${allC} cards &amp; ${allQ} questions (tick for core set only)` : `Core set only (${coreC}/${allC} cards, ${coreQ}/${allQ} questions — untick to show all)`}</span></label></div>` : ''}
-    ${reviewBlock(C)}
-    ${courseTaskPanel(C)}
-    ${dd('practice', 'More practice', `<div class="row">${nEx ? `<button class="btn" data-action="exam-style" data-id="${esc(C.id)}" title="Written questions in the style of the course's assessment, with marking points">Exam-style questions (${nEx})</button>` : ''}<button class="btn" data-action="quiz-course" data-id="${esc(C.id)}">Quiz the whole course</button>${examBtn}</div>
-      <p class="small muted" style="margin:14px 0 6px"><b>Unseen practice</b> · only lectures with the Study step completed; questions you answered and cards you rated are left out.</p>
-      <div class="row"><button class="btn" data-action="course-unseen-cards" data-id="${esc(C.id)}" ${unseen.cards.length ? '' : 'disabled'}>Unseen flashcards (${unseen.cards.length})</button>
-      <button class="btn" data-action="course-unseen-questions" data-id="${esc(C.id)}" ${unseen.questions.length ? '' : 'disabled'}>Unseen test questions (${unseen.questions.length})</button></div>
-      ${!unseen.cards.length && !unseen.questions.length ? '<p class="small muted" style="margin-bottom:0">No unseen practice remains in completed lectures. Unfinished lectures unlock when you complete their Study step.</p>' : ''}`)}
-    ${dd('progress', 'Progress details', progressBlock(lecs))}
-    ${dd('grade', 'Your grade', `<div class="gcourse" style="--c:${esc(C.color)}"><div class="row"><span class="spacer"></span><a class="small" href="#/grades">All courses</a></div>${gradesBlock(C.id)}</div>`)}
-    ${C.exam ? dd('prof', 'How the professor tests', `<div class="md">${mdBlock(C.exam)}</div>`) : ''}
-    ${useBox ? dd('mid', 'Midterm focus', midBox.replace(/^<div class="callout"[^>]*>/, '<div>').replace(/<h3>Midterm focus<\/h3>/, ''), midEdit || mset) : ''}
-    ${dd('tools', 'Export & tools', `<div class="row">${exportMenu('c:' + C.id)}<button class="btn ghost" data-action="notes-md" data-id="${esc(C.id)}">⬇ Notes (.md)</button>${useBox ? '' : `<button class="btn sm" data-action="mid-edit">Set a custom midterm scope</button>`}${batchPick()}</div>`)}
-    ${mset && !midEdit ? `<div class="row" style="align-items:baseline;margin-bottom:6px"><h2 style="margin:0">Midterm material</h2><span class="spacer"></span><button class="btn sm ghost" data-action="mid-clear" data-id="${esc(C.id)}">Clear midterm filter</button></div><div class="card list-card">${ml.map(L => lecRow(C, L)).join('')}</div>
-    <h2 style="margin-top:26px">Not on the midterm</h2><div class="card list-card" style="opacity:.85">${lecs.filter(L => !mset.has(L.slug)).map(L => lecRow(C, L)).join('') || '<div class="empty">All lectures are on the midterm.</div>'}</div>`
-    : `<h2>Lectures</h2><div class="card list-card">${lecGroups(C).lectures.map(L => lecRow(C, L)).join('') || '<div class="empty">No lectures yet - add some on the “Add notes” page.</div>'}</div>
-      ${lecGroups(C).other.length ? `<h2 style="margin-top:26px">Quizzes &amp; practice</h2><div class="card list-card">${lecGroups(C).other.map(L => lecRow(C, L)).join('')}</div>` : ''}`}`;
+    ${courseTabsHtml(C, tab, rv.length, openTasks)}
+    ${bodyHtml}`;
 }
 
 
@@ -3870,6 +3944,9 @@ function viewLecture(r) {
   CUR_IMAGES = r.course.images || {};
   if (isAssessment(r.lec)) return viewAssessment(r);
   const L = r.lec, C = r.course, tab = ['highlights', 'study', 'recall', 'test'].includes(r.tab) ? r.tab : 'highlights';
+  UI.lastLec = UI.lastLec || {};
+  const prevLast = UI.lastLec[C.id];
+  if (!prevLast || prevLast.slug !== L.slug || prevLast.tab !== tab) { UI.lastLec[C.id] = { slug: L.slug, tab, t: Date.now() }; saveUI(); }
   // arriving at Study (new lecture or from another step) starts on Explained; re-renders within the same visit keep the open tab
   const visit = L.id + '|' + tab;
   if (tab === 'study' && (visit !== lastStudyVisit || (r.sec && r.fresh))) panelTab = r.sec || forceNotes ? 'notes' : 'explained';
@@ -4994,6 +5071,17 @@ function handleClick(ev) {
     case 'lib-ann-redo': libAnnRedo(); break;
     case 'lib-ann-finger': UI.libAnnFinger = !UI.libAnnFinger; saveUI(); libAnnSyncClasses(); libAnnRenderBar(); toast(UI.libAnnFinger ? 'Finger drawing ON' : 'Apple Pencil mode: finger scrolls'); break;
     case 'lib-ann-sync': libAnnSyncGh(true); break;
+    case 'lib-ann-list': libAnnToggleList(); break;
+    case 'lib-ann-goto': libAnnGotoPage(+d.p); break;
+    case 'c-tab': COURSE_TAB[d.c] = d.t; viewCourse(parseRoute()); break;
+    case 'c-tab-go': COURSE_TAB[d.c] = d.t; break;
+    case 'c-filter': COURSE_FILTER[d.c] = d.f; viewCourse(parseRoute()); break;
+    case 'sb-lecs': UI.sbLecCollapsed = !UI.sbLecCollapsed; saveUI(); renderSidebar(parseRoute()); break;
+    case 'qk-open': qkOpen(); break;
+    case 'qk-close': qkClose(); break;
+    case 'qk-pick': qkPick(+d.i); break;
+    case 'qer-set': qerSet(d.t); break;
+    case 'qer-flip': qerFlip(); break;
     case 'nb-new': nbCreate(d.paper); break;
     case 'nb-del': nbDelete(d.id); break;
     case 'nb-import-btn': { const f = $('#nb-import-file'); if (f) f.click(); break; }
@@ -5106,7 +5194,7 @@ document.addEventListener('keydown', ev => {
     const k = ev.key.toLowerCase();
     if (ev.key === 'ArrowRight' || ev.key === 'PageDown') { ev.preventDefault(); libStepPage(1); return; }
     if (ev.key === 'ArrowLeft' || ev.key === 'PageUp') { ev.preventDefault(); libStepPage(-1); return; }
-    if (k === 't') { ev.preventDefault(); libToggleToc(); return; }
+    if (k === 't' && !(typeof LA !== 'undefined' && LA.open)) { ev.preventDefault(); libToggleToc(); return; }
     if (ev.key === 'Escape') { libToggleSearch(false); libToggleToc(false); }
   }
   if (ev.key === '[' && !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey) { ev.preventDefault(); toggleSidebar(); return; }
@@ -5795,18 +5883,23 @@ function viewDocs(r) {
     if (r.present) return slPresent(r, C, r.present);
   }
   if (r.doc) return docOpen(C.id, r.doc);
+  const rvN = reviewList(C).length, cfgT = COURSE_TASKS[C.id];
+  const openT = cfgT ? cfgT.tasks.filter(([id]) => !(P.milestones || {})[C.id + '/' + id]?.done).length : 0;
+  const cTabs = courseTabsHtml(C, 'docs', rvN, openT);
   if (docsGhMode()) {
-    main.innerHTML = `${courseCrumbs(r)}<div class="row" style="align-items:center"><h1 style="margin:.2em 0;flex:1">Documents · ${esc(C.name.replace(/\s*\(.*\)$/, ''))}</h1>
+    main.innerHTML = `${courseCrumbs(r)}<div class="row" style="align-items:center"><h1 style="margin:.2em 0;flex:1">${esc(C.name.replace(/\s*\(.*\)$/, ''))}</h1>
       <button class="btn primary" data-action="doc-new" data-c="${esc(C.id)}">+ New document</button>
       <button class="btn" data-action="doc-sync">Sync now</button></div>
-      <p class="small muted" style="margin-top:0">Reports and write-ups synced encrypted across your Mac, iPad, and iPhone. <span id="doc-sync-msg">${esc(docGhSyncLabel())}</span></p>
+      ${cTabs}
+      <p class="small muted" style="margin-top:0">Reports and LaTeX files synced encrypted across your Mac, iPad, and iPhone. <span id="doc-sync-msg">${esc(docGhSyncLabel())}</span></p>
       <div class="card list-card" id="doc-list"><div class="empty small">Loading…</div></div>
       <div id="tex-list"></div>`;
     renderDocGhList(C);
     docsSyncNow(false);
     return;
   }
-  main.innerHTML = `${courseCrumbs(r)}<div class="row" style="align-items:center"><h1 style="margin:.2em 0;flex:1">Documents · ${esc(C.name.replace(/\s*\(.*\)$/, ''))}</h1><button class="btn primary" data-action="doc-new" data-c="${esc(C.id)}">+ New document</button>${docsGhEnabled() ? `<button class="btn" data-action="doc-sync">Sync now</button>` : ''}</div>
+  main.innerHTML = `${courseCrumbs(r)}<div class="row" style="align-items:center"><h1 style="margin:.2em 0;flex:1">${esc(C.name.replace(/\s*\(.*\)$/, ''))}</h1><button class="btn primary" data-action="doc-new" data-c="${esc(C.id)}">+ New document</button>${docsGhEnabled() ? `<button class="btn" data-action="doc-sync">Sync now</button>` : ''}</div>
+    ${cTabs}
     <p class="small muted" style="margin-top:0">Reports and notes you write yourself. Saved automatically as files in <code>${esc(dir)}/Documents</code> (open them in Word or a browser too). <span id="doc-sync-msg">${esc(docGhSyncLabel())}</span></p>
     <div class="card list-card" id="doc-list"><div class="empty small">Loading…</div></div>
     <div id="pdf-list"></div>
@@ -7586,9 +7679,17 @@ function libSearchStep(delta) {
    Stored in idb + ../Reading/.annotations/ (Mac) + encrypted refs/heads/reading-notes
    =================================================================== */
 const LA_W = 1000;
+const HELD_FINGERS = new Set();
+document.addEventListener('touchstart', ev => {
+  for (const t of ev.changedTouches) if (t.touchType !== 'stylus') HELD_FINGERS.add(t.identifier);
+}, { passive: true, capture: true });
+const _dropFinger = ev => { for (const t of ev.changedTouches) HELD_FINGERS.delete(t.identifier); };
+document.addEventListener('touchend', _dropFinger, { passive: true, capture: true });
+document.addEventListener('touchcancel', _dropFinger, { passive: true, capture: true });
+
 const LA = {
   id: '', gen: 0, box: null, stage: null,
-  open: false, tool: 'pen', // cursor | text | pen | pencil | hi | eraser
+  open: false, listOpen: false, tool: 'pen', lastWriteTool: 'pen', // cursor | text | pen | pencil | hi | eraser
   penColor: 'blue', hiColor: 'yellow',
   penSize: 3.0, hiSize: 24, textSize: 18,
   data: null, // { v: 1, id, updated, pages: { [pStr]: { strokes: [], texts: [] } } }
@@ -7606,6 +7707,19 @@ function laPageData(pStr, create) {
   if (pg) { pg.strokes = pg.strokes || []; pg.texts = pg.texts || []; }
   return pg;
 }
+function laAnnotatedPages() {
+  if (!LA.data || !LA.data.pages) return [];
+  const out = [];
+  for (const [k, pg] of Object.entries(LA.data.pages)) {
+    if (!pg) continue;
+    const sc = pg.strokes ? pg.strokes.length : 0, tc = pg.texts ? pg.texts.length : 0;
+    if (!sc && !tc) continue;
+    const firstTxt = (pg.texts || []).map(t => String(t.text || '').trim()).find(Boolean) || '';
+    const snippet = firstTxt ? firstTxt.replace(/\s+/g, ' ').slice(0, 60) : `${sc} ink stroke${sc === 1 ? '' : 's'}`;
+    out.push({ p: +k || 1, strokes: sc, texts: tc, snippet });
+  }
+  return out.sort((a, b) => a.p - b.p);
+}
 function laTotalCount() {
   if (!LA.data || !LA.data.pages) return 0;
   let n = 0;
@@ -7619,8 +7733,20 @@ function libAnnReset() {
   clearTimeout(LA.saveT); clearTimeout(LA.syncT);
   LA.gen++;
   if (LA.stage) LA.stage.classList.remove('ann-draw', 'ann-text', 'ann-finger');
-  LA.id = ''; LA.box = null; LA.stage = null; LA.open = false; LA.data = null; LA.dirty = false;
+  LA.id = ''; LA.box = null; LA.stage = null; LA.open = false; LA.listOpen = false; LA.data = null; LA.dirty = false;
   LA.undo = []; LA.redo = []; LA.active = null; LA.activeText = null; LA.penDown = false;
+  if (typeof qerRender === 'function') qerRender();
+}
+function libAnnToggleList() {
+  LA.listOpen = !LA.listOpen;
+  libAnnRenderBar();
+}
+function libAnnGotoPage(p) {
+  LA.listOpen = false;
+  libAnnRenderBar();
+  if (!LA.box) return;
+  if (LA.stage && LA.stage.id === 'lib-stage') libJumpPage(p);
+  else pdfJsGoto(LA.box, p);
 }
 function libAnnSyncClasses() {
   const st = LA.stage || $('#lib-stage') || $('.pdfpane'); if (!st) return;
@@ -7643,6 +7769,7 @@ function libAnnRenderBar() {
   bar.hidden = !LA.open;
   libAnnUpdateBtn();
   libAnnSyncClasses();
+  if (typeof qerRender === 'function') qerRender();
   if (!LA.open) return;
   const dark = laDarkPaper();
   const isHi = LA.tool === 'hi', isTxt = LA.tool === 'text';
@@ -7652,6 +7779,7 @@ function libAnnRenderBar() {
   const szOpts = isTxt ? [['S', 14], ['M', 18], ['L', 24]] : isHi ? [['S', 16], ['M', 24], ['L', 34]] : [['S', 1.8], ['M', 3.0], ['L', 5.2]];
   const dim = LA.tool === 'cursor' || LA.tool === 'eraser' ? ' style="opacity:.45"' : '';
   const stTxt = LA.dirty ? 'Saving…' : LA.syncing ? 'Syncing…' : LA.syncErr ? 'Saved locally' : LA.syncAt ? 'Synced' : '';
+  const annPages = laAnnotatedPages();
   bar.innerHTML = `
     <div class="nb-grp" role="toolbar" aria-label="PDF annotation tools">
       <button class="nb-tbtn ${LA.tool === 'cursor' ? 'on' : ''}" data-action="lib-ann-tool" data-t="cursor" title="Scroll &amp; select PDF text" aria-label="Scroll">${NB_IC.cursor}</button>
@@ -7659,7 +7787,7 @@ function libAnnRenderBar() {
       <button class="nb-tbtn ${LA.tool === 'pen' ? 'on' : ''}" data-action="lib-ann-tool" data-t="pen" title="Pen" aria-label="Pen">${NB_IC.pen}</button>
       <button class="nb-tbtn ${LA.tool === 'pencil' ? 'on' : ''}" data-action="lib-ann-tool" data-t="pencil" title="Pencil" aria-label="Pencil">${NB_IC.pencil}</button>
       <button class="nb-tbtn ${LA.tool === 'hi' ? 'on' : ''}" data-action="lib-ann-tool" data-t="hi" title="Highlighter" aria-label="Highlighter">${NB_IC.hi}</button>
-      <button class="nb-tbtn ${LA.tool === 'eraser' ? 'on' : ''}" data-action="lib-ann-tool" data-t="eraser" title="Stroke eraser" aria-label="Eraser">${NB_IC.eraser}</button>
+      <button class="nb-tbtn ${LA.tool === 'eraser' ? 'on' : ''}" data-action="lib-ann-tool" data-t="eraser" title="Stroke eraser (or hold 1 finger while using Apple Pencil)" aria-label="Eraser">${NB_IC.eraser}</button>
     </div>
     <span class="nb-sep"></span>
     <div class="nb-grp" aria-label="Colour"${dim}>${pal.map(c => `<button class="nb-swatch ${curCol === c.id && !dim ? 'on' : ''}" data-action="lib-ann-color" data-c="${esc(c.id)}" title="${esc(c.name || c.id)}"><i style="background:${dark ? (c.dark || c.light) : (c.light || c.dark)}"></i></button>`).join('')}</div>
@@ -7669,16 +7797,20 @@ function libAnnRenderBar() {
     <div class="nb-grp">
       <button class="nb-tbtn" data-action="lib-ann-undo" ${LA.undo.length ? '' : 'disabled'} title="Undo (Cmd+Z)" aria-label="Undo">${NB_IC.undo}</button>
       <button class="nb-tbtn" data-action="lib-ann-redo" ${LA.redo.length ? '' : 'disabled'} title="Redo (Shift+Cmd+Z)" aria-label="Redo">${NB_IC.redo}</button>
-      <button class="nb-tbtn ${UI.libAnnFinger ? 'on' : ''}" data-action="lib-ann-finger" title="${UI.libAnnFinger ? 'Finger drawing ON (tap for Apple Pencil only)' : 'Apple Pencil mode: finger scrolls (tap to allow finger drawing)'}" aria-label="Toggle finger drawing">${NB_IC.finger}</button>
+      <button class="nb-tbtn ${UI.libAnnFinger ? 'on' : ''}" data-action="lib-ann-finger" title="${UI.libAnnFinger ? 'Finger drawing ON (tap for Apple Pencil only)' : 'Apple Pencil mode: finger scrolls (hold 1 finger to erase)'}" aria-label="Toggle finger drawing">${NB_IC.finger}</button>
     </div>
+    ${annPages.length ? `<span class="nb-sep"></span><div class="ann-list-wrap"><button class="nb-tbtn ${LA.listOpen ? 'on' : ''}" data-action="lib-ann-list" title="Jump to annotated pages" style="font-size:.78rem">Notes (${annPages.length})</button><div class="ann-list-pop" id="ann-list-pop"${LA.listOpen ? '' : ' hidden'}>${annPages.map(ap => `<button class="ann-list-row" data-action="lib-ann-goto" data-p="${ap.p}"><span class="ann-list-pg">p. ${ap.p}</span><span class="ann-list-sn">${esc(ap.snippet)}</span></button>`).join('')}</div></div>` : ''}
     ${stTxt ? `<span class="small muted" id="lib-ann-st" style="padding:0 4px">${esc(stTxt)}</span>` : '<span class="small muted" id="lib-ann-st"></span>'}`;
 }
 function libAnnToggle(force) {
   LA.open = force !== undefined ? !!force : !LA.open;
+  if (!LA.open) LA.listOpen = false;
   libAnnRenderBar();
 }
 function libAnnSetTool(t) {
   LA.tool = t;
+  if (t === 'pen' || t === 'pencil' || t === 'hi') LA.lastWriteTool = t;
+  LA.listOpen = false;
   libAnnRenderBar();
 }
 function libAnnSetColor(c) {
@@ -7907,7 +8039,8 @@ function libAnnBindCanvas(d, cv) {
     }
     if (isPen) LA.penDown = true;
     try { cv.setPointerCapture(ev.pointerId); } catch (e) {}
-    if (LA.tool === 'eraser') {
+    const holdErase = isPen && HELD_FINGERS.size === 1 && LA.tool !== 'text';
+    if (LA.tool === 'eraser' || holdErase) {
       LA.active = { kind: 'eraser', p: pStr, d, pid: ev.pointerId, removed: [] };
       libAnnEraseAt(d, pStr, pt[0], pt[1]);
       return;
@@ -8231,7 +8364,7 @@ const NB_IC = {
 const NB = {
   serverOk: false, list: [], path: '',
   cur: null, dirty: false, saveT: 0, saving: false,
-  tool: 'pen', penColor: 'ink', hiColor: 'yellow',
+  tool: 'pen', lastWriteTool: 'pen', penColor: 'ink', hiColor: 'yellow',
   penSize: Number(UI.nbPenSize) || 2.6, hiSize: Number(UI.nbHiSize) || 22,
   textSize: Number(UI.nbTextSize) || 18,
   zoom: 1,
@@ -8512,6 +8645,7 @@ function nbLeave() {
   clearTimeout(NB.snapT);
   nbFlushSave();
   NB.cur = null; NB.pages = []; NB.active = null; NB.lasso = null; NB.undo = []; NB.redo = []; NB.penDown = false;
+  if (typeof qerRender === 'function') qerRender();
 }
 
 function viewNotes(r) {
@@ -8829,6 +8963,7 @@ function renderNbEditor() {
   nbUpdateBaseWidth();
   nbBindViewportZoom($('#nb-vp'));
   nbMountPages();
+  if (typeof qerRender === 'function') qerRender();
 }
 
 function nbUpdateBaseWidth() {
@@ -9522,7 +9657,8 @@ function nbBindPageInput(idx) {
     }
     nbClearLasso();
 
-    if (NB.tool === 'eraser') {
+    const holdErase = isPen && HELD_FINGERS.size === 1 && NB.tool !== 'text' && NB.tool !== 'lasso';
+    if (NB.tool === 'eraser' || holdErase) {
       NB.active = { kind: 'eraser', pg: idx, pid: ev.pointerId, removed: [] };
       nbEraseAt(idx, pt[0], pt[1]);
       return;
@@ -9819,9 +9955,12 @@ function nbVisiblePageIdx() {
 }
 function nbSetTool(t) {
   if (t === NB.tool && (t === 'pen' || t === 'pencil' || t === 'hi' || t === 'text')) { nbToggleStylePop(); return; }
-  NB.tool = t; NB.styleOpen = false; NB.insertOpen = false; NB.moreOpen = false;
+  NB.tool = t;
+  if (t === 'pen' || t === 'pencil' || t === 'hi') NB.lastWriteTool = t;
+  NB.styleOpen = false; NB.insertOpen = false; NB.moreOpen = false;
   if (t !== 'lasso') nbClearLasso();
   nbRefreshBar();
+  if (typeof qerRender === 'function') qerRender();
 }
 function nbSetColor(c) {
   if (NB.tool === 'hi') { NB.hiColor = c; }
@@ -9983,6 +10122,180 @@ function nbPrint() {
   if (!NB.cur) return;
   nbClearLasso();
   window.print();
+}
+
+/* ===================================================================
+   Quick-Jump Command Palette (Cmd+K) & Floating Thumb Pen/Eraser Pill
+   =================================================================== */
+const QK = { open: false, q: '', items: [], idx: 0 };
+function qkAllItems() {
+  const out = [];
+  if (window.STUDYHUB_ONLY_ZH) return out;
+  const allowDocs = !window.STUDYHUB_STATIC || !!ghCfg();
+  // Top-level views
+  [
+    ['Dashboard', 'Home & daily plan', '#/', 'View'],
+    ['Reading', 'PDF library & books', '#/read', 'View'],
+    ['Notebooks', 'Handwritten notebooks', '#/notes', 'View'],
+    ['Weak spots', 'Due & missed items', '#/weak', 'View'],
+    ['Exam simulation', 'Timed exam practice', '#/exam', 'View'],
+    ['Grades', 'Assessments & progress', '#/grades', 'View'],
+    ['中文 Chinese', 'Flashcards & reader', '#/zh', 'View'],
+    ['Deutsch', 'German flashcards', '#/de', 'View']
+  ].forEach(([title, sub, href, tag]) => out.push({ title, sub, href, tag }));
+  // Courses & Lectures
+  coursesActiveFirst().forEach(C => {
+    const cname = C.name.replace(/\s*\(.*\)$/, '');
+    out.push({ title: cname, sub: C.tagline || 'Course', href: '#/c/' + C.id, tag: 'Course' });
+    if (allowDocs) out.push({ title: cname + ' · Documents', sub: 'Reports & LaTeX', href: '#/docs/' + C.id, tag: 'Docs' });
+    C.lectures.forEach(L => {
+      out.push({ title: (L.code ? L.code + ' · ' : '') + L.title, sub: cname, href: '#/c/' + C.id + '/' + L.slug + '/study', tag: 'Lecture' });
+    });
+  });
+  // Synced Documents & LaTeX
+  if (allowDocs) {
+    docGhLoadCache();
+    Object.values(DOCGH.docs || {}).filter(d => d && !d.del).forEach(d => {
+      const C = getCourse(d.cid);
+      out.push({ title: d.name, sub: C ? C.name.replace(/\s*\(.*\)$/, '') : d.cid, href: '#/docs/' + d.cid + '/' + encodeURIComponent(d.name), tag: 'Doc' });
+    });
+    Object.values(DOCGH.tex || {}).filter(f => f && !f.del).forEach(f => {
+      const C = getCourse(f.cid);
+      out.push({ title: f.path.split('/').pop(), sub: (C ? C.name.replace(/\s*\(.*\)$/, '') + ' · ' : '') + f.path, href: '#/docs/' + f.cid + '/tex/' + encodeURIComponent(f.path), tag: 'LaTeX' });
+    });
+  }
+  // Reading PDFs
+  if (typeof libAllItems === 'function') {
+    libAllItems().forEach(it => {
+      out.push({ title: it.name, sub: it.folder || 'Reading', href: libHref(it.id), tag: 'PDF' });
+    });
+  }
+  // Notebooks
+  const nbs = (NB.list && NB.list.length ? NB.list : nbLocalIdx());
+  nbs.forEach(n => {
+    if (n && n.id) out.push({ title: n.title || 'Untitled notebook', sub: 'Notebook', href: '#/notes/' + encodeURIComponent(n.id), tag: 'Note' });
+  });
+  return out;
+}
+function qkFilter(q) {
+  const all = qkAllItems(), terms = (q || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!terms.length) return all.slice(0, 14);
+  const scored = [];
+  for (const it of all) {
+    const hay = (it.title + ' ' + it.sub + ' ' + it.tag).toLowerCase();
+    if (!terms.every(t => hay.includes(t))) continue;
+    const tl = it.title.toLowerCase();
+    const score = (tl.startsWith(terms[0]) ? 30 : tl.includes(terms[0]) ? 15 : 5) + (it.tag === 'Course' || it.tag === 'Doc' || it.tag === 'LaTeX' || it.tag === 'PDF' ? 4 : 0);
+    scored.push({ it, score });
+  }
+  scored.sort((a, b) => b.score - a.score);
+  return scored.slice(0, 24).map(x => x.it);
+}
+function qkEnsureDom() {
+  let el = $('#qk-modal');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'qk-modal'; el.className = 'qk-overlay'; el.hidden = true;
+    el.addEventListener('click', ev => { if (ev.target === el) qkClose(); });
+    document.body.appendChild(el);
+  }
+  return el;
+}
+function qkRenderList() {
+  const list = $('#qk-list'); if (!list) return;
+  QK.items = qkFilter(QK.q);
+  QK.idx = Math.max(0, Math.min(QK.idx, Math.max(0, QK.items.length - 1)));
+  list.innerHTML = QK.items.length
+    ? QK.items.map((it, i) => `<button type="button" class="qk-row ${i === QK.idx ? 'on' : ''}" data-action="qk-pick" data-i="${i}"><span class="qk-tag">${esc(it.tag)}</span><span class="qk-t">${esc(it.title)}</span><span class="qk-sub">${esc(it.sub)}</span></button>`).join('')
+    : '<div class="empty small" style="padding:18px">No matching lectures, documents, PDFs, or notebooks.</div>';
+  const cur = list.querySelector('.qk-row.on');
+  if (cur) cur.scrollIntoView({ block: 'nearest' });
+}
+function qkOpen() {
+  if (window.STUDYHUB_ONLY_ZH) return;
+  if (!LIB.loaded && typeof libRefresh === 'function') libRefresh();
+  const el = qkEnsureDom();
+  QK.open = true; QK.q = ''; QK.idx = 0;
+  el.innerHTML = `<div class="qk-box" role="dialog" aria-modal="true" aria-label="Quick jump">
+    <div class="qk-head">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+      <input class="qk-in" id="qk-in" type="search" placeholder="Jump to lecture, document, LaTeX report, PDF, or notebook…" autocomplete="off">
+      <button type="button" class="btn sm ghost" data-action="qk-close">Esc</button>
+    </div>
+    <div class="qk-list" id="qk-list"></div>
+    <div class="qk-foot"><span>↑↓ navigate</span><span>↵ open</span><span>Esc close</span></div>
+  </div>`;
+  el.hidden = false;
+  qkRenderList();
+  const inp = $('#qk-in');
+  if (inp) {
+    inp.focus();
+    inp.addEventListener('input', () => { QK.q = inp.value; QK.idx = 0; qkRenderList(); });
+    inp.addEventListener('keydown', ev => {
+      if (ev.key === 'ArrowDown') { ev.preventDefault(); if (QK.items.length) { QK.idx = (QK.idx + 1) % QK.items.length; qkRenderList(); } }
+      else if (ev.key === 'ArrowUp') { ev.preventDefault(); if (QK.items.length) { QK.idx = (QK.idx - 1 + QK.items.length) % QK.items.length; qkRenderList(); } }
+      else if (ev.key === 'Enter') { ev.preventDefault(); qkPick(QK.idx); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); qkClose(); }
+    });
+  }
+}
+function qkClose() {
+  QK.open = false;
+  const el = $('#qk-modal');
+  if (el) el.hidden = true;
+}
+function qkPick(i) {
+  const it = QK.items[i];
+  qkClose();
+  if (it && it.href) go(it.href);
+}
+document.addEventListener('keydown', ev => {
+  if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === 'k') {
+    ev.preventDefault();
+    if (QK.open) qkClose(); else qkOpen();
+    return;
+  }
+  if (QK.open && ev.key === 'Escape') { ev.preventDefault(); qkClose(); return; }
+  // Fast single-key tool shortcuts in Notebooks and PDF/Slides Annotate mode (when not typing)
+  if (ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.target && (ev.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(ev.target.tagName))) return;
+  const k = ev.key.toLowerCase();
+  const map = { p: 'pen', g: 'pencil', h: 'hi', e: 'eraser', t: 'text' };
+  if (!map[k]) return;
+  if (NB.cur && $('#nb-pages')) { ev.preventDefault(); nbSetTool(map[k]); }
+  else if (LA.open && LA.box && LA.box.isConnected) { ev.preventDefault(); libAnnSetTool(map[k]); }
+});
+
+function qerRender() {
+  let el = $('#qer-pill');
+  const inNb = !!(NB.cur && $('#nb-pages'));
+  const inLa = !!(LA.open && LA.box && LA.box.isConnected);
+  if (!inNb && !inLa) { if (el) el.hidden = true; return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'qer-pill'; el.className = 'quick-er-pill';
+    document.body.appendChild(el);
+  }
+  el.classList.toggle('right', !!UI.qerRight);
+  const curTool = inNb ? NB.tool : LA.tool;
+  const writeTool = inNb ? (NB.lastWriteTool || 'pen') : (LA.lastWriteTool || 'pen');
+  const writeIc = writeTool === 'pencil' ? NB_IC.pencil : writeTool === 'hi' ? NB_IC.hi : NB_IC.pen;
+  const isErase = curTool === 'eraser';
+  el.innerHTML = `<button type="button" class="${!isErase ? 'on' : ''}" data-action="qer-set" data-t="write" title="Switch to ${esc(writeTool)} (or lift resting finger)" aria-label="Write tool">${writeIc}</button>
+    <button type="button" class="${isErase ? 'on' : ''}" data-action="qer-set" data-t="eraser" title="Switch to Eraser (or hold 1 finger while using Apple Pencil)" aria-label="Eraser">${NB_IC.eraser}</button>
+    <button type="button" class="flip" data-action="qer-flip" title="Move pill to ${UI.qerRight ? 'left' : 'right'} side" aria-label="Flip side">${UI.qerRight ? '‹' : '›'}</button>`;
+  el.hidden = false;
+}
+function qerSet(mode) {
+  if (NB.cur && $('#nb-pages')) {
+    nbSetTool(mode === 'eraser' ? 'eraser' : (NB.lastWriteTool || 'pen'));
+  } else if (LA.open && LA.box && LA.box.isConnected) {
+    libAnnSetTool(mode === 'eraser' ? 'eraser' : (LA.lastWriteTool || 'pen'));
+  }
+}
+function qerFlip() {
+  UI.qerRight = !UI.qerRight; saveUI();
+  qerRender();
 }
 
 /* ---------- boot ---------- */
