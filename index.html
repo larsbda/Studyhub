@@ -1608,7 +1608,7 @@ let U = Object.assign({ courses: [], lectures: [], fixes: {} }, ls.get(LS_USER, 
 const saveP = () => { ls.set(LS_PROGRESS, P); syncSoon(); ghSoon(); };
 /* layout choices (course menu hidden, slides/notes split) stay on this device - never synced */
 const LS_UI = 'studyhub.ui.v1', SPLIT_DEFAULT = 1.25 / 2.25;
-const UI = Object.assign({ side: false, split: SPLIT_DEFAULT, batch: 20, studyMinutes: 20, studyCourse: 'all', studyTopics: null, studyTopicCourse: 'all', examSource: 'mixed', libZoom: 1, nbFinger: false, nbPenColors: null, nbHiColors: null, nbPenSize: 2.6, nbHiSize: 22, nbHiAlpha: 0.34, nbPressure: 0.7 }, ls.get(LS_UI, {}));
+const UI = Object.assign({ side: false, split: SPLIT_DEFAULT, batch: 20, studyMinutes: 20, studyCourse: 'all', studyTopics: null, studyTopicCourse: 'all', examSource: 'mixed', libZoom: 1, nbFinger: false, nbScribble: true, nbPenColors: null, nbHiColors: null, nbPenSize: 2.6, nbHiSize: 22, nbHiAlpha: 0.34, nbPressure: 0.7 }, ls.get(LS_UI, {}));
 const saveUI = () => ls.set(LS_UI, UI);
 const splitStyle = () => `--sl:${UI.split.toFixed(3)}fr;--sr:${(1 - UI.split).toFixed(3)}fr`;
 function applySplit(f) {
@@ -4864,6 +4864,7 @@ function handleClick(ev) {
     case 'nb-redo': nbRedo(); break;
     case 'nb-paper': nbSetPaper(d.p); break;
     case 'nb-finger': nbToggleFinger(); break;
+    case 'nb-scribble': UI.nbScribble = UI.nbScribble === false; saveUI(); nbRefreshBar(); toast(UI.nbScribble ? 'Scribble to erase ON' : 'Scribble to erase OFF'); break;
     case 'nb-zoom': nbZoomStep(d.z); break;
     case 'nb-sync': nbSyncNow(true); break;
     case 'app-reload': location.reload(); break;
@@ -7227,6 +7228,10 @@ function nbMorePopHtml() {
       </div>
     </div>
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <span class="small muted">Scribble to erase</span>
+      <button class="btn sm ${UI.nbScribble !== false ? 'primary' : ''}" data-action="nb-scribble">${UI.nbScribble !== false ? 'On' : 'Off'}</button>
+    </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
       <span class="small muted">Zoom</span>
       <div class="nb-grp" style="background:var(--surface2);padding:2px;border-radius:9px;border:1px solid var(--border)">
         <button class="nb-tbtn" data-action="nb-zoom" data-z="-" aria-label="Zoom out" style="height:28px;min-width:30px">−</button>
@@ -7943,6 +7948,9 @@ function nbBindPageInput(idx) {
     const pg = NB.cur.pages[idx];
 
     if (a.kind === 'stroke') {
+      if (UI.nbScribble !== false && a.stroke.tool === 'pen' && !a.snapped && nbTryScribbleErase(idx, a.stroke)) {
+        return;
+      }
       pg.strokes.push(a.stroke);
       nbRenderBase(idx); nbRenderLive(idx);
       nbEnsureTrailingPage();
@@ -7976,6 +7984,74 @@ function nbBindPageInput(idx) {
   };
   live.addEventListener('pointerup', finish);
   live.addEventListener('pointercancel', finish);
+}
+
+function nbDetectScribble(stroke) {
+  const pts = stroke && stroke.pts;
+  if (!pts || pts.length < 10) return false;
+  const res = [pts[0]];
+  let totalLen = 0, x0 = pts[0][0], y0 = pts[0][1], x1 = x0, y1 = y0;
+  for (let i = 1; i < pts.length; i++) {
+    const p = pts[i], prev = res[res.length - 1];
+    const d = Math.hypot(p[0] - prev[0], p[1] - prev[1]);
+    if (d >= 6) {
+      res.push(p);
+      totalLen += d;
+      if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0];
+      if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1];
+    }
+  }
+  const diag = Math.hypot(x1 - x0, y1 - y0);
+  if (diag < 18 || res.length < 6 || totalLen / diag < 2.6) return false;
+  // Count back-and-forth direction reversals (handles both sharp zig-zags and rounded scribbles)
+  let reversals = 0, passDx = 0, passDy = 0, passLen = 0;
+  for (let i = 1; i < res.length; i++) {
+    const dx = res[i][0] - res[i - 1][0], dy = res[i][1] - res[i - 1][1];
+    const len = Math.hypot(dx, dy);
+    if (len < 0.01) continue;
+    const ux = dx / len, uy = dy / len;
+    if (passLen === 0) {
+      passDx = ux; passDy = uy; passLen = len;
+    } else {
+      const dot = ux * passDx + uy * passDy;
+      if (dot < -0.45 && passLen >= 6) {
+        reversals++;
+        passDx = ux; passDy = uy; passLen = len;
+      } else if (dot > 0.35) {
+        const bx = passDx * passLen + dx, by = passDy * passLen + dy, bl = Math.hypot(bx, by);
+        if (bl > 0.01) { passDx = bx / bl; passDy = by / bl; passLen += len; }
+      }
+    }
+  }
+  return reversals >= 3;
+}
+
+function nbTryScribbleErase(idx, scribble) {
+  const pg = NB.cur && NB.cur.pages[idx];
+  if (!pg || !pg.strokes.length || !nbDetectScribble(scribble)) return false;
+  // Sample points along the scribble path (~8px apart) and erase only strokes actually crossed
+  const pts = scribble.pts, samples = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const prev = samples[samples.length - 1];
+    if (Math.hypot(pts[i][0] - prev[0], pts[i][1] - prev[1]) >= 8) samples.push(pts[i]);
+  }
+  if (samples[samples.length - 1] !== pts[pts.length - 1]) samples.push(pts[pts.length - 1]);
+  const removed = [];
+  for (let i = pg.strokes.length - 1; i >= 0; i--) {
+    const target = pg.strokes[i];
+    let hit = false;
+    for (let j = 0; j < samples.length; j++) {
+      if (nbStrokeHit(target, samples[j][0], samples[j][1], 10)) { hit = true; break; }
+    }
+    if (hit) {
+      removed.push({ idx: i, stroke: target });
+      pg.strokes.splice(i, 1);
+    }
+  }
+  if (!removed.length) return false;
+  nbRenderBase(idx); nbRenderLive(idx);
+  nbPushUndo({ type: 'del', pg: idx, items: removed });
+  return true;
 }
 
 function nbEraseAt(idx, x, y) {
