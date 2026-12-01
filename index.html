@@ -748,6 +748,62 @@ blockquote.note p{margin:.3em 0}
   .lecture-item>.dots,.lecture-item>.meta,.lecture-item>.lec-progress{grid-column:2}.lecture-item>.lec-progress{width:100%!important}
   label.lecture-item{grid-template-columns:24px 32px minmax(0,1fr)}label.lecture-item>input{grid-column:1;grid-row:1}label.lecture-item>.code{grid-column:2}label.lecture-item>.lec-title,label.lecture-item>.dots,label.lecture-item>.meta,label.lecture-item>.lec-progress{grid-column:3}
 }
+.mob-menu-btn,.mob-only{display:none}
+@media (max-width:700px){
+  .mob-only{display:block}
+  .topbar{padding:6px 10px;gap:6px}
+  .topbar .icon-btn{padding:6px 8px;font-size:.84rem}
+  .topbar .search input{padding:6px 10px 6px 30px}
+  .topbar .search svg{left:9px;width:14px;height:14px}
+  .topbar [data-action="qk-open"] .kbd{display:none}
+  main{padding:10px 10px 18px}
+  /* Full-height compact phone viewer mode (Reading PDFs, Notebooks, LaTeX, Doc PDFs) */
+  body.viewer-mode .topbar,body.viewer-mode .top-show{display:none!important}
+  body.viewer-mode main{padding:4px 4px 6px}
+  body.viewer-mode .mob-menu-btn{display:inline-flex;align-items:center;justify-content:center;flex:none}
+  /* Single-row scrollable PDF reader bar */
+  .lib-bar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:3px;padding:4px 6px 6px;margin-bottom:4px;border-radius:10px}
+  .lib-bar::-webkit-scrollbar,.nb-bar::-webkit-scrollbar,.lib-ann-bar::-webkit-scrollbar,.tex-head::-webkit-scrollbar{display:none}
+  .lib-bar>*{flex:none}
+  .lib-bar .btn.sm{padding:0 7px;font-size:.8rem;height:30px;min-height:30px;line-height:1}
+  .lib-bar-title,.lib-lbl,#lib-z-lbl{display:none}
+  .lib-pgctl{gap:2px;font-size:.8rem}
+  .lib-page-in{width:40px;height:28px;padding:0 4px;font-size:.82rem;line-height:1}
+  .lib-stage .pdfjs,body.top-hidden .lib-stage .pdfjs{height:calc(100vh - 52px);height:calc(100dvh - 52px);min-height:0;border-radius:8px;padding:4px 0}
+  main:has(.lib-ann-bar:not([hidden])) .lib-stage .pdfjs{height:calc(100vh - 94px);height:calc(100dvh - 94px)}
+  .lib-stage .pdfjs .pg{width:calc((100% - 8px) * var(--pz,1));margin-bottom:6px}
+  /* Single-row scrollable Notebook bar */
+  .nb-bar,body.top-hidden .nb-bar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:2px;padding:3px 5px;margin:0 0 4px;border-radius:10px}
+  .nb-bar>*{flex:none}
+  .nb-bar .spacer,.nb-title{display:none}
+  .nb-back{width:30px;height:30px}
+  .nb-tbtn{height:30px;min-width:30px;padding:0 5px;font-size:.78rem}
+  .nb-tbtn svg,.lib-ic{width:16px;height:16px}
+  .nb-sep{height:16px;margin:0 2px}
+  .nb-swatch{width:22px;height:22px}
+  .nb-swatch i{width:15px;height:15px}
+  .nb-viewport,body.top-hidden .nb-viewport{height:calc(100vh - 50px);height:calc(100dvh - 50px);min-height:0;padding:6px 4px 36px;border-radius:8px}
+  /* Single-row scrollable PDF/Slides annotation bar */
+  .lib-ann-bar,.pdfpane .lib-ann-bar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;justify-content:flex-start;gap:2px;padding:3px 6px;margin:0 0 4px;max-width:100%;border-radius:10px}
+  .lib-ann-bar>*{flex:none}
+  /* Fixed bottom-sheet popovers on phone so overflow-x:auto never clips them */
+  .nb-pop,.ann-list-pop{position:fixed!important;left:10px!important;right:10px!important;top:auto!important;bottom:calc(12px + env(safe-area-inset-bottom))!important;width:auto!important;max-width:none!important;max-height:65dvh;overflow-y:auto;z-index:65;box-shadow:0 -4px 28px rgba(0,0,0,.28)}
+  /* Compact LaTeX & Document PDF headers on phone */
+  body.viewer-mode .crumbs{display:none}
+  .tex-head{flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:4px!important;margin-bottom:4px!important;padding:2px 2px}
+  .tex-head>*{flex:none}
+  .tex-head h2{font-size:.95rem;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .tex-head .btn{padding:4px 8px;font-size:.8rem}
+  .tex-head .spacer{display:none}
+  .tex-pdf .pdfframe,.tex-pdf .pdfjs,body.top-hidden .tex-pdf .pdfframe,body.top-hidden .tex-pdf .pdfjs{height:calc(100vh - 58px);height:calc(100dvh - 58px);min-height:0;border-radius:8px}
+  .tex-src .CodeMirror,body.top-hidden .tex-src .CodeMirror{height:calc(100vh - 64px);height:calc(100dvh - 64px)}
+  /* Compact lecture slides bar on phone */
+  .slide-top{flex-wrap:nowrap;gap:4px;margin-bottom:4px}
+  .pdfpane .pdfjs,body.top-hidden .pdfpane .pdfjs{height:78vh;height:78dvh;min-height:300px;border-radius:8px}
+}
+@media (max-width:600px){
+  .topbar [data-action="qk-open"]{display:none}
+}
 </style>
 </head>
 <body>
@@ -2437,6 +2493,7 @@ function render() {
   document.body.classList.toggle('only-zh', !!window.STUDYHUB_ONLY_ZH);
   document.body.classList.toggle('static-site', !!window.STUDYHUB_STATIC);   // GitHub Pages copy: no server on the Mac behind it
   document.body.classList.toggle('no-docs', !!window.STUDYHUB_STATIC && !ghCfg());
+  document.body.classList.toggle('viewer-mode', (r.name === 'read' && !!r.item) || (r.name === 'notes' && !!r.nb) || (r.name === 'docs' && (!!r.tex || !!r.pdf)));
   if (session && session.noRecord && r.name !== 'play') session = null;
   renderSidebar(r);
   if (ghCfg()) $('#sidebar').insertAdjacentHTML('beforeend', `<div id="gh-status" class="gh-status small muted">${ghStatusText()}</div>`);
@@ -3936,7 +3993,7 @@ function studyBody(L, C, page, tail = '') {
   const usePdfJs = !isIdb && (PDFJS_MODE || /^https?:$/.test(location.protocol));
   const annId = usePdfJs ? 'slide::' + cur : '';
   const sbox = searchable ? `<div class="slide-search"><input type="search" id="slide-q" placeholder="Search these slides…" aria-label="Search these slides" autocomplete="off"><div id="slide-res" class="slide-res" role="list"></div></div>` : '';
-  const annBtn = usePdfJs ? `<button class="btn sm ghost" id="lib-ann-btn" data-action="lib-ann-toggle" title="Annotate slides with Apple Pencil or typed notes">${NB_IC.pencil} Annotate</button>` : '';
+  const annBtn = usePdfJs ? `<button class="btn sm ghost" id="lib-ann-btn" data-action="lib-ann-toggle" title="Annotate slides with Apple Pencil or typed notes" aria-label="Annotate">${NB_IC.pencil}<span class="lib-lbl"> Annotate</span></button>` : '';
   return `<div class="split" style="${splitStyle()}"><div class="pdfpane">${L.pdfs.length > 1 ? `<div class="row" style="margin-bottom:6px">${L.pdfs.map((x, i) => `<button class="btn sm ${i === pdfIdx ? 'primary' : ''}" data-action="pdf" data-k="${i}">${x.startsWith('idb:') ? 'Uploaded slides' : esc(x.split('/').pop().replace(/\.pdf$/, '').slice(0, 40))}</button>`).join('')}</div>` : ''}
     ${sbox || annBtn ? `<div class="slide-top">${sbox}${annBtn}</div>` : ''}
     ${usePdfJs ? '<div class="lib-ann-bar" id="lib-ann-bar" hidden></div>' : ''}
@@ -6422,7 +6479,7 @@ const pdfViewer = (src, label) => PDFJS_MODE ? `<div class="pdfjs" role="documen
 function docPdf(r, C, name) {
   const src = '/' + [courseDir(C), 'Documents', name + '.pdf'].map(encodeURIComponent).join('/');
   main.classList.add('wide');
-  main.innerHTML = `${courseCrumbs(r)}<div class="row" style="align-items:center;margin-bottom:10px"><h1 style="margin:.2em 0;flex:1;font-size:1.4rem">${esc(name)}</h1><a class="btn" href="#/docs/${esc(C.id)}">← Documents</a><a class="btn" href="${esc(src)}" target="_blank" rel="noopener">Open PDF</a></div>
+  main.innerHTML = `${courseCrumbs(r)}<div class="row tex-head" style="align-items:center;margin-bottom:10px"><button class="btn sm ghost mob-menu-btn" data-action="toggle-nav" aria-label="Open menu">☰</button><a class="btn sm" href="#/docs/${esc(C.id)}">← <span class="lib-lbl">Documents</span></a><h2 style="margin:.2em 0;flex:1;font-size:1.3rem">${esc(name)}</h2><a class="btn sm" href="${esc(src)}" target="_blank" rel="noopener">Open PDF</a></div>
     <div class="tex-pdf">${pdfViewer(src, name)}</div>`;
   $$('main .pdfjs:not([data-init])').forEach(mountPdfJs);
   docsApi('list?dir=' + encodeURIComponent(courseDir(C))).then(j => {
@@ -6819,7 +6876,7 @@ async function texOpen(C, path, reload) {
     texClearPdfUrl();
     main.classList.add('wide');
     main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › <a href="#/c/${esc(C.id)}">${esc(C.name)}</a> › <a href="#/docs/${esc(C.id)}">Documents</a> › ${esc(path)}</div>
-      <div class="row" style="align-items:center;margin-bottom:8px"><h2 style="margin:0">${esc(path.split('/').pop())}</h2><span class="small muted" id="tex-status">Loading…</span><span class="spacer"></span>
+      <div class="row tex-head" style="align-items:center;margin-bottom:8px"><button class="btn sm ghost mob-menu-btn" data-action="toggle-nav" aria-label="Open menu">☰</button><a class="btn sm ghost mob-menu-btn" href="#/docs/${esc(C.id)}" aria-label="Back to Documents">←</a><h2 style="margin:0">${esc(path.split('/').pop())}</h2><span class="small muted" id="tex-status">Loading…</span><span class="spacer"></span>
         <span class="row" style="gap:2px" id="tex-view" title="Drag the bar between code and PDF to resize; drag it past the edge to hide one side"><button class="btn sm" data-action="tex-view" data-v="code">Code</button><button class="btn sm" data-action="tex-view" data-v="both">Both</button><button class="btn sm" data-action="tex-view" data-v="pdf">PDF</button></span>
         ${gh ? `<button class="btn" data-action="tex-dl">Download .tex</button>` : `<button class="btn primary" id="tex-compile" data-action="tex-compile" title="Save and compile (⌘S / Ctrl+S)">Compile PDF</button>`}
         <a class="btn" id="tex-open" target="_blank" rel="noopener" href="#" hidden>Open PDF</a></div>
@@ -7550,17 +7607,18 @@ async function viewReadOpen(id) {
   const rawBtn = !it.local && !it.gh && !String(src).startsWith('enc:') ? `<a class="btn sm ghost" href="${esc(src)}" target="_blank" rel="noopener" title="Open raw PDF in a new tab">↗</a>` : '';
   const inv = libInvertOn();
   main.innerHTML = `<div class="lib-bar">
-      <a class="btn sm" href="#/read" title="Back to library">← Reading</a>
+      <button class="btn sm ghost mob-menu-btn" data-action="toggle-nav" title="Open menu" aria-label="Open menu">☰</button>
+      <a class="btn sm" href="#/read" title="Back to library" aria-label="Back to Reading">←<span class="lib-lbl"> Reading</span></a>
       <span class="lib-bar-title" title="${esc(it.name)}">${esc(it.name)}</span>
-      <button class="btn sm ghost" id="lib-toc-btn" data-action="lib-toc" title="Table of contents (press T)" hidden><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg> Contents</button>
+      <button class="btn sm ghost" id="lib-toc-btn" data-action="lib-toc" title="Table of contents (press T)" aria-label="Table of contents" hidden><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span class="lib-lbl"> Contents</span></button>
       <div class="lib-pgctl">
         <button class="btn sm ghost" data-action="lib-pg" data-d="-1" title="Previous page (←)" aria-label="Previous page">‹</button>
         <input type="number" id="lib-pg-in" class="lib-page-in" min="1" value="${startPage}" aria-label="Current page">
         <span class="small muted">/ <span id="lib-pg-tot">…</span></span>
         <button class="btn sm ghost" data-action="lib-pg" data-d="1" title="Next page (→)" aria-label="Next page">›</button>
       </div>
-      <button class="btn sm ghost" data-action="lib-search-toggle" title="Search inside PDF (press /)"><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Search</button>
-      <button class="btn sm ghost" id="lib-ann-btn" data-action="lib-ann-toggle" title="Annotate with Apple Pencil or typed notes">${NB_IC.pencil} Annotate</button>
+      <button class="btn sm ghost" data-action="lib-search-toggle" title="Search inside PDF (press /)" aria-label="Search PDF"><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span class="lib-lbl"> Search</span></button>
+      <button class="btn sm ghost" id="lib-ann-btn" data-action="lib-ann-toggle" title="Annotate with Apple Pencil or typed notes" aria-label="Annotate">${NB_IC.pencil}<span class="lib-lbl"> Annotate</span></button>
       <div class="lib-pgctl">
         <button class="btn sm ghost" data-action="lib-zoom" data-z="-" title="Zoom out" aria-label="Zoom out">−</button>
         <span class="small muted" id="lib-z-lbl" style="min-width:38px;text-align:center">${Math.round((UI.libZoom || 1) * 100)}%</span>
@@ -8051,7 +8109,7 @@ function libAnnUpdateBtn() {
   const n = laTotalCount();
   btn.classList.toggle('primary', LA.open);
   btn.classList.toggle('ghost', !LA.open);
-  btn.innerHTML = `${NB_IC.pencil} Annotate${n ? ` <span class="pill small" style="margin-left:2px">${n}</span>` : ''}`;
+  btn.innerHTML = `${NB_IC.pencil}<span class="lib-lbl"> Annotate</span>${n ? ` <span class="pill small" style="margin-left:2px">${n}</span>` : ''}`;
 }
 function libAnnRenderBar() {
   const bar = $('#lib-ann-bar'); if (!bar) return;
@@ -9106,6 +9164,10 @@ function nbMorePopHtml() {
   const zPct = Math.round((NB.zoom || 1) * 100);
   const st = NB.dirty ? 'Saving…' : NB.syncing ? 'Syncing…' : NB.syncErr ? 'Saved locally (sync error)' : NB.syncAt ? 'Synced' : 'Saved';
   return `<div class="nb-pop" id="nb-more-pop"${NB.moreOpen ? '' : ' hidden'}>
+    <div class="mob-only">
+      <div class="small muted" style="margin-bottom:4px">Title</div>
+      <input id="nb-title-mob" value="${esc(nb.title)}" aria-label="Notebook title" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-weight:600">
+    </div>
     <div>
       <div class="small muted" style="margin-bottom:5px">Paper</div>
       <div class="nb-seg">${NB_PAPERS.map(([k, lbl]) => `<button class="${(nb.paper || 'lined') === k ? 'on' : ''}" data-action="nb-paper" data-p="${k}">${lbl}</button>`).join('')}</div>
@@ -9148,7 +9210,8 @@ function nbToolbarHtml() {
   const dotPx = Math.min(15, Math.max(5, Math.round(isHi ? curSz * 0.42 : curSz * 2.1)));
   const styleDim = NB.tool === 'eraser' || NB.tool === 'lasso' ? ' style="opacity:.48"' : '';
   const zPct = Math.round((NB.zoom || 1) * 100);
-  return `<a class="nb-back" href="#/notes" title="Back to Notebooks" aria-label="Back to Notebooks">${NB_IC.back}</a>
+  return `<button class="nb-tbtn mob-menu-btn" data-action="toggle-nav" title="Open menu" aria-label="Open menu">☰</button>
+    <a class="nb-back" href="#/notes" title="Back to Notebooks" aria-label="Back to Notebooks">${NB_IC.back}</a>
     <input class="nb-title" id="nb-title" value="${esc(nb.title)}" aria-label="Notebook title">
     <span class="nb-sep"></span>
     <div class="nb-grp" role="toolbar" aria-label="Drawing and text tools">
@@ -9198,11 +9261,16 @@ function nbSyncPageToolClass() {
 }
 
 function nbWireBarEvents() {
-  const ti = $('#nb-title');
-  if (ti) ti.addEventListener('change', () => {
-    const v = ti.value.trim(); if (!v || !NB.cur) return;
-    NB.cur.title = v; document.title = 'StudyHub · ' + v; nbMarkDirty();
-  });
+  for (const ti of [$('#nb-title'), $('#nb-title-mob')]) {
+    if (!ti) continue;
+    ti.addEventListener('change', () => {
+      const v = ti.value.trim(); if (!v || !NB.cur) return;
+      NB.cur.title = v; document.title = 'StudyHub · ' + v;
+      const other = ti.id === 'nb-title' ? $('#nb-title-mob') : $('#nb-title');
+      if (other) other.value = v;
+      nbMarkDirty();
+    });
+  }
   const ps = $('#nb-paper-sel');
   if (ps) ps.addEventListener('change', () => nbSetPaper(ps.value));
   const cp = $('#nb-color-pick');
@@ -9257,7 +9325,8 @@ function renderNbEditor() {
 
 function nbUpdateBaseWidth() {
   const vp = $('#nb-vp'); if (!vp) return;
-  const bw = Math.min(840, Math.max(300, Math.round(vp.clientWidth - 28)));
+  const pad = vp.clientWidth < 520 ? 12 : 28;
+  const bw = Math.min(840, Math.max(280, Math.round(vp.clientWidth - pad)));
   vp.style.setProperty('--nb-bw', bw + 'px');
   vp.style.setProperty('--nb-z', NB.zoom || 1);
   const pages = $('#nb-pages');
