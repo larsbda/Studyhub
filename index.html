@@ -5700,7 +5700,7 @@ async function docsApi(path, method = 'GET', body) {
 }
 const LS_DOCGH = 'studyhub.docgh.v1', LS_DOCDEL = 'studyhub.docdel.v1';
 const DOC = { cid: '', name: '', ed: null, mtime: 0, dirty: false, timer: 0, saving: false, conflict: false };
-const DOCGH = { syncing: false, again: false, timer: 0, at: 0, err: '', docs: {}, tex: {} };
+const DOCGH = { syncing: false, again: false, timer: 0, at: 0, err: '', sha: '', docs: {}, tex: {} };
 const docsServerMode = () => !window.STUDYHUB_STATIC && onServer();
 const docsGhEnabled = () => !!ghCfg() && !window.STUDYHUB_ONLY_ZH;
 const docsGhMode = () => !docsServerMode() && docsGhEnabled();
@@ -5715,13 +5715,14 @@ function docGhLoadCache() {
   const c = ls.get(LS_DOCGH, null);
   if (!c || typeof c !== 'object') return;
   if ('docs' in c || 'tex' in c) {
+    if (typeof c.sha === 'string') DOCGH.sha = c.sha;
     if (c.docs && typeof c.docs === 'object') DOCGH.docs = c.docs;
     if (c.tex && typeof c.tex === 'object') DOCGH.tex = c.tex;
   } else {
     DOCGH.docs = c;
   }
 }
-function docGhSaveCache() { ls.set(LS_DOCGH, { docs: DOCGH.docs, tex: DOCGH.tex }); }
+function docGhSaveCache() { ls.set(LS_DOCGH, { sha: DOCGH.sha || '', docs: DOCGH.docs, tex: DOCGH.tex }); }
 const docDelMap = () => { const d = ls.get(LS_DOCDEL, {}); return d && typeof d === 'object' ? d : {}; };
 const saveDocDelMap = d => ls.set(LS_DOCDEL, d);
 function docGhSyncLabel() {
@@ -5734,8 +5735,12 @@ function docGhSyncLabel() {
 }
 async function docGhFetchState() {
   try {
+    docGhLoadCache();
     const ref = await ghApi('git/ref/heads/docs');
     const sha = ref.object.sha;
+    if (sha && DOCGH.sha === sha && (Object.keys(DOCGH.docs || {}).length || Object.keys(DOCGH.tex || {}).length)) {
+      return { exists: true, sha, docs: Object.assign({}, DOCGH.docs), tex: Object.assign({}, DOCGH.tex), blobs: {} };
+    }
     const commit = await ghApi('git/commits/' + sha);
     const tree = await ghApi('git/trees/' + commit.tree.sha + '?recursive=1');
     let idxSha = null;
@@ -5753,6 +5758,10 @@ async function docGhFetchState() {
         if (parsed && parsed.tex && typeof parsed.tex === 'object') tex = parsed.tex;
       } catch (e) { /* different key */ }
     }
+    DOCGH.sha = sha;
+    DOCGH.docs = Object.assign({}, docs);
+    DOCGH.tex = Object.assign({}, tex);
+    docGhSaveCache();
     return { exists: true, sha, docs, tex, blobs };
   } catch (e) {
     if (e.status === 404) return { exists: false, sha: null, docs: {}, tex: {}, blobs: {} };
@@ -5808,6 +5817,7 @@ async function docGhCommit(mutator) {
   } else {
     await ghApi('git/refs', { method: 'POST', body: JSON.stringify({ ref: 'refs/heads/docs', sha: commit.sha }) });
   }
+  DOCGH.sha = commit.sha;
   DOCGH.docs = cleanDocs;
   DOCGH.tex = cleanTex;
   DOCGH.at = Date.now(); DOCGH.err = '';
@@ -5947,6 +5957,7 @@ async function docsSyncNow(manual = false) {
         const commit = await ghApi('git/commits', { method: 'POST', body: JSON.stringify({ message: 'StudyHub documents', tree: tree.sha, parents: [] }) });
         if (st.exists) await ghApi('git/refs/heads/docs', { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: true }) });
         else await ghApi('git/refs', { method: 'POST', body: JSON.stringify({ ref: 'refs/heads/docs', sha: commit.sha }) });
+        DOCGH.sha = commit.sha;
       }
       DOCGH.docs = nextDocs; DOCGH.tex = nextTex; docGhSaveCache();
       if (localChanged && parseRoute().name === 'docs' && !parseRoute().doc && !parseRoute().tex) render();
@@ -6033,6 +6044,7 @@ function renderDocGhList(C) {
   const tl = $('#tex-list');
   if (tl) {
     const texFiles = Object.values(DOCGH.tex || {}).filter(f => f && !f.del && f.cid === C.id).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
+    if (texFiles.length) texEnsureCm().catch(() => {});
     tl.innerHTML = texFiles.length ? `<h3 style="margin:22px 0 4px">LaTeX files in this course</h3><p class="small muted" style="margin:0 0 8px">Edit the source synced encrypted across your devices, beside the compiled PDF from your Mac.</p>
       <div class="card list-card">${texFiles.map(f => `<div class="lec-row"><span class="code">TeX</span><a style="flex:1" href="#/docs/${esc(C.id)}/tex/${encodeURIComponent(f.path)}"><b>${esc(f.path.split('/').pop())}</b> <span class="small muted">${esc(f.path)}</span></a><span class="small muted">${new Date(f.mtime || Date.now()).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>`).join('')}</div>` : '';
   }
@@ -6071,6 +6083,7 @@ function viewDocs(r) {
     <div id="tex-list"></div>`;
   docsApi('../tex-api/list?dir=' + encodeURIComponent(dir)).then(j => {
     const el = $('#tex-list'); if (!el || !j.files.length) return;
+    texEnsureCm().catch(() => {});
     el.innerHTML = `<h3 style="margin:22px 0 4px">LaTeX files in this course</h3><p class="small muted" style="margin:0 0 8px">Edit the source with a live PDF preview - saved straight into the file, so git and your other tools keep working.</p>
       <div class="card list-card">${j.files.map(f => `<div class="lec-row"><span class="code">TeX</span><a style="flex:1" href="#/docs/${esc(C.id)}/tex/${encodeURIComponent(f.path)}"><b>${esc(f.path.split('/').pop())}</b> <span class="small muted">${esc(f.path)}</span></a><span class="small muted">${new Date(f.mtime).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>`).join('')}</div>`;
   }).catch(() => {});
@@ -6332,6 +6345,20 @@ async function histRestore(kind, file) {
 
 /* LaTeX: edit a .tex file of the course folder (CodeMirror) beside its compiled PDF (Tectonic, via serve.py /tex-api) */
 const CM_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/';
+let CM_PROM = null;
+function texEnsureCm() {
+  if (window.CodeMirror && CodeMirror.modes && CodeMirror.modes.stex) return Promise.resolve();
+  if (CM_PROM) return CM_PROM;
+  CM_PROM = (async () => {
+    await vendorReady();
+    const cmBase = libUrl(CM_BASE);
+    loadCss(cmBase + 'codemirror.min.css');
+    loadCss(cmBase + 'theme/material-darker.min.css');
+    await loadScript(cmBase + 'codemirror.min.js');
+    await loadScript(cmBase + 'mode/stex/stex.min.js');
+  })().catch(e => { CM_PROM = null; throw e; });
+  return CM_PROM;
+}
 const TEX = { cid: '', dir: '', path: '', cm: null, mtime: 0, ver: '', pdfMtime: 0, pdfUrl: '', dirty: false, timer: 0, saving: false, conflict: false, compiling: false };
 function texClearPdfUrl() {
   if (TEX.pdfUrl) {
@@ -6361,6 +6388,7 @@ async function texSave(force) {
     if (docsGhMode()) {
       const src = TEX.cm.getValue(), k = texKey(TEX.cid, TEX.path), slug = await texSlug(k), now = Date.now();
       await idb.put('tex:' + k, { cid: TEX.cid, path: TEX.path, src, mtime: now });
+      let savedBlob = '';
       await docGhCommit(async st => {
         const existing = st.tex[k];
         if (!force && existing && !existing.del && TEX.mtime && existing.mtime > TEX.mtime + 500) {
@@ -6368,8 +6396,10 @@ async function texSave(force) {
         }
         const b64 = await nbPack({ cid: TEX.cid, path: TEX.path, src, mtime: now });
         const blob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: b64, encoding: 'base64' }) });
+        savedBlob = blob.sha;
         st.tex[k] = { cid: TEX.cid, path: TEX.path, mtime: now, slug, blob: blob.sha, pdfBlob: existing ? (existing.pdfBlob || '') : '', pdfMtime: existing ? (existing.pdfMtime || 0) : 0 };
       });
+      await idb.put('tex:' + k, { cid: TEX.cid, path: TEX.path, src, mtime: now, blob: savedBlob }).catch(() => {});
       TEX.mtime = now; TEX.ver = ''; TEX.dirty = false; TEX.conflict = false;
       const b = $('#tex-conflict'); if (b) b.hidden = true;
       texStatus('Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · recompile PDF on Mac to refresh preview');
@@ -6797,65 +6827,153 @@ async function texOpen(C, path, reload) {
       <div class="tex-split"><div class="tex-src"><textarea id="tex-src"></textarea></div><div class="tex-handle" role="separator" aria-orientation="vertical" aria-label="Resize code and PDF" tabindex="0" title="Drag to resize; drag to the edge to hide one side (double-click to reset)"></div><div class="tex-right"><div id="tex-errors"></div><div id="tex-pdf" class="tex-pdf"></div></div></div>`;
     texApplyView();
   }
-  try {
-    let j;
-    if (gh) {
-      const k = texKey(C.id, path);
-      let cached = await idb.get('tex:' + k).catch(() => null), rec = null;
-      try {
-        const st = await docGhFetchState();
-        DOCGH.docs = st.docs || {}; DOCGH.tex = st.tex || {}; docGhSaveCache();
-        rec = st.tex[k] || null;
-      } catch (e) { docGhLoadCache(); rec = DOCGH.tex[k] || null; }
-      let src = cached ? cached.src : '', mtime = cached ? (cached.mtime || 0) : 0;
-      if (rec && !rec.del && rec.blob && (!cached || reload || (rec.mtime || 0) > mtime)) {
-        const payload = await nbUnpack((await ghApi('git/blobs/' + rec.blob)).content);
-        if (payload && typeof payload.src === 'string') {
-          src = payload.src; mtime = rec.mtime || payload.mtime || Date.now();
-          await idb.put('tex:' + k, { cid: C.id, path, src, mtime });
-        }
-      } else if (!rec && !cached) {
-        throw new Error('LaTeX file not found in synced documents');
-      }
-      let pdfUrl = '';
-      const pdfMtime = rec ? (rec.pdfMtime || 0) : 0;
-      if (rec && rec.pdfBlob) {
-        let pdfCache = await idb.get('texpdf:' + k).catch(() => null);
-        let pdfBytes = (pdfCache && pdfCache.pdfBlob === rec.pdfBlob && pdfCache.bytes) ? new Uint8Array(pdfCache.bytes) : null;
-        if (!pdfBytes) {
-          try {
-            const b = await ghApi('git/blobs/' + rec.pdfBlob);
-            pdfBytes = await (await ghCrypt()).dec(ghUnB64(b.content));
-            await idb.put('texpdf:' + k, { pdfBlob: rec.pdfBlob, pdfMtime, bytes: pdfBytes }).catch(() => {});
-          } catch (e) { pdfBytes = null; }
-        }
-        if (pdfBytes && pdfBytes.length) {
-          texClearPdfUrl();
-          TEX.pdfUrl = URL.createObjectURL(new Blob([pdfBytes], { type: 'application/pdf' }));
-          pdfUrl = TEX.pdfUrl;
-        }
-      }
-      j = { src, mtime, ver: '', pdf: pdfUrl, pdfMtime, tectonic: false };
-    } else {
-      j = await texApi(`file?dir=${encodeURIComponent(dir)}&path=${encodeURIComponent(path)}`);
+  const cmP = reload && TEX.cm ? Promise.resolve() : texEnsureCm();
+  const stillHere = () => parseRoute().tex === path && TEX.cid === C.id && TEX.path === path;
+  const ghStatus = (mtime, hasPdf, pdfMtime) => (hasPdf && pdfMtime && mtime > pdfMtime + 2000
+    ? 'Synced · source is newer than PDF (recompile on Mac)'
+    : 'Synced · edits save encrypted to GitHub (recompile PDF on Mac)');
+  const showPdfBytes = bytes => {
+    if (!bytes || !bytes.length) { texPreview(''); return false; }
+    texClearPdfUrl();
+    TEX.pdfUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+    texPreview(TEX.pdfUrl);
+    return true;
+  };
+  const mountCm = src => {
+    if (reload && TEX.cm) {
+      TEX._applying = true; TEX.cm.setValue(src); TEX._applying = false;
+      TEX.dirty = false;
+      return TEX.cm;
     }
-    Object.assign(TEX, { cid: C.id, dir, path, mtime: j.mtime, ver: j.ver || '', pdfMtime: j.pdfMtime || 0, dirty: false, conflict: false });
-    const b = $('#tex-conflict'); if (b) b.hidden = true;
-    if (reload && TEX.cm) { TEX.cm.setValue(j.src); TEX.dirty = false; if (j.pdf) texPreview(j.pdf); texStatus('Loaded the latest version'); return; }
-    await vendorReady(); const cmBase = libUrl(CM_BASE);
-    loadCss(cmBase + 'codemirror.min.css'); loadCss(cmBase + 'theme/material-darker.min.css');
-    await loadScript(cmBase + 'codemirror.min.js'); await loadScript(cmBase + 'mode/stex/stex.min.js');
-    if (parseRoute().tex !== path) return;
-    const ta = $('#tex-src'); if (!ta || ta.nextElementSibling?.classList.contains('CodeMirror')) return;   // a second open of the same page must not stack another editor
+    const ta = $('#tex-src'); if (!ta || ta.nextElementSibling?.classList.contains('CodeMirror')) return TEX.cm;   // a second open of the same page must not stack another editor
     const cm = CodeMirror.fromTextArea(ta, { mode: 'stex', lineNumbers: true, lineWrapping: true, viewportMargin: 20, theme: isDark() ? 'material-darker' : 'default', indentUnit: 2, tabSize: 2,
       extraKeys: { 'Cmd-S': () => gh ? texSave() : texCompile(), 'Ctrl-S': () => gh ? texSave() : texCompile() } });
-    cm.setValue(j.src); cm.clearHistory(); TEX.cm = cm;
+    TEX._applying = true; cm.setValue(src); cm.clearHistory(); TEX._applying = false;
+    TEX.cm = cm;
     texApplyView();   // the pane may have been created hidden or at another width
     if (!CodeMirror.modes.stex) toast('LaTeX colouring could not be loaded - reload the page (needs internet the first time, or run python3 engine/vendor.py)');
-    cm.on('change', () => { TEX.dirty = true; texStatus('Editing…'); clearTimeout(TEX.timer); TEX.timer = setTimeout(texSave, 1500); });
+    cm.on('change', () => { if (TEX._applying) return; TEX.dirty = true; texStatus('Editing…'); clearTimeout(TEX.timer); TEX.timer = setTimeout(texSave, 1500); });
+    return cm;
+  };
+  try {
+    if (gh) {
+      const k = texKey(C.id, path);
+      // Start IndexedDB cache reads, GitHub index check, and CodeMirror load all in parallel
+      const stateP = docGhFetchState().then(st => {
+        DOCGH.docs = st.docs || {}; DOCGH.tex = st.tex || {}; docGhSaveCache();
+        return { ok: true, rec: st.tex[k] || null };
+      }).catch(() => { docGhLoadCache(); return { ok: false, rec: DOCGH.tex[k] || null }; });
+      const [cached, pdfCache] = await Promise.all([
+        idb.get('tex:' + k).catch(() => null),
+        idb.get('texpdf:' + k).catch(() => null)
+      ]);
+      const hasCachedSrc = !reload && cached && typeof cached.src === 'string';
+      const hasCachedPdf = !!(pdfCache && pdfCache.bytes && pdfCache.bytes.length);
+
+      const fetchPdfBlob = async (pdfBlob, pdfMtime) => {
+        if (!pdfBlob) return null;
+        if (pdfCache && pdfCache.pdfBlob === pdfBlob && pdfCache.bytes && pdfCache.bytes.length) {
+          return new Uint8Array(pdfCache.bytes);
+        }
+        try {
+          const b = await ghApi('git/blobs/' + pdfBlob);
+          const bytes = await (await ghCrypt()).dec(ghUnB64(b.content));
+          if (bytes && bytes.length) await idb.put('texpdf:' + k, { pdfBlob, pdfMtime, bytes }).catch(() => {});
+          return bytes;
+        } catch (e) { return null; }
+      };
+
+      if (hasCachedSrc) {
+        // Fast path: show cached .tex + cached PDF immediately, then refresh from GitHub in the background
+        await cmP;
+        if (parseRoute().tex !== path) return;
+        Object.assign(TEX, { cid: C.id, dir, path, mtime: cached.mtime || 0, ver: '', pdfMtime: (pdfCache && pdfCache.pdfMtime) || 0, dirty: false, conflict: false });
+        const cb = $('#tex-conflict'); if (cb) cb.hidden = true;
+        mountCm(cached.src);
+        let shownPdf = false;
+        if (hasCachedPdf) shownPdf = showPdfBytes(new Uint8Array(pdfCache.bytes));
+        else { const pb = $('#tex-pdf'); if (pb) pb.innerHTML = '<div class="empty small">Loading compiled PDF…</div>'; }
+        texStatus('Checking for updates…');
+        stateP.then(async ({ ok, rec }) => {
+          if (!stillHere()) return;
+          if (!ok && !rec) { texStatus('Offline · showing cached copy'); return; }
+          const needTex = !!(rec && !rec.del && rec.blob && ((cached.blob && cached.blob !== rec.blob) || (rec.mtime || 0) > (cached.mtime || 0)));
+          const needPdf = !!(rec && rec.pdfBlob && (!pdfCache || pdfCache.pdfBlob !== rec.pdfBlob || !hasCachedPdf));
+          const [texRes, pdfBytes] = await Promise.all([
+            needTex ? ghApi('git/blobs/' + rec.blob).then(b => nbUnpack(b.content)).catch(() => null) : Promise.resolve(null),
+            needPdf ? fetchPdfBlob(rec.pdfBlob, rec.pdfMtime || 0) : Promise.resolve(null)
+          ]);
+          if (!stillHere()) return;
+          if (texRes && typeof texRes.src === 'string') {
+            const nm = rec.mtime || texRes.mtime || Date.now();
+            await idb.put('tex:' + k, { cid: C.id, path, src: texRes.src, mtime: nm, blob: rec.blob }).catch(() => {});
+            if (TEX.dirty && TEX.cm && TEX.cm.getValue() !== texRes.src) {
+              TEX.conflict = true; const b = $('#tex-conflict'); if (b) b.hidden = false;
+            } else if (TEX.cm) {
+              if (TEX.cm.getValue() !== texRes.src) {
+                TEX._applying = true; TEX.cm.setValue(texRes.src); TEX._applying = false;
+              }
+              TEX.mtime = nm; TEX.dirty = false;
+            }
+          }
+          if (rec && rec.pdfBlob) {
+            TEX.pdfMtime = rec.pdfMtime || TEX.pdfMtime || 0;
+            if (pdfBytes && pdfBytes.length) shownPdf = showPdfBytes(pdfBytes);
+          } else if (!shownPdf) {
+            texPreview('');
+          }
+          if (!TEX.dirty && !TEX.conflict) texStatus(ok ? ghStatus(TEX.mtime, shownPdf, TEX.pdfMtime) : 'Offline · showing cached copy');
+        }).catch(() => { if (stillHere() && !TEX.dirty) texStatus('Offline · showing cached copy'); });
+        return;
+      }
+
+      // Cold / reload path: fetch .tex and .pdf in parallel with CodeMirror, and show editor as soon as .tex is ready
+      const { rec } = await stateP;
+      if (!rec && !cached) throw new Error('LaTeX file not found in synced documents');
+      const needTex = !!(rec && !rec.del && rec.blob && (!cached || reload || (cached.blob && cached.blob !== rec.blob) || (rec.mtime || 0) > (cached.mtime || 0)));
+      const srcP = needTex
+        ? ghApi('git/blobs/' + rec.blob).then(async b => {
+            const payload = await nbUnpack(b.content);
+            if (payload && typeof payload.src === 'string') {
+              const nm = rec.mtime || payload.mtime || Date.now();
+              await idb.put('tex:' + k, { cid: C.id, path, src: payload.src, mtime: nm, blob: rec.blob }).catch(() => {});
+              return { src: payload.src, mtime: nm };
+            }
+            return { src: cached ? cached.src : '', mtime: cached ? (cached.mtime || 0) : 0 };
+          })
+        : Promise.resolve({ src: cached ? cached.src : '', mtime: cached ? (cached.mtime || 0) : 0 });
+      const pdfMtime = rec ? (rec.pdfMtime || 0) : 0;
+      const pdfP = (rec && rec.pdfBlob) ? fetchPdfBlob(rec.pdfBlob, pdfMtime) : Promise.resolve(null);
+
+      const [srcRes] = await Promise.all([srcP, cmP]);
+      if (parseRoute().tex !== path) return;
+      Object.assign(TEX, { cid: C.id, dir, path, mtime: srcRes.mtime, ver: '', pdfMtime, dirty: false, conflict: false });
+      const b = $('#tex-conflict'); if (b) b.hidden = true;
+      mountCm(srcRes.src);
+
+      if (rec && rec.pdfBlob && !(pdfCache && pdfCache.pdfBlob === rec.pdfBlob && hasCachedPdf)) {
+        const pb = $('#tex-pdf'); if (pb) pb.innerHTML = '<div class="empty small">Loading compiled PDF…</div>';
+        texStatus(reload ? 'Loaded the latest version' : 'Synced · loading PDF preview…');
+      }
+      const pdfBytes = await pdfP;
+      if (!stillHere()) return;
+      const shownPdf = showPdfBytes(pdfBytes);
+      texStatus(reload ? 'Loaded the latest version' : ghStatus(TEX.mtime, shownPdf, TEX.pdfMtime));
+      return;
+    }
+
+    // Local Mac server mode: load file metadata and CodeMirror in parallel
+    const [j] = await Promise.all([
+      texApi(`file?dir=${encodeURIComponent(dir)}&path=${encodeURIComponent(path)}`),
+      cmP
+    ]);
+    if (parseRoute().tex !== path) return;
+    Object.assign(TEX, { cid: C.id, dir, path, mtime: j.mtime, ver: j.ver || '', pdfMtime: j.pdfMtime || 0, dirty: false, conflict: false });
+    const b = $('#tex-conflict'); if (b) b.hidden = true;
+    mountCm(j.src);
     texPreview(j.pdf);
-    texStatus(gh
-      ? (j.pdf && j.pdfMtime && j.mtime > j.pdfMtime + 2000 ? 'Synced · source is newer than PDF (recompile on Mac)' : 'Synced · edits save encrypted to GitHub (recompile PDF on Mac)')
+    texStatus(reload
+      ? 'Loaded the latest version'
       : (j.tectonic ? 'Saved · press Compile PDF (⌘S) to update the preview' : 'Saved · the LaTeX engine is not installed yet (brew install tectonic), so the preview cannot be updated'));
   } catch (e) { texStatus('Could not open: ' + e.message); }
 }
