@@ -12,7 +12,8 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="StudyHub">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="theme-color" content="#2f6fed">
+<meta name="theme-color" content="#f5f6fa" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1117" media="(prefers-color-scheme: dark)">
 <meta name="description" content="Notes, flashcards and exam-style quizzes for every course - extendable with your own lecture notes.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%232f6fed'/%3E%3Cpath d='M26 34h48v8H26zm0 16h48v8H26zm0 16h30v8H26z' fill='white'/%3E%3C/svg%3E">
 <style>
@@ -8414,8 +8415,17 @@ if (P.theme) document.documentElement.dataset.theme = P.theme;
 // Night/day for parts that cannot read the CSS colour variables: the LaTeX editor and the compiled PDF.
 function isDark() { return (document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark'; }
 function themeChanged() {
-  document.documentElement.classList.toggle('dark', isDark());
-  if (TEX.cm) TEX.cm.setOption('theme', isDark() ? 'material-darker' : 'default');
+  const dark = isDark();
+  document.documentElement.classList.toggle('dark', dark);
+  // Keep macOS Safari Web App titlebar & iPad/iPhone status bar matched to the active light/dark theme
+  const col = dark ? '#0e1117' : '#f5f6fa';
+  let tc = document.querySelector('meta[name="theme-color"][data-live]');
+  if (!tc) {
+    document.querySelectorAll('meta[name="theme-color"]').forEach(el => el.remove());
+    tc = document.createElement('meta'); tc.name = 'theme-color'; tc.dataset.live = '1'; document.head.appendChild(tc);
+  }
+  tc.content = col;
+  if (TEX.cm) TEX.cm.setOption('theme', dark ? 'material-darker' : 'default');
   if (typeof libApplyDark === 'function') libApplyDark();
   if (typeof nbApplyDark === 'function') nbApplyDark();
 }
