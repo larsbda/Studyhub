@@ -748,9 +748,14 @@ blockquote.note p{margin:.3em 0}
   .lecture-item>.dots,.lecture-item>.meta,.lecture-item>.lec-progress{grid-column:2}.lecture-item>.lec-progress{width:100%!important}
   label.lecture-item{grid-template-columns:24px 32px minmax(0,1fr)}label.lecture-item>input{grid-column:1;grid-row:1}label.lecture-item>.code{grid-column:2}label.lecture-item>.lec-title,label.lecture-item>.dots,label.lecture-item>.meta,label.lecture-item>.lec-progress{grid-column:3}
 }
-.mob-menu-btn,.mob-only{display:none}
+.btn svg{width:16px;height:16px;flex:none;display:inline-block}
+.mob-menu-btn,.mob-only,.mob-more-btn{display:none}
+.lib-more-pop{display:flex;flex-direction:column;gap:12px}
+.lib-more-pop[hidden]{display:none}
 @media (max-width:700px){
   .mob-only{display:block}
+  .mob-hide{display:none!important}
+  .mob-more-btn{display:inline-flex;align-items:center;justify-content:center;flex:none}
   .topbar{padding:6px 10px;gap:6px}
   .topbar .icon-btn{padding:6px 8px;font-size:.84rem}
   .topbar .search input{padding:6px 10px 6px 30px}
@@ -761,42 +766,43 @@ blockquote.note p{margin:.3em 0}
   body.viewer-mode .topbar,body.viewer-mode .top-show{display:none!important}
   body.viewer-mode main{padding:4px 4px 6px}
   body.viewer-mode .mob-menu-btn{display:inline-flex;align-items:center;justify-content:center;flex:none}
-  /* Single-row scrollable PDF reader bar */
-  .lib-bar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:3px;padding:4px 6px 6px;margin-bottom:4px;border-radius:10px}
-  .lib-bar::-webkit-scrollbar,.nb-bar::-webkit-scrollbar,.lib-ann-bar::-webkit-scrollbar,.tex-head::-webkit-scrollbar{display:none}
+  /* Minimal spacious PDF reader bar on phone: Back, Outline, Pages, More (...) */
+  .lib-bar{flex-wrap:nowrap;justify-content:space-between;gap:4px;padding:4px 6px 6px;margin-bottom:4px;border-radius:10px}
   .lib-bar>*{flex:none}
-  .lib-bar .btn.sm{padding:0 7px;font-size:.8rem;height:30px;min-height:30px;line-height:1}
-  .lib-bar-title,.lib-lbl,#lib-z-lbl{display:none}
-  .lib-pgctl{gap:2px;font-size:.8rem}
-  .lib-page-in{width:40px;height:28px;padding:0 4px;font-size:.82rem;line-height:1}
-  .lib-stage .pdfjs,body.top-hidden .lib-stage .pdfjs{height:calc(100vh - 52px);height:calc(100dvh - 52px);min-height:0;border-radius:8px;padding:4px 0}
-  main:has(.lib-ann-bar:not([hidden])) .lib-stage .pdfjs{height:calc(100vh - 94px);height:calc(100dvh - 94px)}
+  .lib-bar .btn.sm{padding:0 9px;font-size:.88rem;height:32px;min-height:32px;line-height:1;border-color:transparent;background:transparent}
+  .lib-bar .btn.sm.primary{background:var(--accent);color:#fff}
+  .lib-bar-title,.lib-lbl{display:none}
+  .lib-bar .lib-pgctl{margin:0 auto;gap:3px;font-size:.86rem}
+  .lib-page-in{width:46px;height:28px;padding:0 4px;font-size:.86rem;line-height:1}
+  .lib-stage .pdfjs,body.top-hidden .lib-stage .pdfjs{height:calc(100vh - 50px);height:calc(100dvh - 50px);min-height:0;border-radius:8px;padding:4px 0}
+  main:has(.lib-ann-bar:not([hidden])) .lib-stage .pdfjs{height:calc(100vh - 92px);height:calc(100dvh - 92px)}
   .lib-stage .pdfjs .pg{width:calc((100% - 8px) * var(--pz,1));margin-bottom:6px}
-  /* Single-row scrollable Notebook bar */
-  .nb-bar,body.top-hidden .nb-bar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:2px;padding:3px 5px;margin:0 0 4px;border-radius:10px}
+  /* Minimal spacious Notebook bar on phone: Back, core tools, Undo, More (...) */
+  .nb-bar,body.top-hidden .nb-bar{flex-wrap:nowrap;justify-content:space-between;gap:2px;padding:3px 6px;margin:0 0 4px;border-radius:10px}
   .nb-bar>*{flex:none}
-  .nb-bar .spacer,.nb-title{display:none}
-  .nb-back{width:30px;height:30px}
-  .nb-tbtn{height:30px;min-width:30px;padding:0 5px;font-size:.78rem}
-  .nb-tbtn svg,.lib-ic{width:16px;height:16px}
-  .nb-sep{height:16px;margin:0 2px}
-  .nb-swatch{width:22px;height:22px}
-  .nb-swatch i{width:15px;height:15px}
+  .nb-bar .spacer,.nb-title,.nb-bar .nb-sep{display:none}
+  .nb-bar .nb-grp{gap:4px}
+  .nb-back{width:34px;height:34px}
+  .nb-tbtn{height:34px;min-width:34px;padding:0 6px;font-size:.82rem}
+  .nb-tbtn svg,.lib-ic{width:17px;height:17px}
+  .nb-swatch{width:26px;height:26px}
+  .nb-swatch i{width:18px;height:18px}
   .nb-viewport,body.top-hidden .nb-viewport{height:calc(100vh - 50px);height:calc(100dvh - 50px);min-height:0;padding:6px 4px 36px;border-radius:8px}
   /* Single-row scrollable PDF/Slides annotation bar */
   .lib-ann-bar,.pdfpane .lib-ann-bar{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;justify-content:flex-start;gap:2px;padding:3px 6px;margin:0 0 4px;max-width:100%;border-radius:10px}
+  .lib-ann-bar::-webkit-scrollbar,.tex-head::-webkit-scrollbar{display:none}
   .lib-ann-bar>*{flex:none}
-  /* Fixed bottom-sheet popovers on phone so overflow-x:auto never clips them */
-  .nb-pop,.ann-list-pop{position:fixed!important;left:10px!important;right:10px!important;top:auto!important;bottom:calc(12px + env(safe-area-inset-bottom))!important;width:auto!important;max-width:none!important;max-height:65dvh;overflow-y:auto;z-index:65;box-shadow:0 -4px 28px rgba(0,0,0,.28)}
+  /* Fixed bottom-sheet popovers on phone */
+  .nb-pop,.ann-list-pop,.lib-more-pop{position:fixed!important;left:10px!important;right:10px!important;top:auto!important;bottom:calc(12px + env(safe-area-inset-bottom))!important;width:auto!important;max-width:none!important;max-height:70dvh;overflow-y:auto;z-index:65;box-shadow:0 -4px 28px rgba(0,0,0,.28)}
   /* Compact LaTeX & Document PDF headers on phone */
   body.viewer-mode .crumbs{display:none}
-  .tex-head{flex-wrap:nowrap!important;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:4px!important;margin-bottom:4px!important;padding:2px 2px}
+  .tex-head{flex-wrap:nowrap!important;justify-content:space-between;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:4px!important;margin-bottom:4px!important;padding:2px 2px}
   .tex-head>*{flex:none}
-  .tex-head h2{font-size:.95rem;max-width:130px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-  .tex-head .btn{padding:4px 8px;font-size:.8rem}
+  .tex-head h2,.tex-head #tex-status{display:none}
+  .tex-head .btn{padding:4px 8px;font-size:.82rem}
   .tex-head .spacer{display:none}
-  .tex-pdf .pdfframe,.tex-pdf .pdfjs,body.top-hidden .tex-pdf .pdfframe,body.top-hidden .tex-pdf .pdfjs{height:calc(100vh - 58px);height:calc(100dvh - 58px);min-height:0;border-radius:8px}
-  .tex-src .CodeMirror,body.top-hidden .tex-src .CodeMirror{height:calc(100vh - 64px);height:calc(100dvh - 64px)}
+  .tex-pdf .pdfframe,.tex-pdf .pdfjs,body.top-hidden .tex-pdf .pdfframe,body.top-hidden .tex-pdf .pdfjs{height:calc(100vh - 52px);height:calc(100dvh - 52px);min-height:0;border-radius:8px}
+  .tex-src .CodeMirror,body.top-hidden .tex-src .CodeMirror{height:calc(100vh - 58px);height:calc(100dvh - 58px)}
   /* Compact lecture slides bar on phone */
   .slide-top{flex-wrap:nowrap;gap:4px;margin-bottom:4px}
   .pdfpane .pdfjs,body.top-hidden .pdfpane .pdfjs{height:78vh;height:78dvh;min-height:300px;border-radius:8px}
@@ -5279,14 +5285,15 @@ function handleClick(ev) {
     case 'lib-move': libMoveItem(d.id); break;
     case 'lib-del': libDeleteItem(d.id); break;
     case 'lib-local-del': libDeleteLocal(d.id); break;
-    case 'lib-toc': libToggleToc(); break;
+    case 'lib-toc': libToggleMore(false); libToggleToc(); break;
     case 'lib-toc-go': libJumpPage(+d.p); if (window.innerWidth <= 900) libToggleToc(false); break;
     case 'lib-pg': libStepPage(+d.d); break;
-    case 'lib-search-toggle': libToggleSearch(); break;
+    case 'lib-more-toggle': libToggleMore(); break;
+    case 'lib-search-toggle': libToggleMore(false); libToggleSearch(); break;
     case 'lib-search-step': libSearchStep(+d.d); break;
     case 'lib-search-go': libSearchJump(+d.i); break;
     case 'lib-zoom': libZoomAction(d.z); break;
-    case 'lib-ann-toggle': libAnnToggle(); break;
+    case 'lib-ann-toggle': libToggleMore(false); libAnnToggle(); break;
     case 'lib-ann-tool': libAnnSetTool(d.t); break;
     case 'lib-ann-color': libAnnSetColor(d.c); break;
     case 'lib-ann-size': libAnnSetSize(d.s); break;
@@ -7604,10 +7611,10 @@ async function viewReadOpen(id) {
     return;
   }
   const saved = libProgress(id), startPage = saved && saved.p ? saved.p : 1;
-  const rawBtn = !it.local && !it.gh && !String(src).startsWith('enc:') ? `<a class="btn sm ghost" href="${esc(src)}" target="_blank" rel="noopener" title="Open raw PDF in a new tab">↗</a>` : '';
-  const inv = libInvertOn();
+  const rawBtn = !it.local && !it.gh && !String(src).startsWith('enc:') ? `<a class="btn sm ghost mob-hide" href="${esc(src)}" target="_blank" rel="noopener" title="Open raw PDF in a new tab">↗</a>` : '';
+  const rawMob = !it.local && !it.gh && !String(src).startsWith('enc:') ? `<a class="btn sm" href="${esc(src)}" target="_blank" rel="noopener" style="flex:1;justify-content:center">Open PDF ↗</a>` : '';
+  const inv = libInvertOn(), zPct = Math.round((UI.libZoom || 1) * 100);
   main.innerHTML = `<div class="lib-bar">
-      <button class="btn sm ghost mob-menu-btn" data-action="toggle-nav" title="Open menu" aria-label="Open menu">☰</button>
       <a class="btn sm" href="#/read" title="Back to library" aria-label="Back to Reading">←<span class="lib-lbl"> Reading</span></a>
       <span class="lib-bar-title" title="${esc(it.name)}">${esc(it.name)}</span>
       <button class="btn sm ghost" id="lib-toc-btn" data-action="lib-toc" title="Table of contents (press T)" aria-label="Table of contents" hidden><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg><span class="lib-lbl"> Contents</span></button>
@@ -7617,16 +7624,39 @@ async function viewReadOpen(id) {
         <span class="small muted">/ <span id="lib-pg-tot">…</span></span>
         <button class="btn sm ghost" data-action="lib-pg" data-d="1" title="Next page (→)" aria-label="Next page">›</button>
       </div>
-      <button class="btn sm ghost" data-action="lib-search-toggle" title="Search inside PDF (press /)" aria-label="Search PDF"><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span class="lib-lbl"> Search</span></button>
-      <button class="btn sm ghost" id="lib-ann-btn" data-action="lib-ann-toggle" title="Annotate with Apple Pencil or typed notes" aria-label="Annotate">${NB_IC.pencil}<span class="lib-lbl"> Annotate</span></button>
-      <div class="lib-pgctl">
+      <button class="btn sm ghost mob-hide" data-action="lib-search-toggle" title="Search inside PDF (press /)" aria-label="Search PDF"><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span class="lib-lbl"> Search</span></button>
+      <button class="btn sm ghost mob-hide" id="lib-ann-btn" data-action="lib-ann-toggle" title="Annotate with Apple Pencil or typed notes" aria-label="Annotate">${NB_IC.pencil}<span class="lib-lbl"> Annotate</span></button>
+      <div class="lib-pgctl mob-hide">
         <button class="btn sm ghost" data-action="lib-zoom" data-z="-" title="Zoom out" aria-label="Zoom out">−</button>
-        <span class="small muted" id="lib-z-lbl" style="min-width:38px;text-align:center">${Math.round((UI.libZoom || 1) * 100)}%</span>
+        <span class="small muted" id="lib-z-lbl" style="min-width:38px;text-align:center">${zPct}%</span>
         <button class="btn sm ghost" data-action="lib-zoom" data-z="+" title="Zoom in" aria-label="Zoom in">+</button>
         <button class="btn sm ghost" data-action="lib-zoom" data-z="0" title="Fit to width" aria-label="Fit to width">Fit</button>
       </div>
       ${rawBtn}
+      <button class="btn sm ghost mob-more-btn" id="lib-more-btn" data-action="lib-more-toggle" title="More options" aria-label="More options">${NB_IC.more}</button>
       <div class="lib-pbar"><i id="lib-pbar" style="width:0%"></i></div>
+    </div>
+    <div class="nb-pop lib-more-pop" id="lib-more-pop" hidden>
+      <div style="display:flex;align-items:center;gap:8px">
+        <b style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.92rem">${esc(it.name)}</b>
+        <button class="btn sm ghost" data-action="lib-more-toggle" aria-label="Close options">✕</button>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn sm" data-action="lib-search-toggle" style="flex:1;justify-content:center"><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Search</button>
+        <button class="btn sm" id="lib-ann-btn-mob" data-action="lib-ann-toggle" style="flex:1;justify-content:center">${NB_IC.pencil} Annotate</button>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span class="small muted">Zoom</span>
+        <div class="nb-grp" style="background:var(--surface2);padding:2px;border-radius:9px;border:1px solid var(--border)">
+          <button class="nb-tbtn" data-action="lib-zoom" data-z="-" aria-label="Zoom out" style="height:30px;min-width:34px">−</button>
+          <button class="nb-tbtn" data-action="lib-zoom" data-z="0" title="Fit to width" style="height:30px;font-size:.8rem;min-width:52px" id="lib-z-lbl-mob">${zPct}%</button>
+          <button class="nb-tbtn" data-action="lib-zoom" data-z="+" aria-label="Zoom in" style="height:30px;min-width:34px">+</button>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn sm" data-action="toggle-nav" style="flex:1;justify-content:center">☰ Menu</button>
+        ${rawMob}
+      </div>
     </div>
     <div class="lib-ann-bar" id="lib-ann-bar" hidden></div>
     <div class="lib-searchbar" id="lib-searchbar" hidden>
@@ -7884,6 +7914,7 @@ function libSetZoom(z) {
   box.style.setProperty('--pz', z);
   box.classList.toggle('zoomed', z > 1);
   const lbl = $('#lib-z-lbl'); if (lbl) lbl.textContent = Math.round(z * 100) + '%';
+  const mlbl = $('#lib-z-lbl-mob'); if (mlbl) mlbl.textContent = Math.round(z * 100) + '%';
   const gen = LR.gen;
   box.querySelectorAll('.pg').forEach(d => {
     if (d.dataset.bw) d.style.setProperty('--scale-factor', d.clientWidth / +d.dataset.bw);
@@ -7899,6 +7930,18 @@ function libZoomAction(z) {
   const cur = UI.libZoom || 1;
   libSetZoom(z === '0' ? 1 : cur * (z === '+' ? 1.25 : 0.8));
 }
+function libToggleMore(force) {
+  const pop = $('#lib-more-pop'), btn = $('#lib-more-btn'); if (!pop) return;
+  const open = force !== undefined ? !!force : pop.hidden;
+  pop.hidden = !open;
+  if (btn) btn.classList.toggle('primary', open);
+}
+document.addEventListener('click', ev => {
+  const pop = $('#lib-more-pop');
+  if (!pop || pop.hidden) return;
+  if (ev.target.closest && (ev.target.closest('#lib-more-pop') || ev.target.closest('#lib-more-btn'))) return;
+  libToggleMore(false);
+});
 
 async function libResolveDestPage(doc, dest) {
   try {
@@ -8105,11 +8148,18 @@ function libAnnSyncClasses() {
   st.classList.toggle('ann-finger', drawOn && !!UI.libAnnFinger);
 }
 function libAnnUpdateBtn() {
-  const btn = $('#lib-ann-btn'); if (!btn) return;
   const n = laTotalCount();
-  btn.classList.toggle('primary', LA.open);
-  btn.classList.toggle('ghost', !LA.open);
-  btn.innerHTML = `${NB_IC.pencil}<span class="lib-lbl"> Annotate</span>${n ? ` <span class="pill small" style="margin-left:2px">${n}</span>` : ''}`;
+  const btn = $('#lib-ann-btn');
+  if (btn) {
+    btn.classList.toggle('primary', LA.open);
+    btn.classList.toggle('ghost', !LA.open);
+    btn.innerHTML = `${NB_IC.pencil}<span class="lib-lbl"> Annotate</span>${n ? ` <span class="pill small" style="margin-left:2px">${n}</span>` : ''}`;
+  }
+  const mbtn = $('#lib-ann-btn-mob');
+  if (mbtn) {
+    mbtn.classList.toggle('primary', LA.open);
+    mbtn.innerHTML = `${NB_IC.pencil} ${LA.open ? 'Hide annotate' : 'Annotate'}${n ? ` <span class="pill small" style="margin-left:2px">${n}</span>` : ''}`;
+  }
 }
 function libAnnRenderBar() {
   const bar = $('#lib-ann-bar'); if (!bar) return;
@@ -9160,14 +9210,25 @@ function nbStylePopHtml() {
 }
 
 function nbMorePopHtml() {
-  const nb = NB.cur;
+  const nb = NB.cur, dark = nbDarkOn(), mob = window.innerWidth <= 700;
+  const isHi = NB.tool === 'hi', pal = nbPalette(isHi ? 'hi' : 'pen'), curCol = isHi ? NB.hiColor : NB.penColor;
   const zPct = Math.round((NB.zoom || 1) * 100);
   const st = NB.dirty ? 'Saving…' : NB.syncing ? 'Syncing…' : NB.syncErr ? 'Saved locally (sync error)' : NB.syncAt ? 'Synced' : 'Saved';
   return `<div class="nb-pop" id="nb-more-pop"${NB.moreOpen ? '' : ' hidden'}>
-    <div class="mob-only">
-      <div class="small muted" style="margin-bottom:4px">Title</div>
-      <input id="nb-title-mob" value="${esc(nb.title)}" aria-label="Notebook title" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-weight:600">
-    </div>
+    ${mob ? `<div>
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px">
+        <input id="nb-title-mob" value="${esc(nb.title)}" aria-label="Notebook title" style="flex:1;min-width:0;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-weight:600">
+        <button class="btn sm" data-action="toggle-nav" aria-label="Open menu">☰ Menu</button>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:8px">
+        <button class="btn sm ${NB.tool === 'pencil' ? 'primary' : ''}" data-action="nb-tool" data-t="pencil">${NB_IC.pencil}</button>
+        <button class="btn sm ${NB.tool === 'lasso' ? 'primary' : ''}" data-action="nb-tool" data-t="lasso">${NB_IC.select}</button>
+        <button class="btn sm" data-action="nb-redo" ${NB.redo.length ? '' : 'disabled'}>${NB_IC.redo}</button>
+        <button class="btn sm" data-action="nb-style-toggle">Size</button>
+        <button class="btn sm" data-action="nb-insert-toggle">+ Insert</button>
+      </div>
+      <div class="nb-grp" style="flex-wrap:wrap;gap:6px;margin-bottom:4px">${pal.map(c => `<button class="nb-swatch ${curCol === c.id ? 'on' : ''}" data-action="nb-color" data-c="${esc(c.id)}" title="${esc(c.name || c.id)}"><i style="background:${dark ? (c.dark || c.light) : (c.light || c.dark)}"></i></button>`).join('')}<button class="nb-swatch-add" data-action="nb-color-add" title="Add custom colour">+</button></div>
+    </div>` : ''}
     <div>
       <div class="small muted" style="margin-bottom:5px">Paper</div>
       <div class="nb-seg">${NB_PAPERS.map(([k, lbl]) => `<button class="${(nb.paper || 'lined') === k ? 'on' : ''}" data-action="nb-paper" data-p="${k}">${lbl}</button>`).join('')}</div>
@@ -9210,35 +9271,34 @@ function nbToolbarHtml() {
   const dotPx = Math.min(15, Math.max(5, Math.round(isHi ? curSz * 0.42 : curSz * 2.1)));
   const styleDim = NB.tool === 'eraser' || NB.tool === 'lasso' ? ' style="opacity:.48"' : '';
   const zPct = Math.round((NB.zoom || 1) * 100);
-  return `<button class="nb-tbtn mob-menu-btn" data-action="toggle-nav" title="Open menu" aria-label="Open menu">☰</button>
-    <a class="nb-back" href="#/notes" title="Back to Notebooks" aria-label="Back to Notebooks">${NB_IC.back}</a>
+  return `<a class="nb-back" href="#/notes" title="Back to Notebooks" aria-label="Back to Notebooks">${NB_IC.back}</a>
     <input class="nb-title" id="nb-title" value="${esc(nb.title)}" aria-label="Notebook title">
     <span class="nb-sep"></span>
     <div class="nb-grp" role="toolbar" aria-label="Drawing and text tools">
       <button class="nb-tbtn ${NB.tool === 'text' ? 'on' : ''}" data-action="nb-tool" data-t="text" title="Text box — tap anywhere to type (tap again for size)" aria-label="Text">${NB_IC.text}</button>
-      <button class="nb-tbtn ${NB.tool === 'lasso' ? 'on' : ''}" data-action="nb-tool" data-t="lasso" title="Select / lasso" aria-label="Select">${NB_IC.select}</button>
+      <button class="nb-tbtn mob-hide ${NB.tool === 'lasso' ? 'on' : ''}" data-action="nb-tool" data-t="lasso" title="Select / lasso" aria-label="Select">${NB_IC.select}</button>
       <div class="nb-pop-wrap">
-        <button class="nb-tbtn ${NB.insertOpen ? 'on' : ''}" data-action="nb-insert-toggle" title="Insert text, image, or page" aria-label="Insert">${NB_IC.plus}</button>
+        <button class="nb-tbtn mob-hide ${NB.insertOpen ? 'on' : ''}" data-action="nb-insert-toggle" title="Insert text, image, or page" aria-label="Insert">${NB_IC.plus}</button>
         ${nbInsertPopHtml()}
       </div>
       <button class="nb-tbtn ${NB.tool === 'pen' ? 'on' : ''}" data-action="nb-tool" data-t="pen" title="Pen (tap again for width &amp; style)" aria-label="Pen">${NB_IC.pen}</button>
-      <button class="nb-tbtn ${NB.tool === 'pencil' ? 'on' : ''}" data-action="nb-tool" data-t="pencil" title="Pencil (tap again for width &amp; style)" aria-label="Pencil">${NB_IC.pencil}</button>
+      <button class="nb-tbtn mob-hide ${NB.tool === 'pencil' ? 'on' : ''}" data-action="nb-tool" data-t="pencil" title="Pencil (tap again for width &amp; style)" aria-label="Pencil">${NB_IC.pencil}</button>
       <button class="nb-tbtn ${NB.tool === 'hi' ? 'on' : ''}" data-action="nb-tool" data-t="hi" title="Highlighter (tap again for width &amp; opacity)" aria-label="Highlighter">${NB_IC.hi}</button>
       <button class="nb-tbtn ${NB.tool === 'eraser' ? 'on' : ''}" data-action="nb-tool" data-t="eraser" title="Stroke eraser" aria-label="Stroke eraser">${NB_IC.eraser}</button>
     </div>
     <span class="nb-sep"></span>
-    <div class="nb-grp" aria-label="Ink colour"${styleDim}>${pal.map(c => `<button class="nb-swatch ${curCol === c.id && !styleDim ? 'on' : ''}" data-action="nb-color" data-c="${esc(c.id)}" title="${esc(c.name || c.id)}" aria-label="${esc(c.name || c.id)}"><i style="background:${dark ? (c.dark || c.light) : (c.light || c.dark)}"></i></button>`).join('')}<button class="nb-swatch-add" data-action="nb-color-add" title="Add custom colour" aria-label="Add custom colour">+</button><input type="color" id="nb-color-pick" value="${esc(curHex)}" hidden></div>
+    <div class="nb-grp mob-hide" aria-label="Ink colour"${styleDim}>${pal.map(c => `<button class="nb-swatch ${curCol === c.id && !styleDim ? 'on' : ''}" data-action="nb-color" data-c="${esc(c.id)}" title="${esc(c.name || c.id)}" aria-label="${esc(c.name || c.id)}"><i style="background:${dark ? (c.dark || c.light) : (c.light || c.dark)}"></i></button>`).join('')}<button class="nb-swatch-add" data-action="nb-color-add" title="Add custom colour" aria-label="Add custom colour">+</button><input type="color" id="nb-color-pick" value="${esc(curHex)}" hidden></div>
     <div class="nb-grp nb-pop-wrap"${styleDim}>
-      <button class="nb-tbtn ${NB.styleOpen ? 'on' : ''}" data-action="nb-style-toggle" title="Width, size, pressure &amp; colours" aria-label="Stroke style">${isTxt ? `<span style="font-weight:700;font-size:.82rem">Aa</span>` : `<span class="nb-sz-dot" id="nb-sz-dot" style="width:${dotPx}px;height:${dotPx}px;background:${NB.styleOpen ? '#fff' : curHex}"></span>`}<span id="nb-sz-btnlbl" style="font-size:.78rem">${isTxt || isHi ? Math.round(curSz) : Number(curSz).toFixed(1)}</span></button>
+      <button class="nb-tbtn mob-hide ${NB.styleOpen ? 'on' : ''}" data-action="nb-style-toggle" title="Width, size, pressure &amp; colours" aria-label="Stroke style">${isTxt ? `<span style="font-weight:700;font-size:.82rem">Aa</span>` : `<span class="nb-sz-dot" id="nb-sz-dot" style="width:${dotPx}px;height:${dotPx}px;background:${NB.styleOpen ? '#fff' : curHex}"></span>`}<span id="nb-sz-btnlbl" style="font-size:.78rem">${isTxt || isHi ? Math.round(curSz) : Number(curSz).toFixed(1)}</span></button>
       ${nbStylePopHtml()}
     </div>
     <span class="nb-sep"></span>
     <div class="nb-grp">
       <button class="nb-tbtn" data-action="nb-undo" ${NB.undo.length ? '' : 'disabled'} title="Undo (Cmd+Z or two-finger tap)" aria-label="Undo">${NB_IC.undo}</button>
-      <button class="nb-tbtn" data-action="nb-redo" ${NB.redo.length ? '' : 'disabled'} title="Redo (Shift+Cmd+Z or three-finger tap)" aria-label="Redo">${NB_IC.redo}</button>
+      <button class="nb-tbtn mob-hide" data-action="nb-redo" ${NB.redo.length ? '' : 'disabled'} title="Redo (Shift+Cmd+Z or three-finger tap)" aria-label="Redo">${NB_IC.redo}</button>
     </div>
     <span class="spacer"></span>
-    <button class="nb-zpill" id="nb-z-lbl" data-action="nb-zoom" data-z="0" title="Tap to reset zoom to 100%"${zPct === 100 ? ' hidden' : ''}>${zPct}%</button>
+    <button class="nb-zpill mob-hide" id="nb-z-lbl" data-action="nb-zoom" data-z="0" title="Tap to reset zoom to 100%"${zPct === 100 ? ' hidden' : ''}>${zPct}%</button>
     <div class="nb-pop-wrap">
       <button class="nb-tbtn ${NB.moreOpen ? 'on' : ''}" data-action="nb-more-toggle" title="Paper, input mode, export &amp; sync" aria-label="Notebook options">${NB_IC.more}</button>
       ${nbMorePopHtml()}
