@@ -2608,12 +2608,37 @@ function studyTopicPicker(priorities,plan) {
 }
 /* New files from Canvas (engine/canvas_sync.py, run by serve.py every 3 hours). The card lists new slides that no lecture
    uses yet, with a prompt to copy into Claude Code; it disappears once a lecture is made from the file, or when hidden. */
-let CANVAS = null, canvasAsked = false;
+let CANVAS = null, canvasAsked = false, canvasAt = 0;
+const canvasGhMode = () => (!onServer() || window.STUDYHUB_STATIC) && !!ghCfg() && !window.STUDYHUB_ONLY_ZH;
+async function canvasLoadGh() {
+  if (!canvasGhMode()) return false;
+  canvasAt = Date.now();
+  try {
+    const ref = await ghApi('git/ref/heads/canvas');
+    const commit = await ghApi('git/commits/' + ref.object.sha);
+    const tree = await ghApi('git/trees/' + commit.tree.sha);
+    const entry = (tree.tree || []).find(e => e.type === 'blob' && e.path === 'state.enc');
+    if (!entry) return false;
+    const blob = await ghApi('git/blobs/' + entry.sha);
+    const j = await nbUnpack(blob.content);
+    if (j && typeof j === 'object') {
+      CANVAS = Object.assign({ files: [], announcements: [], checked: 0 }, j, { on: true, remote: true });
+      canvasRedraw();
+      return true;
+    }
+  } catch (e) { /* canvas branch not set up yet */ }
+  return false;
+}
 function canvasLoad(force) {
-  if (!onServer() || window.STUDYHUB_STATIC || (canvasAsked && !force)) return;
+  if (canvasAsked && !force) return;
+  if (canvasGhMode()) { canvasAsked = true; canvasLoadGh(); return; }
+  if (!onServer() || window.STUDYHUB_STATIC) return;
   canvasAsked = true;
   fetch('/canvas-api/files', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(j => { if (j) { CANVAS = j; canvasRedraw(); } }).catch(() => {});
 }
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && canvasGhMode() && Date.now() - canvasAt > 10 * 60000) canvasLoad(true);
+});
 function canvasRedraw() { const el = document.getElementById('cv-panel'); if (el) el.outerHTML = canvasPanel(); const an = document.getElementById('cv-ann'); if (an) an.outerHTML = annPanel(); }
 // Canvas announcements from the last 14 days: unread ones first in bold; opening one marks it read here (not in Canvas).
 // School-wide notices ('Undergraduate Students') only when switched on.
@@ -2626,11 +2651,12 @@ function annPanel() {
   const cname = a => a.course && getCourse(a.course) ? getCourse(a.course).name : a.cname;
   const when = t => new Date(t).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
   const shown = UI.cvAnnAll ? list : list.slice(0, 6);
+  const remoteMeta = CANVAS && CANVAS.remote ? ` · Checked ${CANVAS.checked ? esc(new Date(CANVAS.checked).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : 'never'} · <a href="#" data-action="cv-check">Refresh</a>` : '';
   return `<div class="card" id="cv-ann" style="margin-bottom:16px"><div class="row" style="align-items:baseline"><h3 style="margin:0;flex:1">Announcements${n ? ` <span class="pill small">${n} new</span>` : ''}</h3>${n ? '<a href="#" class="small" data-action="ann-allread">Mark all read</a>' : ''}</div>
     <p class="small muted" style="margin:4px 0 8px">From Canvas, last 14 days.</p>
     ${shown.map(a => `<details class="ann${unread(a) ? ' unread' : ''}" data-ann="${a.id}"><summary><span class="ann-t">${esc(a.title)}</span><span class="small muted ann-m">${esc(cname(a))} · ${esc(when(a.posted))}</span></summary>
       <div class="ann-body">${esc(a.text).replace(/\n/g, '<br>')}</div><div class="small" style="margin-top:6px">${esc(a.by)}${a.url ? ` · <a href="${esc(a.url)}" target="_blank" rel="noopener">Open in Canvas ↗</a>` : ''}</div></details>`).join('')}
-    <div class="small muted" style="margin-top:8px">${list.length > shown.length ? `<a href="#" data-action="ann-more">Show all ${list.length}</a> · ` : ''}<a href="#" data-action="ann-general">${UI.cvGeneral ? 'Hide' : 'Show'} school-wide notices${general ? ` (${general})` : ''}</a></div></div>`;
+    <div class="small muted" style="margin-top:8px">${list.length > shown.length ? `<a href="#" data-action="ann-more">Show all ${list.length}</a> · ` : ''}<a href="#" data-action="ann-general">${UI.cvGeneral ? 'Hide' : 'Show'} school-wide notices${general ? ` (${general})` : ''}</a>${remoteMeta}</div></div>`;
 }
 document.addEventListener('toggle', ev => {
   const d = ev.target; if (!(d instanceof HTMLDetailsElement) || !d.dataset.ann || !d.open) return;
@@ -2647,13 +2673,17 @@ function canvasPanel() {
   canvasLoad();
   const { lec, other } = canvasPending();
   if (!lec.length && !other.length) return '<div id="cv-panel"></div>';
+  const remote = !!(CANVAS && CANVAS.remote);
   const cname = id => (getCourse(id) || { name: id }).name, day = t => t ? new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' }) : '';
+  const openBtn = f => remote
+    ? (f.url ? `<a class="btn sm" href="${esc(f.url)}" target="_blank" rel="noopener">Open in Canvas ↗</a>` : '')
+    : `<a class="btn sm" href="../${f.path.split('/').map(encodeURIComponent).join('/')}" target="_blank" rel="noopener">Open</a>`;
   const row = (f, prompt) => `<div class="lec-row" style="flex-wrap:wrap"><span class="code">${f.lecture ? 'NEW' : 'FILE'}</span><div style="flex:1 1 180px;min-width:0"><b style="overflow-wrap:anywhere">${esc(f.name)}</b><div class="small muted">${esc(cname(f.course))} · on Canvas ${esc(day(f.canvas))}</div></div>
-      <span class="row" style="gap:6px;flex-wrap:wrap"><a class="btn sm" href="../${f.path.split('/').map(encodeURIComponent).join('/')}" target="_blank" rel="noopener">Open</a>${prompt ? `<button class="btn sm primary" data-action="cv-prompt" data-p="${esc(f.path)}" data-c="${esc(f.course)}">Copy prompt</button>` : ''}<button class="btn sm ghost" data-action="cv-hide" data-p="${esc(f.path)}" title="Hide this file here">Hide</button></span></div>`;
+      <span class="row" style="gap:6px;flex-wrap:wrap">${openBtn(f)}${prompt ? `<button class="btn sm primary" data-action="cv-prompt" data-p="${esc(f.path)}" data-c="${esc(f.course)}">Copy prompt</button>` : ''}<button class="btn sm ghost" data-action="cv-hide" data-p="${esc(f.path)}" title="Hide this file here">Hide</button></span></div>`;
   return `<div class="card" id="cv-panel" style="margin-bottom:16px"><h3 style="margin:0">New from Canvas</h3>
     ${lec.length ? `<p class="small muted" style="margin:4px 0 8px">New slides without a lecture yet. <b>Copy prompt</b> and paste it into Claude Code to get notes, flashcards and a quiz.</p>${lec.map(f => row(f, true)).join('')}` : ''}
-    ${other.length ? `<p class="small muted" style="margin:${lec.length ? '12px' : '4px'} 0 8px">Other new course files (saved in the course folder under Canvas).</p>${other.map(f => row(f, false)).join('')}` : ''}
-    <div class="small muted" style="margin-top:8px">Checked ${CANVAS.checked ? esc(new Date(CANVAS.checked).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : 'never'} · every 3 hours while StudyHub runs · <a href="#" data-action="cv-check">Check now</a></div></div>`;
+    ${other.length ? `<p class="small muted" style="margin:${lec.length ? '12px' : '4px'} 0 8px">Other new course files${remote ? ' on Canvas' : ' (saved in the course folder under Canvas)'}.</p>${other.map(f => row(f, false)).join('')}` : ''}
+    <div class="small muted" style="margin-top:8px">Checked ${CANVAS.checked ? esc(new Date(CANVAS.checked).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : 'never'} · ${remote ? 'every 2 hours via GitHub Actions · <a href="#" data-action="cv-check">Refresh</a>' : 'every 3 hours while StudyHub runs · <a href="#" data-action="cv-check">Check now</a>'}</div></div>`;
 }
 async function canvasCopy(text) {
   try { await navigator.clipboard.writeText(text); return true; } catch (e) { /* fall back below */ }
@@ -4699,8 +4729,14 @@ function handleClick(ev) {
         .then(ok => toast(ok ? 'Prompt copied - paste it into Claude Code' : 'Could not copy'));
       break; }
     case 'cv-check': {
-      ev.preventDefault(); toast('Checking Canvas…');
-      fetch('/canvas-api/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.json()).then(j => { CANVAS = Object.assign(CANVAS || {}, j, { on: true }); canvasRedraw(); toast(j.msg || 'Checked'); }).catch(() => toast('Canvas check failed'));
+      ev.preventDefault();
+      if (canvasGhMode()) {
+        toast('Refreshing Canvas…');
+        canvasLoadGh().then(ok => toast(ok ? 'Canvas refreshed' : 'No Canvas sync data yet')).catch(() => toast('Canvas refresh failed'));
+      } else {
+        toast('Checking Canvas…');
+        fetch('/canvas-api/check', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).then(r => r.json()).then(j => { CANVAS = Object.assign(CANVAS || {}, j, { on: true }); canvasRedraw(); toast(j.msg || 'Checked'); }).catch(() => toast('Canvas check failed'));
+      }
       break; }
     case 'plan-duration': UI.studyMinutes = +d.minutes; saveUI(); viewHome(); break;
     case 'daily-start': startDailyReview(); break;
