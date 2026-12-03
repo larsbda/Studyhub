@@ -1848,7 +1848,7 @@ async function ghApi(path, opts = {}) {
   const r = await fetch(`https://api.github.com/repos/${c.repo}/${path}`, Object.assign({ cache: 'no-store' }, opts, {
     headers: Object.assign({ Authorization: 'Bearer ' + c.token, Accept: 'application/vnd.github+json', 'Content-Type': 'application/json' }, opts.headers || {}) }));
   if (!r.ok) { const e = new Error(r.status === 401 ? 'the GitHub token is not valid any more' : r.status === 404 ? 'the sync repo was not found' : 'GitHub ' + r.status); e.status = r.status; throw e; }
-  return r.json();
+  return r.status === 204 ? null : r.json();
 }
 // AES-GCM with the site key: the password gate provides it on the phone, sync/pages-sync.js on the Mac
 async function ghCrypt() {
@@ -5869,6 +5869,7 @@ async function docGhCommit(mutator) {
     if (!rec.del && rec.slug) {
       if (rec.blob) nextTree.push({ path: 'tex/' + rec.slug + '.enc', mode: '100644', type: 'blob', sha: rec.blob });
       if (rec.pdfBlob) nextTree.push({ path: 'texpdf/' + rec.slug + '.enc', mode: '100644', type: 'blob', sha: rec.pdfBlob });
+      if (rec.assetsBlob) nextTree.push({ path: 'texassets/' + rec.slug + '.enc', mode: '100644', type: 'blob', sha: rec.assetsBlob });
     }
   }
   const idxB64 = await nbPack({ v: 2, docs: cleanDocs, tex: cleanTex });
@@ -5998,7 +5999,7 @@ async function docsSyncNow(manual = false) {
               }
             } catch (e) { /* keep previous pdfBlob */ }
           }
-          nextTex[k] = { cid: loc.cid, path: loc.path, mtime, slug, blob: blobSha, pdfBlob, pdfMtime };
+          nextTex[k] = Object.assign({}, rem || {}, { cid: loc.cid, path: loc.path, mtime, slug, blob: blobSha, pdfBlob, pdfMtime });
         } else if (rem) {
           nextTex[k] = rem;
         }
@@ -6461,12 +6462,12 @@ async function texSave(force) {
         const b64 = await nbPack({ cid: TEX.cid, path: TEX.path, src, mtime: now });
         const blob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: b64, encoding: 'base64' }) });
         savedBlob = blob.sha;
-        st.tex[k] = { cid: TEX.cid, path: TEX.path, mtime: now, slug, blob: blob.sha, pdfBlob: existing ? (existing.pdfBlob || '') : '', pdfMtime: existing ? (existing.pdfMtime || 0) : 0 };
+        st.tex[k] = Object.assign({}, existing || {}, { cid: TEX.cid, path: TEX.path, mtime: now, slug, blob: blob.sha, pdfBlob: existing ? (existing.pdfBlob || '') : '', pdfMtime: existing ? (existing.pdfMtime || 0) : 0 });
       });
       await idb.put('tex:' + k, { cid: TEX.cid, path: TEX.path, src, mtime: now, blob: savedBlob }).catch(() => {});
       TEX.mtime = now; TEX.ver = ''; TEX.dirty = false; TEX.conflict = false;
       const b = $('#tex-conflict'); if (b) b.hidden = true;
-      texStatus('Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · recompile PDF on Mac to refresh preview');
+      texStatus('Synced ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ' · press Compile PDF (⌘S) to update preview');
       return true;
     }
     const j = await texApi('file', 'PUT', { dir: TEX.dir, path: TEX.path, src: TEX.cm.getValue(), base: TEX.mtime, basever: TEX.ver, force: !!force });
@@ -6827,7 +6828,7 @@ function texPreview(url) {
   const box = $('#tex-pdf'), o = $('#tex-open'); if (!box) return;
   if (!url) {
     box.innerHTML = docsGhMode()
-      ? '<div class="empty small">No compiled PDF synced yet — compile it on your Mac to preview it here.</div>'
+      ? '<div class="empty small">No compiled PDF yet — press <b>Compile PDF</b> to compile in the cloud.</div>'
       : '<div class="empty small">No PDF yet - press <b>Compile PDF</b>.</div>';
     if (o) o.hidden = true;
     return;
@@ -6841,6 +6842,57 @@ async function texCompile() {
   if (!TEX.cm || TEX.compiling) return;
   if (!(await texSave())) return;
   TEX.compiling = true; const btn = $('#tex-compile'); if (btn) btn.disabled = true;
+  if (docsGhMode()) {
+    const cid = TEX.cid, path = TEX.path, k = texKey(cid, path);
+    const stillHere = () => parseRoute().tex === path && TEX.cid === cid && TEX.path === path;
+    const prevRec = (DOCGH.tex || {})[k] || {};
+    const prevPdfBlob = prevRec.pdfBlob || '', prevCompileAt = prevRec.compileAt || 0;
+    const reqAt = Date.now(), er = $('#tex-errors');
+    if (er) er.innerHTML = '';
+    texStatus('Triggering cloud compile (GitHub Actions)…');
+    try {
+      await ghApi('dispatches', { method: 'POST', body: JSON.stringify({ event_type: 'tex-compile', client_payload: { key: k, reqAt } }) });
+      const pollMs = window.STUDYHUB_TEX_POLL_MS || 3500;
+      const deadline = Date.now() + (window.STUDYHUB_TEX_TIMEOUT_MS || 180000);
+      let done = false;
+      while (Date.now() < deadline && stillHere()) {
+        const secs = Math.max(1, Math.round((Date.now() - reqAt) / 1000));
+        texStatus(`Compiling in cloud… (${secs} s)`);
+        await new Promise(r => setTimeout(r, pollMs));
+        if (!stillHere()) break;
+        const st = await docGhFetchState().catch(() => null);
+        const rec = st && st.tex && st.tex[k];
+        if (!rec) continue;
+        const compiledNow = (rec.compileAt || 0) >= reqAt - 5000 && (rec.compileAt || 0) > prevCompileAt;
+        const pdfUpdated = !!(rec.pdfBlob && rec.pdfBlob !== prevPdfBlob);
+        if (!compiledNow && !pdfUpdated) continue;
+        done = true;
+        if (rec.compileErr) {
+          const errs = Array.isArray(rec.compileErrors) && rec.compileErrors.length ? rec.compileErrors : [{ line: 0, msg: rec.compileErr }];
+          if (er) er.innerHTML = `<div class="warn-box small"><b>LaTeX errors</b>${errs.map(e => `<div class="tex-err">${e.line ? `<button class="btn sm ghost" data-action="tex-line" data-l="${e.line}">line ${e.line}</button> ` : ''}${esc(e.msg)}</div>`).join('')}${rec.compileLog ? `<details><summary class="small">Full log</summary><pre class="console" style="max-height:240px;overflow:auto">${esc(rec.compileLog)}</pre></details>` : ''}</div>`;
+          texStatus('Cloud compile failed - see the errors above the preview');
+        } else if (rec.pdfBlob) {
+          const b = await ghApi('git/blobs/' + rec.pdfBlob);
+          const bytes = await (await ghCrypt()).dec(ghUnB64(b.content));
+          if (bytes && bytes.length && stillHere()) {
+            const pdfMtime = rec.pdfMtime || Date.now();
+            await idb.put('texpdf:' + k, { pdfBlob: rec.pdfBlob, pdfMtime, bytes }).catch(() => {});
+            TEX.pdfMtime = pdfMtime;
+            texClearPdfUrl();
+            TEX.pdfUrl = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' }));
+            texPreview(TEX.pdfUrl);
+            texStatus(`Compiled in cloud${rec.compileSec ? ` (${rec.compileSec} s)` : ''}`);
+          }
+        }
+        break;
+      }
+      if (!done && stillHere()) texStatus('Still compiling in GitHub Actions — reload in a moment to view the updated PDF');
+    } catch (e) {
+      if (stillHere()) texStatus('Could not start cloud compile: ' + e.message);
+    }
+    TEX.compiling = false; if (btn) btn.disabled = false;
+    return;
+  }
   texStatus('Compiling… (the very first time Tectonic downloads the LaTeX packages it needs - that can take a few minutes)');
   try {
     const j = await texApi('compile', 'POST', { dir: TEX.dir, path: TEX.path });
@@ -6885,7 +6937,8 @@ async function texOpen(C, path, reload) {
     main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › <a href="#/c/${esc(C.id)}">${esc(C.name)}</a> › <a href="#/docs/${esc(C.id)}">Documents</a> › ${esc(path)}</div>
       <div class="row tex-head" style="align-items:center;margin-bottom:8px"><button class="btn sm ghost mob-menu-btn" data-action="toggle-nav" aria-label="Open menu">☰</button><a class="btn sm ghost mob-menu-btn" href="#/docs/${esc(C.id)}" aria-label="Back to Documents">←</a><h2 style="margin:0">${esc(path.split('/').pop())}</h2><span class="small muted" id="tex-status">Loading…</span><span class="spacer"></span>
         <span class="row" style="gap:2px" id="tex-view" title="Drag the bar between code and PDF to resize; drag it past the edge to hide one side"><button class="btn sm" data-action="tex-view" data-v="code">Code</button><button class="btn sm" data-action="tex-view" data-v="both">Both</button><button class="btn sm" data-action="tex-view" data-v="pdf">PDF</button></span>
-        ${gh ? `<button class="btn" data-action="tex-dl">Download .tex</button>` : `<button class="btn primary" id="tex-compile" data-action="tex-compile" title="Save and compile (⌘S / Ctrl+S)">Compile PDF</button>`}
+        <button class="btn primary" id="tex-compile" data-action="tex-compile" title="Save and compile PDF (⌘S / Ctrl+S)">Compile PDF</button>
+        ${gh ? `<button class="btn" data-action="tex-dl">Download .tex</button>` : ''}
         <a class="btn" id="tex-open" target="_blank" rel="noopener" href="#" hidden>Open PDF</a></div>
       <div class="warn-box small" id="tex-conflict" hidden>This file was changed outside StudyHub (another device, VS Code or git) after you opened it. <button class="btn sm" data-action="tex-reload">Load that version</button> <button class="btn sm" data-action="tex-force">Keep mine (overwrite)</button></div>
       <div class="tex-split"><div class="tex-src"><textarea id="tex-src"></textarea></div><div class="tex-handle" role="separator" aria-orientation="vertical" aria-label="Resize code and PDF" tabindex="0" title="Drag to resize; drag to the edge to hide one side (double-click to reset)"></div><div class="tex-right"><div id="tex-errors"></div><div id="tex-pdf" class="tex-pdf"></div></div></div>`;
@@ -6894,8 +6947,8 @@ async function texOpen(C, path, reload) {
   const cmP = reload && TEX.cm ? Promise.resolve() : texEnsureCm();
   const stillHere = () => parseRoute().tex === path && TEX.cid === C.id && TEX.path === path;
   const ghStatus = (mtime, hasPdf, pdfMtime) => (hasPdf && pdfMtime && mtime > pdfMtime + 2000
-    ? 'Synced · source is newer than PDF (recompile on Mac)'
-    : 'Synced · edits save encrypted to GitHub (recompile PDF on Mac)');
+    ? 'Synced · source is newer than PDF — press Compile PDF (⌘S)'
+    : 'Synced · press Compile PDF (⌘S) to compile in the cloud');
   const showPdfBytes = bytes => {
     if (!bytes || !bytes.length) { texPreview(''); return false; }
     texClearPdfUrl();
@@ -6911,7 +6964,7 @@ async function texOpen(C, path, reload) {
     }
     const ta = $('#tex-src'); if (!ta || ta.nextElementSibling?.classList.contains('CodeMirror')) return TEX.cm;   // a second open of the same page must not stack another editor
     const cm = CodeMirror.fromTextArea(ta, { mode: 'stex', lineNumbers: true, lineWrapping: true, viewportMargin: 20, theme: isDark() ? 'material-darker' : 'default', indentUnit: 2, tabSize: 2,
-      extraKeys: { 'Cmd-S': () => gh ? texSave() : texCompile(), 'Ctrl-S': () => gh ? texSave() : texCompile() } });
+      extraKeys: { 'Cmd-S': () => texCompile(), 'Ctrl-S': () => texCompile() } });
     TEX._applying = true; cm.setValue(src); cm.clearHistory(); TEX._applying = false;
     TEX.cm = cm;
     texApplyView();   // the pane may have been created hidden or at another width
