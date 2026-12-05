@@ -354,7 +354,9 @@ body.top-hidden .sl-frame{height:calc(100vh - 272px)}body.top-hidden .sl-list{ma
 @media (min-width:901px){body.side-hidden .app{grid-template-columns:minmax(0,1fr)}body.side-hidden .sidebar{display:none}}
 .pdfpane{position:sticky;top:64px}
 .pdfpane.unpinned .pdfframe,.pdfpane.unpinned .pdfjs{pointer-events:none}
-.pdfjs{position:relative;height:calc(100vh - 150px);min-height:420px;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--border);border-radius:12px;background:#525659;padding:8px 0;color:#fff}
+.pdfjs{position:relative;height:calc(100vh - 150px);min-height:420px;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--border);border-radius:12px;background:#525659;padding:0;color:#fff;touch-action:pan-x pan-y;overscroll-behavior:contain}
+.pdf-pages{padding:8px 0;transform-origin:0 0;min-width:100%}
+.pdfjs.zooming .pdf-pages{will-change:transform}
 .pdfjs .pg{position:relative;margin:0 auto 8px;width:calc(100% - 16px);background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
 .pdfjs canvas{display:block;width:100%;height:auto}
 .pdfjs .pgno{position:absolute;right:6px;bottom:3px;font-size:11px;color:#94a3b8;z-index:4;pointer-events:none}
@@ -776,9 +778,11 @@ blockquote.note p{margin:.3em 0}
   .lib-bar-title,.lib-lbl{display:none}
   .lib-bar .lib-pgctl{margin:0 auto;gap:3px;font-size:.86rem}
   .lib-page-in{width:46px;height:28px;padding:0 4px;font-size:.86rem;line-height:1}
-  .lib-stage .pdfjs,body.top-hidden .lib-stage .pdfjs{height:calc(100vh - 50px);height:calc(100dvh - 50px);min-height:0;border-radius:8px;padding:4px 0}
+  .lib-stage .pdfjs,body.top-hidden .lib-stage .pdfjs{height:calc(100vh - 50px);height:calc(100dvh - 50px);min-height:0;border-radius:8px;padding:0}
+  .lib-stage .pdfjs .pdf-pages{padding:4px 0}
   main:has(.lib-ann-bar:not([hidden])) .lib-stage .pdfjs{height:calc(100vh - 92px);height:calc(100dvh - 92px)}
   .lib-stage .pdfjs .pg{width:calc((100% - 8px) * var(--pz,1));margin-bottom:6px}
+  .lib-stage .pdfjs.zoomed .pg{margin-left:4px}
   /* Minimal spacious Notebook bar on phone: Back, core tools, Undo, More (...) */
   .nb-bar,body.top-hidden .nb-bar{flex-wrap:nowrap;justify-content:space-between;gap:2px;padding:3px 6px;margin:0 0 4px;border-radius:10px}
   .nb-bar>*{flex:none}
@@ -3833,6 +3837,13 @@ async function openPdfDoc(lib, src) {
   if (/^(blob:|data:)/.test(src)) return lib.getDocument(src).promise;
   return lib.getDocument({ url: src, rangeChunkSize: 262144, disableAutoFetch: true, disableStream: true }).promise;
 }
+const PDF_IS_TOUCH = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+function pdfCanvasScale(base, d) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const maxSide = PDF_IS_TOUCH ? 2400 : 3200;
+  const raw = (d.clientWidth || 600) * dpr / base.width;
+  return Math.min(raw, maxSide / Math.max(base.width, base.height));
+}
 async function mountPdfJs(box) {
   box.dataset.init = '1';
   const src = box.dataset.src; if (!src) return;
@@ -3844,13 +3855,16 @@ async function mountPdfJs(box) {
     if (!box.isConnected) return;
     const vp1 = p1.getViewport({ scale: 1 });
     const ratio1 = vp1.width + ' / ' + vp1.height;
+    const wrap = document.createElement('div'); wrap.className = 'pdf-pages';
     const frag = document.createDocumentFragment();
     for (let i = 1; i <= doc.numPages; i++) {
       const d = document.createElement('div'); d.className = 'pg'; d.dataset.p = i; d.style.aspectRatio = ratio1;
       d.innerHTML = `<span class="pgno">${i}</span>`; frag.appendChild(d);
     }
+    wrap.appendChild(frag);
     box.innerHTML = '';
-    box.appendChild(frag);
+    box.appendChild(wrap);
+    pdfZoomUi(box, doc);
     const initP = Math.max(1, Math.min(doc.numPages, +box.dataset.page || 1));
     if (initP > 1) pdfJsGoto(box, initP);
     const q = makePdfQueue(box, d => renderPdfPage(doc, d));
@@ -3862,8 +3876,11 @@ async function mountPdfJs(box) {
       const d = e.target;
       if (e.isIntersecting) q.add(d);
       else {
+        if (box._pdfZoom && box._pdfZoom.isActive()) return;
         q.drop(d);
+        if (d._rtask) { try { d._rtask.cancel(); } catch (err) {} d._rtask = null; }
         if (d.dataset.r) {
+          d._rgen = (d._rgen || 0) + 1; d._rscale = 0;
           d.dataset.r = '';
           const c = d.querySelector('canvas:not(.lib-ann-cv)'); if (c) c.remove();
           const ac = d.querySelector('canvas.lib-ann-cv'); if (ac) { ac.width = 0; ac.height = 0; }
@@ -3871,29 +3888,42 @@ async function mountPdfJs(box) {
       }   // free memory far away
     }), { root: box, rootMargin: '120% 0px' });
     box.querySelectorAll('.pg').forEach(d => io.observe(d));
-    pdfZoomUi(box, doc);
-    new ResizeObserver(() => box.querySelectorAll('.pg[data-bw]').forEach(d => {
-      d.style.setProperty('--scale-factor', d.clientWidth / +d.dataset.bw);
-      if (box.dataset.annId) {
-        d.style.setProperty('--ann-fs', (d.clientWidth / 1000).toFixed(4));
-        if (d.dataset.r && typeof libAnnDrawPage === 'function') libAnnDrawPage(d);
-      }
-    })).observe(box);
+    let lastW = box.clientWidth;
+    new ResizeObserver(() => {
+      if (!box.isConnected || Math.abs(box.clientWidth - lastW) < 4) return;
+      lastW = box.clientWidth;
+      if (box._pdfZoom) box._pdfZoom.onResize();
+    }).observe(box);
     if (box.dataset.annId && typeof libAnnLoad === 'function') libAnnLoad(box.dataset.annId, box, box.closest('.pdfpane'));
   } catch (e) { delete pdfDocs[src]; box.innerHTML = `<p class="pdfmsg">Could not show the slides here: ${esc(e.message || String(e))}. Use "open the PDF in a new tab" below.</p>`; }
 }
 async function renderPdfPage(doc, d) {
   if (d.dataset.r) return; d.dataset.r = '1';
-  const page = await doc.getPage(+d.dataset.p), base = page.getViewport({ scale: 1 });
-  d.style.aspectRatio = base.width + ' / ' + base.height;
-  const vp = page.getViewport({ scale: (d.clientWidth || 600) * Math.min(2, window.devicePixelRatio || 1) / base.width });
-  const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
-  await page.render({ canvasContext: c.getContext('2d'), viewport: vp }).promise;
-  if (!d.dataset.r) return;
-  const old = d.querySelector('canvas:not(.lib-ann-cv)'); if (old) old.remove(); d.prepend(c);
-  pdfLayers(doc, page, d);
-  const box = d.closest('.pdfjs');
-  if (box && box.dataset.annId && typeof libAnnMountPage === 'function') libAnnMountPage(d);
+  const rgen = (d._rgen = (d._rgen || 0) + 1);
+  if (d._rtask) { try { d._rtask.cancel(); } catch (e) {} d._rtask = null; }
+  try {
+    const page = await doc.getPage(+d.dataset.p);
+    if (d._rgen !== rgen || !d.dataset.r) return;
+    const base = page.getViewport({ scale: 1 });
+    d.dataset.bw = base.width; d.dataset.bh = base.height;
+    d.style.aspectRatio = base.width + ' / ' + base.height;
+    const scale = pdfCanvasScale(base, d);
+    const vp = page.getViewport({ scale });
+    const c = document.createElement('canvas'); c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+    const task = page.render({ canvasContext: c.getContext('2d'), viewport: vp });
+    d._rtask = task;
+    await task.promise;
+    if (d._rtask === task) d._rtask = null;
+    if (d._rgen !== rgen || !d.dataset.r) return;
+    d._rscale = scale;
+    const old = d.querySelector('canvas:not(.lib-ann-cv)');
+    if (old) old.replaceWith(c); else d.prepend(c);
+    pdfLayers(doc, page, d);
+    const box = d.closest('.pdfjs');
+    if (box && box.dataset.annId && typeof libAnnMountPage === 'function') libAnnMountPage(d);
+  } catch (e) {
+    if (d._rgen === rgen) d.dataset.r = '';
+  }
 }
 // invisible text layer (select and copy) and clickable links on top of a rendered page; built once per page.
 // Positions are in % and font sizes use --scale-factor, so they stay aligned when the pane is resized.
@@ -3920,39 +3950,428 @@ async function pdfLayers(doc, page, d) {
     });
   } catch (e) { /* no links */ }
 }
-/* zoom (50-300%) for the built-in viewer: buttons, Ctrl/Cmd + wheel or trackpad pinch. Remembered on this device. */
+/* Smooth GPU-composited PDF zoom (trackpad pinch, Safari gesture, Ctrl/Cmd+wheel, two-finger touch pinch, and animated buttons).
+   Applies 60-120fps transform: translate3d() scale() on .pdf-pages during active gestures, then commits layout (--pz + exact
+   focal-anchored scrollLeft/scrollTop) and queues viewport-prioritized crisp canvas re-renders without white flash. */
+function attachPdfZoom(box, opts) {
+  const MIN_Z = opts.min || 0.5, MAX_Z = opts.max || 3.5;
+  const clampZ = z => Math.max(MIN_Z, Math.min(MAX_Z, z));
+  const reducedMotion = () => !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const getPages = () => box.querySelector('.pdf-pages');
+
+  let curZ = clampZ(opts.getZoom() || 1);
+  let live = null;
+  let rerenderT = 0;
+  let gestPinch = null;
+
+  const findAnchor = (pages, ay) => {
+    const pgs = pages.children;
+    if (!pgs.length) return null;
+    let lo = 0, hi = pgs.length - 1, best = 0;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (pgs[mid].offsetTop <= ay) { best = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    const pg = pgs[best];
+    if (best + 1 < pgs.length && ay > pg.offsetTop + pg.offsetHeight) {
+      const next = pgs[best + 1];
+      if (next.offsetTop - ay < ay - (pg.offsetTop + pg.offsetHeight)) return next;
+    }
+    return pg;
+  };
+
+  const applyScaleVars = (pgW) => {
+    if (!pgW || pgW < 10) return;
+    const annFs = (pgW / 1000).toFixed(4);
+    box.querySelectorAll('.pg[data-bw]').forEach(d => {
+      d.style.setProperty('--scale-factor', pgW / +d.dataset.bw);
+    });
+    if (opts.hasAnn) {
+      box.querySelectorAll('.pg[data-r]').forEach(d => {
+        d.style.setProperty('--ann-fs', annFs);
+      });
+    }
+  };
+
+  const scheduleRerender = (delay) => {
+    clearTimeout(rerenderT);
+    rerenderT = setTimeout(() => {
+      rerenderT = 0;
+      if (!box.isConnected || live) return;
+      const pages = getPages(); if (!pages) return;
+      const firstPg = pages.firstElementChild;
+      if (firstPg) applyScaleVars(firstPg.clientWidth);
+      const q = box._pdfQ;
+      pages.querySelectorAll('.pg').forEach(d => {
+        if (!d.querySelector('canvas:not(.lib-ann-cv)')) return;
+        if (opts.hasAnn && d.dataset.r && typeof libAnnDrawPage === 'function') libAnnDrawPage(d);
+        const bw = +d.dataset.bw || 0, bh = +d.dataset.bh || 0;
+        const wantScale = bw && bh ? pdfCanvasScale({ width: bw, height: bh }, d) : 0;
+        const prevScale = d._rscale || 0;
+        if (wantScale && prevScale && Math.abs(wantScale - prevScale) / prevScale < 0.04) return;
+        if (d._rtask) { try { d._rtask.cancel(); } catch (e) {} d._rtask = null; }
+        d.dataset.r = '';
+        if (q) q.add(d);
+      });
+    }, delay);
+  };
+
+  const startLive = (mode, vx, vy) => {
+    const pages = getPages();
+    if (!pages || !pages.firstElementChild) return null;
+    clearTimeout(rerenderT);
+    const firstPg = pages.firstElementChild;
+    const vw = box.clientWidth || 1, vh = box.clientHeight || 1;
+    const sl0 = box.scrollLeft, st0 = box.scrollTop;
+    const pgW0 = firstPg.offsetWidth || (vw - 16);
+    const bw = pgW0 / curZ;
+    const gutterHalf = Math.max(0, Math.round((vw - bw) * 0.5));
+    const ax = sl0 + vx, ay = st0 + vy;
+    const anchorPg = findAnchor(pages, ay) || firstPg;
+    const anchorW0 = Math.max(1, anchorPg.offsetWidth);
+    const anchorH0 = Math.max(1, anchorPg.offsetHeight);
+    const s = {
+      mode,
+      z0: curZ, z: curZ,
+      vw, vh, sh0: box.scrollHeight,
+      bw, gutterHalf,
+      pgLeft0: anchorPg.offsetLeft,
+      anchorPg,
+      anchorTop0: anchorPg.offsetTop,
+      anchorW0, anchorH0,
+      relX: (ax - anchorPg.offsetLeft) / anchorW0,
+      relY: (ay - anchorPg.offsetTop) / anchorH0,
+      vx, vy,
+      tx: 0, ty: 0, ratio: 1,
+      raf: 0, idleT: 0
+    };
+    live = s;
+    box.classList.add('zooming');
+    return s;
+  };
+
+  const paintLive = (s) => {
+    const pages = getPages(); if (!pages) return;
+    const ratio = s.z / s.z0;
+    const curSl = box.scrollLeft, curSt = box.scrollTop;
+    const commitLeft = s.z > 1.001 ? s.gutterHalf : (s.vw - s.bw * s.z) * 0.5;
+    const commitDocX = commitLeft + s.relX * s.bw * s.z;
+    const maxSl = s.z > 1.001 ? Math.max(0, s.gutterHalf + s.bw * s.z - s.vw) : 0;
+    const commitSl = s.z > 1.001 ? Math.max(0, Math.min(maxSl, commitDocX - s.vx)) : 0;
+    const tx = curSl + commitLeft - commitSl - s.pgLeft0 * ratio;
+
+    const ay = s.anchorTop0 + s.relY * s.anchorH0;
+    const scaledH = s.sh0 * ratio;
+    let ty;
+    if (scaledH <= s.vh) {
+      ty = curSt;
+    } else {
+      const wantTy = curSt + s.vy - ay * ratio;
+      const minTy = curSt + s.vh - scaledH;
+      ty = Math.max(minTy, Math.min(curSt, wantTy));
+    }
+    s.tx = tx; s.ty = ty; s.ratio = ratio;
+    pages.style.transform = `translate3d(${tx.toFixed(2)}px,${ty.toFixed(2)}px,0) scale(${ratio.toFixed(5)})`;
+  };
+
+  const schedulePaint = (s) => {
+    if (s.raf) return;
+    s.raf = requestAnimationFrame(() => {
+      s.raf = 0;
+      if (live === s) paintLive(s);
+    });
+  };
+
+  const commitLive = (snapOne = true) => {
+    if (!live) return;
+    const s = live; live = null;
+    if (s.raf) cancelAnimationFrame(s.raf);
+    clearTimeout(s.idleT);
+    const pages = getPages();
+    if (pages) pages.style.transform = '';
+    box.classList.remove('zooming');
+
+    let finalZ = clampZ(s.mode === 'anim' ? s.animTo : s.z);
+    if (snapOne && s.mode !== 'anim' && Math.abs(finalZ - 1) < 0.014) finalZ = 1;
+    finalZ = Math.round(finalZ * 1000) / 1000;
+
+    curZ = finalZ;
+    box.style.setProperty('--pz', curZ);
+    box.classList.toggle('zoomed', curZ > 1.001);
+    opts.setLabel(curZ);
+    opts.saveZoom(curZ);
+
+    if (s.anchorPg && s.anchorPg.isConnected) {
+      const newAx = s.anchorPg.offsetLeft + s.relX * s.anchorPg.offsetWidth;
+      const newAy = s.anchorPg.offsetTop + s.relY * s.anchorPg.offsetHeight;
+      box.scrollLeft = curZ > 1.001 ? Math.max(0, newAx - s.vx) : 0;
+      box.scrollTop = Math.max(0, newAy - s.vy);
+      applyScaleVars(s.anchorPg.clientWidth);
+    }
+    if (opts.onCommit) opts.onCommit(curZ);
+    scheduleRerender(30);
+  };
+
+  const repivotLive = (s, vx, vy) => {
+    if (Math.abs(vx - s.vx) < 0.5 && Math.abs(vy - s.vy) < 0.5) return;
+    const pages = getPages(); if (!pages) return;
+    const docX = (box.scrollLeft + vx - s.tx) / s.ratio;
+    const docY = (box.scrollTop + vy - s.ty) / s.ratio;
+    const ap = findAnchor(pages, docY) || s.anchorPg;
+    s.anchorPg = ap;
+    s.pgLeft0 = ap.offsetLeft;
+    s.anchorTop0 = ap.offsetTop;
+    s.anchorW0 = Math.max(1, ap.offsetWidth);
+    s.anchorH0 = Math.max(1, ap.offsetHeight);
+    s.relX = (docX - s.pgLeft0) / s.anchorW0;
+    s.relY = (docY - s.anchorTop0) / s.anchorH0;
+    s.vx = vx; s.vy = vy;
+  };
+
+  const animateTo = (targetZ) => {
+    targetZ = clampZ(Math.round(targetZ * 1000) / 1000);
+    if (Math.abs(targetZ - 1) < 0.005) targetZ = 1;
+    opts.setLabel(targetZ);
+    opts.saveZoom(targetZ);
+    const pages = getPages();
+    if (!pages || !pages.firstElementChild || reducedMotion()) {
+      if (live) commitLive(false);
+      const vw = box.clientWidth || 1, vh = box.clientHeight || 1;
+      const s = startLive('anim', vw * 0.5, vh * 0.38);
+      if (s) { s.animTo = targetZ; s.z = targetZ; commitLive(false); }
+      else {
+        curZ = targetZ;
+        box.style.setProperty('--pz', curZ);
+        box.classList.toggle('zoomed', curZ > 1.001);
+        scheduleRerender(0);
+      }
+      return;
+    }
+    if (live && live.mode !== 'anim') commitLive(false);
+    let s = live;
+    if (!s) {
+      const vw = box.clientWidth || 1, vh = box.clientHeight || 1;
+      s = startLive('anim', vw * 0.5, vh * 0.38);
+      if (!s) return;
+    } else if (s.raf) {
+      cancelAnimationFrame(s.raf); s.raf = 0;
+    }
+    s.animFrom = s.z;
+    s.animTo = targetZ;
+    s.animStart = performance.now();
+    s.animDur = 150;
+    const step = (now) => {
+      if (live !== s) return;
+      const t = Math.min(1, (now - s.animStart) / s.animDur);
+      const ease = 1 - Math.pow(1 - t, 3);
+      s.z = s.animFrom + (s.animTo - s.animFrom) * ease;
+      paintLive(s);
+      if (t < 1) { s.raf = requestAnimationFrame(step); }
+      else { s.raf = 0; commitLive(false); }
+    };
+    s.raf = requestAnimationFrame(step);
+  };
+
+  const setImmediate = (z) => {
+    if (live) {
+      if (live.raf) cancelAnimationFrame(live.raf);
+      clearTimeout(live.idleT);
+      const pages = getPages(); if (pages) pages.style.transform = '';
+      box.classList.remove('zooming');
+      live = null;
+    }
+    curZ = clampZ(Math.round(z * 1000) / 1000);
+    box.style.setProperty('--pz', curZ);
+    box.classList.toggle('zoomed', curZ > 1.001);
+    opts.setLabel(curZ);
+  };
+
+  box.addEventListener('wheel', e => {
+    if (!(e.ctrlKey || e.metaKey)) {
+      if (live && (live.mode === 'wheel' || live.mode === 'anim')) commitLive(true);
+      if (opts.onNonZoomWheel) opts.onNonZoomWheel();
+      return;
+    }
+    e.preventDefault();
+    if (opts.onWheelUi) opts.onWheelUi();
+    let dy = e.deltaY;
+    if (e.deltaMode === 1) dy *= 16;
+    else if (e.deltaMode === 2) dy *= 400;
+    const factor = Math.abs(dy) >= 40
+      ? Math.exp(-Math.sign(dy) * Math.min(Math.abs(dy), 120) * 0.002)
+      : Math.exp(-dy * 0.01);
+    const r = box.getBoundingClientRect();
+    const vx = Math.max(0, Math.min(box.clientWidth, e.clientX - r.left));
+    const vy = Math.max(0, Math.min(box.clientHeight, e.clientY - r.top));
+    if (live && live.mode !== 'wheel') commitLive(false);
+    let s = live;
+    if (!s) {
+      s = startLive('wheel', vx, vy);
+      if (!s) return;
+    } else {
+      repivotLive(s, vx, vy);
+    }
+    s.z = clampZ(s.z * factor);
+    opts.setLabel(s.z);
+    schedulePaint(s);
+    clearTimeout(s.idleT);
+    s.idleT = setTimeout(() => { if (live === s) commitLive(true); }, 135);
+  }, { passive: false });
+
+  let touchPinch = null;
+  box.addEventListener('touchstart', ev => {
+    if (ev.touches.length === 2 && !(typeof LA !== 'undefined' && (LA.penDown || LA.active))) {
+      ev.preventDefault();
+      gestPinch = null;
+      if (live && live.mode !== 'touch') commitLive(false);
+      const t0 = ev.touches[0], t1 = ev.touches[1];
+      const r = box.getBoundingClientRect();
+      const mx = (t0.clientX + t1.clientX) * 0.5, my = (t0.clientY + t1.clientY) * 0.5;
+      const s = startLive('touch', mx - r.left, my - r.top);
+      if (!s) return;
+      touchPinch = {
+        s, r,
+        d0: Math.max(10, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY)),
+        mx0: mx, my0: my,
+        active: false
+      };
+    } else if (ev.touches.length !== 2 && touchPinch) {
+      const tp = touchPinch; touchPinch = null;
+      if (live === tp.s) {
+        if (tp.active) commitLive(true);
+        else { const pages = getPages(); if (pages) pages.style.transform = ''; box.classList.remove('zooming'); live = null; }
+      }
+    }
+  }, { passive: false });
+
+  box.addEventListener('touchmove', ev => {
+    if (!touchPinch || ev.touches.length !== 2) return;
+    ev.preventDefault();
+    const t0 = ev.touches[0], t1 = ev.touches[1];
+    const d = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+    const mx = (t0.clientX + t1.clientX) * 0.5, my = (t0.clientY + t1.clientY) * 0.5;
+    if (!touchPinch.active && (Math.abs(d - touchPinch.d0) > 3 || Math.hypot(mx - touchPinch.mx0, my - touchPinch.my0) > 8)) {
+      touchPinch.active = true;
+    }
+    if (!touchPinch.active) return;
+    const s = touchPinch.s;
+    s.z = clampZ(s.z0 * (d / touchPinch.d0));
+    s.vx = mx - touchPinch.r.left;
+    s.vy = my - touchPinch.r.top;
+    opts.setLabel(s.z);
+    schedulePaint(s);
+  }, { passive: false });
+
+  const endTouchPinch = ev => {
+    if (!touchPinch || ev.touches.length >= 2) return;
+    const tp = touchPinch; touchPinch = null;
+    if (live === tp.s) {
+      if (tp.active) commitLive(true);
+      else { const pages = getPages(); if (pages) pages.style.transform = ''; box.classList.remove('zooming'); live = null; }
+    }
+  };
+  box.addEventListener('touchend', endTouchPinch, { passive: true });
+  box.addEventListener('touchcancel', endTouchPinch, { passive: true });
+
+  box.addEventListener('gesturestart', ev => {
+    ev.preventDefault();
+    if (touchPinch) return;
+    if (live && live.mode !== 'gesture') commitLive(false);
+    const r = box.getBoundingClientRect();
+    const hasPt = ev.clientX || ev.clientY;
+    const vx = hasPt ? Math.max(0, Math.min(box.clientWidth, ev.clientX - r.left)) : box.clientWidth * 0.5;
+    const vy = hasPt ? Math.max(0, Math.min(box.clientHeight, ev.clientY - r.top)) : box.clientHeight * 0.4;
+    const s = startLive('gesture', vx, vy);
+    if (s) gestPinch = { s, r };
+  }, { passive: false });
+  box.addEventListener('gesturechange', ev => {
+    ev.preventDefault();
+    if (touchPinch || !gestPinch || live !== gestPinch.s) return;
+    if (opts.onWheelUi) opts.onWheelUi();
+    const s = gestPinch.s;
+    if (ev.clientX || ev.clientY) {
+      const vx = Math.max(0, Math.min(box.clientWidth, ev.clientX - gestPinch.r.left));
+      const vy = Math.max(0, Math.min(box.clientHeight, ev.clientY - gestPinch.r.top));
+      repivotLive(s, vx, vy);
+    }
+    s.z = clampZ(s.z0 * (ev.scale || 1));
+    opts.setLabel(s.z);
+    schedulePaint(s);
+  }, { passive: false });
+  box.addEventListener('gestureend', ev => {
+    ev.preventDefault();
+    if (!gestPinch) return;
+    const gp = gestPinch; gestPinch = null;
+    if (live === gp.s) commitLive(true);
+  }, { passive: false });
+
+  box.addEventListener('pointerdown', () => {
+    if (live && (live.mode === 'wheel' || live.mode === 'anim')) commitLive(false);
+  }, { capture: true, passive: true });
+
+  return {
+    getZoom: () => (live ? (live.mode === 'anim' ? live.animTo : live.z) : curZ),
+    step: (dir) => {
+      const base = live && live.mode === 'anim' ? live.animTo : (live ? live.z : curZ);
+      const next = dir === '0' ? 1 : base * (dir === '+' ? 1.25 : 0.8);
+      animateTo(next);
+    },
+    setImmediate,
+    animateTo,
+    flush: () => commitLive(false),
+    isActive: () => !!live,
+    onResize: () => {
+      if (live) commitLive(false);
+      const pages = getPages();
+      const firstPg = pages && pages.firstElementChild;
+      if (firstPg) applyScaleVars(firstPg.clientWidth);
+      scheduleRerender(120);
+    }
+  };
+}
+/* zoom (50-350%) for the built-in viewer: buttons, Ctrl/Cmd + wheel, trackpad pinch, or touch pinch. Remembered on this device. */
 function pdfZoomSet(box, doc, z) {
-  z = Math.max(0.5, Math.min(3, Math.round(z * 20) / 20)); UI.pdfZoom = z; saveUI();
-  const ratio = box.scrollHeight ? box.scrollTop / box.scrollHeight : 0, ratioX = box.scrollWidth ? box.scrollLeft / box.scrollWidth : 0;
-  box.style.setProperty('--pz', z); box.classList.toggle('zoomed', z > 1);
+  if (box && box._pdfZoom) { box._pdfZoom.animateTo(z); return; }
+  if (!box) return;
+  z = Math.max(0.5, Math.min(3.5, Math.round(z * 1000) / 1000)); UI.pdfZoom = z; saveUI();
+  box.style.setProperty('--pz', z); box.classList.toggle('zoomed', z > 1.001);
   const lbl = box.parentElement && box.parentElement.querySelector('.pdfzoom span'); if (lbl) lbl.textContent = Math.round(z * 100) + '%';
-  box.querySelectorAll('.pg').forEach(d => {
-    if (d.dataset.bw) d.style.setProperty('--scale-factor', d.clientWidth / +d.dataset.bw);
-    if (box.dataset.annId) d.style.setProperty('--ann-fs', (d.clientWidth / 1000).toFixed(4));
-    if (d.dataset.r) { d.dataset.r = ''; if (d.querySelector('canvas:not(.lib-ann-cv)')) renderPdfPage(doc, d); }   // sharper (or lighter) canvas at the new size
-  });
-  box.scrollTop = ratio * box.scrollHeight; box.scrollLeft = ratioX * box.scrollWidth;
 }
 function pdfZoomUi(box, doc) {
   if (!box.parentElement.classList.contains('pdfwrap')) {
     const w = document.createElement('div'); w.className = 'pdfwrap'; box.parentElement.insertBefore(w, box); w.appendChild(box);
     w.insertAdjacentHTML('afterbegin', '<div class="pdfzoom"><button data-z="-" title="Zoom out" aria-label="Zoom out">−</button><span>100%</span><button data-z="+" title="Zoom in" aria-label="Zoom in">+</button><button data-z="0" title="Fit to width" aria-label="Fit to width">⤢</button></div>');
-    w.querySelector('.pdfzoom').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const cur = UI.pdfZoom || 1; pdfZoomSet(box, box._pdfDoc, b.dataset.z === '0' ? 1 : cur * (b.dataset.z === '+' ? 1.25 : 0.8)); });
     let mx = -1, my = -1, hideT = 0;
     const calm = () => { w.classList.remove('mouse'); };
+    const showPill = () => { w.classList.add('mouse'); clearTimeout(hideT); hideT = setTimeout(() => { if (!w.querySelector('.pdfzoom:hover')) calm(); }, 1800); };
     w.addEventListener('pointermove', e => {
       if (e.pointerType === 'touch') return;
       const moved = mx < 0 || Math.abs(e.clientX - mx) + Math.abs(e.clientY - my) >= 4; mx = e.clientX; my = e.clientY;
       if (!moved) return;
-      w.classList.add('mouse'); clearTimeout(hideT); hideT = setTimeout(() => { if (!w.querySelector('.pdfzoom:hover')) calm(); }, 1800);
+      showPill();
     });
     w.addEventListener('pointerleave', () => { clearTimeout(hideT); calm(); mx = -1; });
-    box.addEventListener('wheel', e => { if (!(e.ctrlKey || e.metaKey)) { clearTimeout(hideT); calm(); return; } w.classList.add('mouse'); clearTimeout(hideT); hideT = setTimeout(calm, 1800); e.preventDefault(); pdfZoomSet(box, box._pdfDoc, (UI.pdfZoom || 1) * Math.exp(-e.deltaY * 0.01)); }, { passive: false });
+    box._pdfZoom = attachPdfZoom(box, {
+      getZoom: () => UI.pdfZoom || 1,
+      saveZoom: z => { UI.pdfZoom = z; saveUI(); },
+      setLabel: z => { const l = w.querySelector('.pdfzoom span'); if (l) l.textContent = Math.round(z * 100) + '%'; },
+      onWheelUi: showPill,
+      onNonZoomWheel: () => { clearTimeout(hideT); calm(); },
+      hasAnn: !!box.dataset.annId
+    });
+    w.querySelector('.pdfzoom').addEventListener('click', e => {
+      const b = e.target.closest('button'); if (!b || !box._pdfZoom) return;
+      box._pdfZoom.step(b.dataset.z);
+    });
   }
   box._pdfDoc = doc;
-  if ((UI.pdfZoom || 1) !== 1) pdfZoomSet(box, doc, UI.pdfZoom); else { const l = box.parentElement.querySelector('.pdfzoom span'); if (l) l.textContent = '100%'; }
+  if (box._pdfZoom) box._pdfZoom.setImmediate(UI.pdfZoom || 1);
 }
-function pdfJsGoto(box, p) { const d = box.querySelector(`.pg[data-p="${p}"]`); if (d) { box.scrollTop = d.offsetTop - 8; if (box._pdfQ) box._pdfQ.add(d); } else box.dataset.page = p; }
+function pdfJsGoto(box, p) {
+  if (box && box._pdfZoom) box._pdfZoom.flush();
+  const d = box.querySelector(`.pg[data-p="${p}"]`);
+  if (d) { box.scrollTop = d.offsetTop - 8; if (box._pdfQ) box._pdfQ.add(d); } else box.dataset.page = p;
+}
 function gotoSlide(p, btn) {
   if (!SLIDE_SRC) return;
   if (pdfIdx !== SLIDE_PDF) { pdfIdx = SLIDE_PDF; const keep = window.scrollY; render(); window.scrollTo(0, keep); }
@@ -7783,6 +8202,7 @@ async function mountReaderPdf(id, src, startPage, gen) {
     if (tot) tot.textContent = doc.numPages;
     if (pgin) pgin.max = doc.numPages;
     // Build all page slots instantaneously using page 1's aspect ratio (even 1,000-page books open immediately)
+    const wrap = document.createElement('div'); wrap.className = 'pdf-pages';
     const frag = document.createDocumentFragment();
     for (let i = 1; i <= doc.numPages; i++) {
       const d = document.createElement('div');
@@ -7790,12 +8210,31 @@ async function mountReaderPdf(id, src, startPage, gen) {
       d.innerHTML = `<span class="pgno">${i}</span>`;
       frag.appendChild(d);
     }
+    wrap.appendChild(frag);
     box.innerHTML = '';
-    box.appendChild(frag);
-    const z = UI.libZoom || 1;
-    box.style.setProperty('--pz', z);
-    box.classList.toggle('zoomed', z > 1);
-    const zlbl = $('#lib-z-lbl'); if (zlbl) zlbl.textContent = Math.round(z * 100) + '%';
+    box.appendChild(wrap);
+    const setLibZoomLabels = z => {
+      const pct = Math.round(z * 100) + '%';
+      const lbl = $('#lib-z-lbl'); if (lbl) lbl.textContent = pct;
+      const mlbl = $('#lib-z-lbl-mob'); if (mlbl) mlbl.textContent = pct;
+    };
+    const zoomCtrl = attachPdfZoom(box, {
+      getZoom: () => UI.libZoom || 1,
+      saveZoom: z => { UI.libZoom = z; saveUI(); },
+      setLabel: setLibZoomLabels,
+      hasAnn: true,
+      onCommit: () => {
+        if (LR.gen !== gen) return;
+        const cur = libDetectPage(box);
+        if (cur && cur !== LR.page) {
+          LR.page = cur;
+          libUpdatePageUi(cur);
+          libSavePos(id, cur, doc.numPages, false);
+        }
+      }
+    });
+    box._pdfZoom = zoomCtrl;
+    zoomCtrl.setImmediate(UI.libZoom || 1);
 
     const initP = Math.max(1, Math.min(doc.numPages, startPage || 1));
     LR.page = initP;
@@ -7815,8 +8254,11 @@ async function mountReaderPdf(id, src, startPage, gen) {
       const d = e.target;
       if (e.isIntersecting) q.add(d);
       else {
+        if (box._pdfZoom && box._pdfZoom.isActive()) return;
         q.drop(d);
+        if (d._rtask) { try { d._rtask.cancel(); } catch (err) {} d._rtask = null; }
         if (d.dataset.r) {
+          d._rgen = (d._rgen || 0) + 1; d._rscale = 0;
           d.dataset.r = ''; d.dataset.inv = '';
           const c = d.querySelector('canvas:not(.lib-ann-cv)'); if (c) c.remove();
           const ac = d.querySelector('canvas.lib-ann-cv'); if (ac) { ac.width = 0; ac.height = 0; }
@@ -7826,11 +8268,12 @@ async function mountReaderPdf(id, src, startPage, gen) {
     box.querySelectorAll('.pg').forEach(d => io.observe(d));
     LR.io = io;
 
-    const ro = new ResizeObserver(() => box.querySelectorAll('.pg[data-bw]').forEach(d => {
-      d.style.setProperty('--scale-factor', d.clientWidth / +d.dataset.bw);
-      d.style.setProperty('--ann-fs', (d.clientWidth / 1000).toFixed(4));
-      if (d.dataset.r && typeof libAnnDrawPage === 'function') libAnnDrawPage(d);
-    }));
+    let lastW = box.clientWidth;
+    const ro = new ResizeObserver(() => {
+      if (LR.gen !== gen || !box.isConnected || Math.abs(box.clientWidth - lastW) < 4) return;
+      lastW = box.clientWidth;
+      zoomCtrl.onResize();
+    });
     ro.observe(box);
     LR.ro = ro;
 
@@ -7839,7 +8282,7 @@ async function mountReaderPdf(id, src, startPage, gen) {
       if (scRaf) return;
       scRaf = requestAnimationFrame(() => {
         scRaf = 0;
-        if (LR.gen !== gen) return;
+        if (LR.gen !== gen || zoomCtrl.isActive()) return;
         const cur = libDetectPage(box);
         if (cur && cur !== LR.page) {
           LR.page = cur;
@@ -7848,37 +8291,6 @@ async function mountReaderPdf(id, src, startPage, gen) {
         }
       });
     }, { passive: true });
-    box.addEventListener('wheel', e => {
-      if (!(e.ctrlKey || e.metaKey)) return;
-      e.preventDefault();
-      libSetZoom((UI.libZoom || 1) * Math.exp(-e.deltaY * 0.01));
-    }, { passive: false });
-    // iPad Safari: pinch zooms only the PDF inside its scroll box so the top toolbar stays pinned at 100%
-    box.addEventListener('gesturestart', e => e.preventDefault(), { passive: false });
-    box.addEventListener('gesturechange', e => e.preventDefault(), { passive: false });
-    let pdfPinch = null;
-    box.addEventListener('touchstart', e => {
-      if (e.touches.length === 2) {
-        e.preventDefault();
-        const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-        pdfPinch = { d: Math.max(10, d), z0: UI.libZoom || 1, z: UI.libZoom || 1 };
-      } else pdfPinch = null;
-    }, { passive: false });
-    box.addEventListener('touchmove', e => {
-      if (!pdfPinch || e.touches.length !== 2) return;
-      e.preventDefault();
-      const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-      pdfPinch.z = Math.max(0.5, Math.min(3, pdfPinch.z0 * (d / pdfPinch.d)));
-      const lbl = $('#lib-z-lbl'); if (lbl) lbl.textContent = Math.round(pdfPinch.z * 100) + '%';
-    }, { passive: false });
-    const endPdfPinch = e => {
-      if (pdfPinch && e.touches.length < 2) {
-        const nz = pdfPinch.z; pdfPinch = null;
-        if (Math.abs(nz - (UI.libZoom || 1)) > 0.03) libSetZoom(nz);
-      }
-    };
-    box.addEventListener('touchend', endPdfPinch, { passive: true });
-    box.addEventListener('touchcancel', endPdfPinch, { passive: true });
 
     // Record initial open if never saved yet (or keep total pages updated)
     const prev = libProgress(id);
@@ -7896,18 +8308,25 @@ async function mountReaderPdf(id, src, startPage, gen) {
 async function renderLibPage(doc, d, gen) {
   if (d.dataset.r || LR.gen !== gen) return;
   d.dataset.r = '1';
+  const rgen = (d._rgen = (d._rgen || 0) + 1);
+  if (d._rtask) { try { d._rtask.cancel(); } catch (e) {} d._rtask = null; }
   try {
     const page = await doc.getPage(+d.dataset.p);
-    if (!d.dataset.r || LR.gen !== gen) return;
+    if (d._rgen !== rgen || !d.dataset.r || LR.gen !== gen) return;
     const base = page.getViewport({ scale: 1 });
+    d.dataset.bw = base.width; d.dataset.bh = base.height;
     d.style.aspectRatio = base.width + ' / ' + base.height;
-    const vp = page.getViewport({ scale: (d.clientWidth || 600) * Math.min(2, window.devicePixelRatio || 1) / base.width });
+    const scale = pdfCanvasScale(base, d);
+    const vp = page.getViewport({ scale });
     const w = Math.round(vp.width), h = Math.round(vp.height);
     const bakeDark = libInvertOn() && ctxFilterOk();
     const raw = document.createElement('canvas'); raw.width = w; raw.height = h;
     const rg = raw.getContext('2d'); rg.fillStyle = '#fff'; rg.fillRect(0, 0, w, h);
-    await page.render({ canvasContext: rg, viewport: vp }).promise;
-    if (!d.dataset.r || LR.gen !== gen) return;
+    const task = page.render({ canvasContext: rg, viewport: vp });
+    d._rtask = task;
+    await task.promise;
+    if (d._rtask === task) d._rtask = null;
+    if (d._rgen !== rgen || !d.dataset.r || LR.gen !== gen) return;
     let c = raw;
     if (bakeDark) {
       c = document.createElement('canvas'); c.width = w; c.height = h;
@@ -7916,12 +8335,13 @@ async function renderLibPage(doc, d, gen) {
       g.drawImage(raw, 0, 0);
       raw.width = raw.height = 0;
     }
+    d._rscale = scale;
     d.dataset.inv = bakeDark ? '1' : '0';
-    const old = d.querySelector('canvas:not(.lib-ann-cv)'); if (old) old.remove();
-    d.prepend(c);
+    const old = d.querySelector('canvas:not(.lib-ann-cv)');
+    if (old) old.replaceWith(c); else d.prepend(c);
     pdfLayers(doc, page, d);
     if (typeof libAnnMountPage === 'function') libAnnMountPage(d);
-  } catch (e) { d.dataset.r = ''; }
+  } catch (e) { if (d._rgen === rgen) d.dataset.r = ''; }
 }
 
 function libDetectPage(box) {
@@ -7944,6 +8364,7 @@ function libUpdatePageUi(p) {
 
 function libJumpPage(p) {
   if (!LR.box || !LR.numPages) return;
+  if (LR.box._pdfZoom) LR.box._pdfZoom.flush();
   const targetP = Math.max(1, Math.min(LR.numPages, p));
   const d = LR.box.querySelector(`.pg[data-p="${targetP}"]`);
   if (d) { LR.box.scrollTop = d.offsetTop - 8; if (LR.box._pdfQ) LR.box._pdfQ.add(d); }
@@ -7959,26 +8380,18 @@ function libStepPage(delta) {
 
 function libSetZoom(z) {
   if (!LR.box || !LR.doc) return;
-  z = Math.max(0.5, Math.min(3, Math.round(z * 20) / 20));
+  if (LR.box._pdfZoom) { LR.box._pdfZoom.animateTo(z); return; }
+  z = Math.max(0.5, Math.min(3.5, Math.round(z * 1000) / 1000));
   UI.libZoom = z; saveUI();
-  const box = LR.box, curP = LR.page;
-  const ratioX = box.scrollWidth ? box.scrollLeft / box.scrollWidth : 0;
-  box.style.setProperty('--pz', z);
-  box.classList.toggle('zoomed', z > 1);
-  const lbl = $('#lib-z-lbl'); if (lbl) lbl.textContent = Math.round(z * 100) + '%';
-  const mlbl = $('#lib-z-lbl-mob'); if (mlbl) mlbl.textContent = Math.round(z * 100) + '%';
-  const gen = LR.gen;
-  box.querySelectorAll('.pg').forEach(d => {
-    if (d.dataset.bw) d.style.setProperty('--scale-factor', d.clientWidth / +d.dataset.bw);
-    d.style.setProperty('--ann-fs', (d.clientWidth / 1000).toFixed(4));
-    if (d.dataset.r) { d.dataset.r = ''; if (d.querySelector('canvas:not(.lib-ann-cv)')) renderLibPage(LR.doc, d, gen); }
-  });
-  const curEl = box.querySelector(`.pg[data-p="${curP}"]`);
-  if (curEl) box.scrollTop = curEl.offsetTop - 8;
-  box.scrollLeft = ratioX * box.scrollWidth;
+  LR.box.style.setProperty('--pz', z);
+  LR.box.classList.toggle('zoomed', z > 1.001);
+  const pct = Math.round(z * 100) + '%';
+  const lbl = $('#lib-z-lbl'); if (lbl) lbl.textContent = pct;
+  const mlbl = $('#lib-z-lbl-mob'); if (mlbl) mlbl.textContent = pct;
 }
 
 function libZoomAction(z) {
+  if (LR.box && LR.box._pdfZoom) { LR.box._pdfZoom.step(z); return; }
   const cur = UI.libZoom || 1;
   libSetZoom(z === '0' ? 1 : cur * (z === '+' ? 1.25 : 0.8));
 }
