@@ -8,13 +8,129 @@
    zh.js's styles and helpers (zh-* classes, zhBars, zhTip, zhCopy, zhMergeDays).
    Deck: engine/goethe_import.py -> content/_german/deck.json. Texts: content/_german/texts/*.json.
    =================================================================== */
-const DE = { deck: null, cards: [], byId: new Map(), forms: new Map(), formsExact: new Map(), fileTexts: [], textsDir: '', live: null, liveDone: false, ver: 0,
+const DE = { deck: null, cards: [], byId: new Map(), forms: new Map(), formsExact: new Map(), dict: null, dictLow: null, dictP: null, fileTexts: [], textsDir: '', live: null, liveDone: false, ver: 0,
   cur: null, pending: null, poll: 0, prompt: '', known: null, knownAt: 0 };
 const DE_INT = [0, 0.5, 1, 3, 7, 16, 35, 80, 180, 365]; // days until the next review, per box
 const DE_WEAK = 0.35;
 const LS_DES = 'studyhub.desession.v1';
 let DS = null;                                       // running flashcard set
-const deServed = () => /^https?:$/.test(location.protocol) && !window.STUDYHUB_STATIC;   // the phone copy has no server behind it
+const deHasHttp = () => /^https?:$/.test(location.protocol);
+const deServed = () => deHasHttp() && !window.STUDYHUB_STATIC;   // the phone copy has no server behind it
+
+/* ---------- offline German-English dictionary (FreeDict/Ding, vendor/de-dict.tsv) ---------- */
+const DE_G_ART = { m: 'der', f: 'die', n: 'das' };
+const DE_G_LBL = { m: 'der', f: 'die', n: 'das', pl: 'pl.', v: 'verb', adj: 'adj.', adv: 'adv.', prep: 'prep.', conj: 'conj.', pron: 'pron.' };
+function deDict() {
+  if (DE.dict || !deHasHttp()) return Promise.resolve(DE.dict);
+  return DE.dictP || (DE.dictP = fetch('vendor/de-dict.tsv').then(r => r.ok ? r.text() : null).then(t => {
+    if (!t) return null;
+    const exact = new Map(), low = new Map();
+    for (const line of t.split('\n')) {
+      if (!line || line[0] === '#') continue;
+      const a = line.split('\t');
+      if (a.length < 3) continue;
+      const w = a[0], e = { w, g: a[1], def: a[2] };
+      const l = exact.get(w); if (l) l.push(e); else exact.set(w, [e]);
+      const wl = w.toLowerCase();
+      const ll = low.get(wl); if (ll) ll.push(e); else low.set(wl, [e]);
+    }
+    DE.dict = exact; DE.dictLow = low; return exact;
+  }).catch(() => null));
+}
+const DE_UNUMLAUT = s => s.replace(/ä/g, 'a').replace(/ö/g, 'o').replace(/ü/g, 'u').replace(/Ä/g, 'A').replace(/Ö/g, 'O').replace(/Ü/g, 'U');
+const DE_SEP_PRE = /^(ab|an|auf|aus|bei|ein|fest|fort|her|hin|los|mit|nach|um|vor|weg|weiter|zu|zurück|zusammen)/;
+function deDictLookupStem(word, isCap) {
+  if (!DE.dict) return null;
+  const low = word.toLowerCase(), cap = low.charAt(0).toUpperCase() + low.slice(1);
+  if (isCap) return DE.dict.get(cap) || DE.dict.get(word) || DE.dictLow.get(low) || null;
+  return DE.dict.get(word) || DE.dictLow.get(low) || null;
+}
+function deDictGet(form) {
+  if (!DE.dict || !form) return { entries: [], compound: null };
+  const low = form.toLowerCase();
+  const isCap = form[0] === form[0].toUpperCase() && form[0] !== form[0].toLowerCase();
+  const direct = DE.dict.get(form) || (isCap ? DE.dict.get(low) : null) || DE.dictLow.get(low);
+  if (direct) return { entries: direct, compound: null };
+
+  const tryWord = (w, cap) => {
+    const c = cap ? w.charAt(0).toUpperCase() + w.slice(1) : w;
+    return DE.dict.get(c) || DE.dictLow.get(w.toLowerCase()) || null;
+  };
+  // Separable verb participles (aufgemacht -> aufmachen) & zu-infinitives (aufzumachen -> aufmachen)
+  const sepGe = DE_SEP_PRE.exec(low);
+  if (sepGe) {
+    const pre = sepGe[1], rest = low.slice(pre.length);
+    if (rest.startsWith('ge') && rest.length >= 5) {
+      const core = rest.slice(2);
+      for (const suf of ['et', 't', 'en']) {
+        if (core.endsWith(suf) && core.length - suf.length >= 2) {
+          const st = core.slice(0, -suf.length);
+          const hit = tryWord(pre + st + 'en', false) || tryWord(pre + st + 'n', false);
+          if (hit) return { entries: hit, compound: null };
+        }
+      }
+    }
+    if (rest.startsWith('zu') && rest.length >= 6) {
+      const hit = tryWord(pre + rest.slice(2), false);
+      if (hit) return { entries: hit, compound: null };
+    }
+  }
+  // Regular ge- past participles (gemacht -> machen, gearbeitet -> arbeiten)
+  if (low.startsWith('ge') && low.length >= 6) {
+    const core = low.slice(2);
+    for (const suf of ['et', 't', 'en']) {
+      if (core.endsWith(suf) && core.length - suf.length >= 2) {
+        const st = core.slice(0, -suf.length);
+        const hit = tryWord(st + 'en', false) || tryWord(st + 'n', false);
+        if (hit) return { entries: hit, compound: null };
+      }
+    }
+  }
+  // Inflectional suffixes + umlaut reversal (Häuser -> Haus, Regierung(en), schnell(ere), arbeitet(e))
+  const sufs = ['enen', 'ende', 'enden', 'ender', 'endes', 'test', 'ten', 'tet', 'end', 'ern', 'eln', 'nen', 'en', 'er', 'es', 'em', 'st', 'te', 'et', 'e', 'n', 's', 't'];
+  for (const suf of sufs) {
+    if (low.length - suf.length < 3 || !low.endsWith(suf)) continue;
+    const st = low.slice(0, -suf.length);
+    const cands = isCap
+      ? [st, DE_UNUMLAUT(st), st + 'e', DE_UNUMLAUT(st) + 'e', st + 'en', st + 'n']
+      : [st, st + 'en', st + 'n', st + 'e', DE_UNUMLAUT(st), DE_UNUMLAUT(st) + 'en'];
+    for (const cand of cands) {
+      const hit = tryWord(cand, isCap && cand === st || (isCap && cand === DE_UNUMLAUT(st)));
+      if (hit) return { entries: hit, compound: null };
+    }
+  }
+  // Compound noun splitter (e.g. Krankenhausreform -> Krankenhaus + Reform, Wirtschaftswachstum -> Wirtschaft + Wachstum)
+  if (low.length >= 8) {
+    const fugen = ['', 's', 'es', 'n', 'en', 'e', 'er'];
+    for (let i = 3; i <= low.length - 4; i++) {
+      const rightRaw = low.slice(i);
+      const rightCap = rightRaw.charAt(0).toUpperCase() + rightRaw.slice(1);
+      let rHit = DE.dict.get(rightCap) || DE.dict.get(rightRaw);
+      if (!rHit && rightRaw.length >= 5) {
+        for (const rs of ['en', 'n', 'e', 's', 'er']) {
+          if (rightRaw.endsWith(rs) && rightRaw.length - rs.length >= 3) {
+            const rst = rightRaw.slice(0, -rs.length);
+            const rCap = rst.charAt(0).toUpperCase() + rst.slice(1);
+            rHit = DE.dict.get(rCap) || DE.dict.get(DE_UNUMLAUT(rCap));
+            if (rHit) break;
+          }
+        }
+      }
+      if (!rHit) continue;
+      const leftRaw = low.slice(0, i);
+      for (const fg of fugen) {
+        if (fg && !leftRaw.endsWith(fg)) continue;
+        const lStem = fg ? leftRaw.slice(0, -fg.length) : leftRaw;
+        if (lStem.length < 3) continue;
+        const lCap = lStem.charAt(0).toUpperCase() + lStem.slice(1);
+        const lHit = DE.dict.get(lCap) || DE.dict.get(lStem) || DE.dict.get(lStem + 'en') || DE.dict.get(lStem + 'e');
+        if (lHit) return { entries: [], compound: [lHit[0], rHit[0]] };
+      }
+    }
+  }
+  return { entries: [], compound: null };
+}
+const deDictHead = e => DE_G_ART[e.g] ? `${DE_G_ART[e.g]} ${e.w}` : e.w;
 
 /* ---------- progress (synced, inside P.de) ---------- */
 function deP() { const z = P.de = P.de || {}; for (const k of ['cards', 'hardW', 'texts', 'added', 'days']) z[k] = z[k] || {}; return z; }
@@ -536,24 +652,48 @@ function deFind(form) {
     const st = low.slice(0, -e.length);
     c = DE.forms.get(st) || DE.forms.get(st + 'en') || DE.forms.get(st + 'n'); if (c) break;
   }
-  return { card: c || null, gloss: gl };
+  const d = deDictGet(form);
+  if (!c && d.entries.length) c = byLemma(d.entries[0].w);
+  return { card: c || null, gloss: gl, dict: d.entries, compound: d.compound };
+}
+function deHoverHtml(form) {
+  const { card: c, gloss: g, dict: d, compound: cmp } = deFind(form);
+  const d0 = d && d[0];
+  const head = c ? deWordHtml(c.w) : g && g.lemma ? deWordHtml(g.lemma) : d0 ? deWordHtml(deDictHead(d0)) : esc(form);
+  const tag = c ? (deWeak(c) !== null && deWeak(c) >= DE_WEAK ? '<span class="pill zh-weak">weak</span>' : `<span class="pill">${esc(c.lv || 'deck')}</span>`)
+    : d0 && DE_G_LBL[d0.g] && !DE_G_ART[d0.g] ? `<span class="pill">${esc(DE_G_LBL[d0.g])}</span>` : '';
+  let body = '';
+  if (g && (g.no || g.en)) body = `<b>${esc(g.no || '')}</b>${g.en ? ` <span class="muted">${esc(g.en)}</span>` : ''}`;
+  else if (c) body = `<b>${esc(c.no || '')}</b>${c.en ? ` <span class="muted">${esc(c.en)}</span>` : ''}`;
+  else if (d0) body = esc(d0.def);
+  else if (cmp) body = `<span class="muted">${deWordHtml(deDictHead(cmp[0]))}</span> (${esc(cmp[0].def.split(' / ')[0])}) + <span class="muted">${deWordHtml(deDictHead(cmp[1]))}</span> (${esc(cmp[1].def.split(' / ')[0])})`;
+  else body = `<span class="muted">${DE.dict ? 'Not found in deck or dictionary' : 'Loading dictionary…'}</span>`;
+  return `<div class="lang-hp-hd"><span>${head}</span>${tag}</div><div class="lang-hp-def">${body}</div>`;
 }
 function deWordSheet(form, anchor) {
-  const { card: c, gloss: g } = deFind(form), lk = DE.cur && c && anchor ? DE.cur.id + '|' + c.id : null;
+  const { card: c, gloss: g, dict: d, compound: cmp } = deFind(form), lk = DE.cur && c && anchor ? DE.cur.id + '|' + c.id : null;
   DE.looked = DE.looked || new Set();
   if (lk && !DE.looked.has(lk)) { DE.looked.add(lk); deLookup(c); }
   const wk = c ? deWeak(c) : null, tgt = c && DE.cur && (DE.cur.targets || []).includes(c.id);
-  deSheet(`<div class="row" style="align-items:baseline;gap:14px;flex-wrap:wrap"><div class="de-sbig">${c ? deWordHtml(c.w) : esc(g && g.lemma || form)}</div>
+  const d0 = d && d[0];
+  const headHtml = c ? deWordHtml(c.w) : g && g.lemma ? deWordHtml(g.lemma) : d0 ? deWordHtml(deDictHead(d0)) : esc(form);
+  const addW = (g && g.lemma) || (d0 && deDictHead(d0)) || form;
+  const addNo = (g && g.no) || '';
+  const addEn = (g && g.en) || (d0 && d0.def) || (cmp ? cmp.map(x => x.def.split(' / ')[0]).join(' + ') : '');
+  const dictHtml = d && d.length ? `<div style="margin-top:6px"><span class="muted small">Dictionary:</span> ${d.slice(0, 3).map(e => `<div>${DE_G_ART[e.g] ? deWordHtml(deDictHead(e)) + ' ' : e.g ? `<span class="pill" style="font-size:.7rem">${esc(DE_G_LBL[e.g] || e.g)}</span> ` : ''}${esc(e.def)}</div>`).join('')}</div>` : '';
+  const cmpHtml = !d.length && cmp ? `<div style="margin-top:6px"><span class="muted small">Compound:</span> ${deWordHtml(deDictHead(cmp[0]))} <span class="muted">(${esc(cmp[0].def.split(' / ').slice(0, 2).join(', '))})</span> + ${deWordHtml(deDictHead(cmp[1]))} <span class="muted">(${esc(cmp[1].def.split(' / ').slice(0, 2).join(', '))})</span></div>` : '';
+  deSheet(`<div class="row" style="align-items:baseline;gap:14px;flex-wrap:wrap"><div class="de-sbig">${headHtml}</div>
       ${c && c.pl ? `<span class="muted small">pl. die ${esc(c.pl)}</span>` : ''}
       <div class="row small">${c && !c.user ? `<span class="pill">${esc(c.lv)}</span>` : ''}${wk !== null && wk >= DE_WEAK ? '<span class="pill zh-weak">weak</span>' : ''}${tgt ? '<span class="pill zh-tgtp">target</span>' : ''}${c && deFlagged(c) ? '<span class="pill">flagged</span>' : ''}</div></div>
     ${g && (g.no || g.en) ? `<div style="margin-top:6px"><span class="muted small">Here:</span> <b>${esc(g.no || '')}</b>${g.en ? ` <span class="muted">${esc(g.en)}</span>` : ''}</div>` : ''}
     ${c ? `<div style="margin-top:4px"><span class="muted small">Your card:</span> <b>${esc(c.no || '')}</b> <span class="muted">${esc(c.en || '')}</span></div>${c.forms ? `<div class="small muted">${esc(c.forms)}</div>` : ''}` : ''}
-    ${!c && !g ? '<div class="muted" style="margin-top:6px">Not in your deck and not in this text\'s glossary.</div>' : ''}
+    ${!c ? dictHtml + cmpHtml : (d && d.length ? `<details class="small" style="margin-top:6px"><summary class="muted" style="cursor:pointer">Dictionary</summary>${dictHtml}</details>` : '')}
+    ${!c && !g && !d.length && !cmp ? `<div class="muted" style="margin-top:6px">${DE.dict ? 'Not in your deck or the dictionary.' : 'Not in your deck (the offline dictionary loads once StudyHub runs over http/https).'}</div>` : ''}
     ${lk ? '<div class="small muted" style="margin-top:4px">Looked up while reading: it comes back in tomorrow\'s review.</div>' : ''}
     <div class="row" style="margin-top:10px">
       <button class="btn sm ghost" data-de="speak" data-w="${esc(form)}">🔊 Listen</button>
       ${c ? `<button class="btn sm ${deFlagged(c) ? 'warnbtn' : 'ghost'}" data-de="flag-word" data-id="${esc(c.id)}">⚑ ${deFlagged(c) ? 'Flagged' : 'Flag'}</button>`
-        : g ? `<button class="btn sm ghost" data-de="add-word" data-w="${esc(g.lemma || form)}" data-no="${esc(g.no || '')}" data-en="${esc(g.en || '')}">＋ Add to deck</button>` : ''}
+        : (g || d0 || cmp) ? `<button class="btn sm ghost" data-de="add-word" data-w="${esc(addW)}" data-no="${esc(addNo)}" data-en="${esc(addEn)}">＋ Add to deck</button>` : ''}
       ${c && c.ex && c.ex.length ? `<details class="small" style="flex-basis:100%"><summary class="muted" style="cursor:pointer">Examples</summary>${c.ex.slice(0, 4).map(e => `<div style="margin-top:4px">${deMarkIn(e, c)}</div>`).join('')}</details>` : ''}</div>`, anchor);
 }
 function deCardSheet(id) {
@@ -751,6 +891,35 @@ function deTexts() {
   return [...out.values()].sort((a, b) => (b.created || 0) - (a.created || 0));
 }
 const DE_TOK = /([\p{L}ß]+(?:-[\p{L}ß]+)*)/u;
+function deSaveOpenText(t) {
+  t.id = t.id || 'p-' + Date.now().toString(36); t.created = t.created || Date.now();
+  const z = deP(); z.texts[t.id] = Object.assign({}, t, { t: Date.now() });
+  deLive(z.texts).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).slice(30).forEach(([id]) => { z.texts[id] = { t: Date.now(), del: true }; });
+  saveP(); go('#/de/read/' + encodeURIComponent(t.id));
+}
+function deImportClip(rawArg) {
+  try {
+    const o = JSON.parse(rawArg);
+    const ps = Array.isArray(o.paragraphs) ? o.paragraphs : String(o.p || '').split(/\n\s*\n|\n/).map(s => s.trim()).filter(Boolean);
+    if (!ps.length) throw new Error('empty');
+    const title = (o.t || ps[0].split(/\s+/).slice(0, 7).join(' ')).trim();
+    const t = { title, url: o.u || '', paragraphs: ps.map(x => typeof x === 'string' ? { de: x } : x) };
+    deSaveOpenText(t);
+    toast('Article opened in German reader');
+  } catch (e) { toast('Could not import that article'); go('#/de/read'); }
+}
+async function deFetchUrl() {
+  const inp = $('#de-url'), btn = $('[data-de="fetch-url"]');
+  const url = (inp && inp.value || '').trim();
+  if (!url) { toast('Paste an article URL first'); return; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Fetching…'; }
+  try {
+    const j = await langFetchArticle(url);
+    deSaveOpenText({ title: j.title, url: j.url, paragraphs: j.paragraphs.map(de => ({ de })) });
+    toast('Article loaded');
+  } catch (e) { toast('Could not fetch URL: ' + e.message); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = 'Fetch article'; } }
+}
 function deReadText(id) {
   const t = deTexts().find(x => x.id === id);
   if (!t) { main.innerHTML = `<div class="crumbs"><a href="#/de/read">← Reader</a></div><div class="card">That text is not here${deServed() ? '' : ' - texts written by Claude Code show up when StudyHub runs through Start StudyHub, or after python3 build.py'}.</div>`; return; }
@@ -769,17 +938,19 @@ function deReadText(id) {
   };
   const body = t.paragraphs.map(para).join('');
   const missing = tgtCards.filter(c => !found.has(c.id));
+  const safeUrl = t.url && /^https?:\/\//i.test(t.url) ? t.url : '';
   main.innerHTML = `<div class="crumbs"><a href="#/de/read">← Reader</a></div>
     <div class="zh-read">
-      <h1 lang="de" style="margin-bottom:4px">${esc(t.title || 'Text')}</h1>${t.titleNo ? `<div class="muted">${esc(t.titleNo)}</div>` : ''}
+      <h1 lang="de" style="margin-bottom:4px">${esc(t.title || 'Text')}</h1>${t.titleNo ? `<div class="muted">${esc(t.titleNo)}</div>` : ''}${safeUrl ? `<div class="small muted"><a href="${esc(safeUrl)}" target="_blank" rel="noopener">Original article ↗</a></div>` : ''}
       <div class="row small" style="margin:12px 0">
         <label><input type="checkbox" data-dc="showtr" ${UI.deShowTr ? 'checked' : ''}> Norwegian translation</label>
+        <label class="mob-hide" title="Show instant definition when hovering over words (click for full details &amp; audio)"><input type="checkbox" data-dc="hover" ${UI.deHover ? 'checked' : ''}> Hover lookup</label>
         ${tgtCards.length ? `<button class="btn sm primary" data-de="drill-text">Drill the ${tgtCards.length} target word${tgtCards.length === 1 ? '' : 's'}</button>` : ''}
         <button class="btn sm ghost" data-de="speak" data-w="${esc(t.paragraphs.map(p => p.de).join(' '))}">🔊 Read aloud</button>
         <button class="btn sm ghost" data-de="text-del" data-id="${esc(t.id)}">Delete text</button></div>
       ${tgtCards.length ? `<div class="small muted" style="margin-bottom:10px">Target words (highlighted): ${tgtCards.map(c => esc(deBare(c.w))).join(', ')}${missing.length ? ` · <span class="zh-bad">not found in the text: ${missing.map(c => esc(deBare(c.w))).join(', ')}</span>` : ''}</div>` : ''}
       <div class="card zh-text de-text">${body}</div>
-      <p class="small muted">Tap any word for its meaning. Underlined words are in your deck; red underline = weak.</p></div>`;
+      <p class="small muted">${UI.deHover ? 'Hover any word for instant meaning, or click for full details, audio &amp; add to deck.' : 'Tap any word for its meaning.'} Underlined words are in your deck (red = weak)${DE.dict ? '; offline German dictionary active (260k entries + compound splitting).' : '.'}</p></div>`;
 }
 const DE_LENS = { short: 150, medium: 300, long: 600, xlong: 1000, xxlong: 1600 };
 function deReader() {
@@ -800,10 +971,12 @@ function deReader() {
         <div class="row" style="margin-top:12px"><button class="btn primary" data-de="gen-copy">Copy prompt for Claude Code</button><span class="small muted" id="de-gen-status">${DE.pending ? 'Waiting for Claude Code to write the text…' : ''}</span></div>
         <textarea id="de-prompt" class="zh-in zh-prompt" readonly ${DE.prompt ? '' : 'hidden'}>${esc(DE.prompt)}</textarea>
       </div>
-      <div class="card"><h3 style="margin-top:0">Paste a text</h3>
-        <p class="small muted" style="margin-top:-4px">Any German text (an article, a chapter), or the JSON Claude replied with.</p>
-        <textarea id="de-paste" class="zh-in" lang="de" rows="6" style="width:100%" placeholder="Deutschen Text einfügen…"></textarea>
-        <div class="row" style="margin-top:8px"><button class="btn" data-de="paste-open">Open in reader</button></div></div>
+      <div class="card"><h3 style="margin-top:0">Read an article or paste text</h3>
+        ${deServed() ? `<div class="row" style="gap:6px;margin-bottom:8px"><input id="de-url" type="url" class="zh-in" style="flex:1;min-width:0" placeholder="https://… (paste news article URL)"><button class="btn sm" data-de="fetch-url">Fetch article</button></div>` : ''}
+        <p class="small muted" style="margin:0 0 6px">Paste any German news article or text (or Claude's JSON).</p>
+        <textarea id="de-paste" class="zh-in" lang="de" rows="5" style="width:100%" placeholder="Deutschen Text einfügen…"></textarea>
+        <div class="row" style="margin-top:8px"><button class="btn" data-de="paste-open">Open in reader</button></div>
+        ${typeof langBookmarkletBlock === 'function' ? langBookmarkletBlock('data-de') : ''}</div>
     </div>
     <h3 style="margin-top:22px">Texts</h3>
     ${texts.length ? `<div class="zh-texts">${texts.map(t => `<a class="card zh-link" href="#/de/read/${encodeURIComponent(t.id)}"><b lang="de">${esc(t.title || 'Text')}</b>${t.titleNo ? ` <span class="muted small">${esc(t.titleNo)}</span>` : ''}<div class="small muted">${t.created ? new Date(t.created).toLocaleDateString() : ''}${(t.targets || []).length ? ` · ${t.targets.length} target words` : ''}${t.level ? ' · ' + esc(t.level) : ''}</div></a>`).join('')}</div>` : '<p class="muted">No texts yet.</p>'}`;
@@ -888,10 +1061,7 @@ function dePasteOpen() {
     const ps = raw.split(/\n\s*\n|\n/).map(s => s.trim()).filter(Boolean);
     t = { title: ps[0].split(/\s+/).slice(0, 6).join(' '), paragraphs: ps.map(de => ({ de })) };
   }
-  t.id = t.id || 'p-' + Date.now().toString(36); t.created = t.created || Date.now();
-  const z = deP(); z.texts[t.id] = Object.assign({}, t, { t: Date.now() });
-  deLive(z.texts).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).slice(30).forEach(([id]) => { z.texts[id] = { t: Date.now(), del: true }; });
-  saveP(); go('#/de/read/' + encodeURIComponent(t.id));
+  deSaveOpenText(t);
 }
 function deSpeak(text, auto) {
   const ss = window.speechSynthesis; if (!ss) { if (!auto) toast('This browser cannot read aloud'); return; }
@@ -905,14 +1075,17 @@ function viewDe(r) {
   deInit();
   const sub = r.sub || '';
   document.title = 'StudyHub · Deutsch';
+  if (sub === 'import' && r.arg) { deImportClip(r.arg); return; }
   if (sub !== 'read' || !r.arg) DE.cur = null;
   if (sub === 'play') dePlay();
   else if (sub === 'stats') deStatsPage();
   else if (sub === 'read' && r.arg) deReadText(r.arg);
   else if (sub === 'read') deReader();
   else deHome();
-  const h = location.hash, v0 = DE.ver;
-  deLoad().then(() => { if (location.hash !== h || sub === 'play') return; if (DE.ver !== v0) { const y = scrollY; viewDe(r); window.scrollTo(0, y); } });
+  const h = location.hash, v0 = DE.ver, d0 = !!DE.dict;
+  const tasks = [deLoad()];
+  if (sub === 'read') tasks.push(deDict());
+  Promise.all(tasks).then(() => { if (location.hash !== h || sub === 'play') return; if (DE.ver !== v0 || !!DE.dict !== d0) { const y = scrollY; viewDe(r); window.scrollTo(0, y); } });
 }
 function deRedraw() { const y = scrollY; viewDe(parseRoute()); window.scrollTo(0, y); }
 
@@ -965,7 +1138,7 @@ function deAct(el, ev) {
     case 'cat-up': { const add = deCatUp(d.p, deCatData().kids), covered = x => add.some(a2 => x === a2 || x.startsWith(a2 + '/'));
       UI.deCats = (UI.deCats || []).filter(x => !covered(x)).concat(add); DE.lastTick = null; saveUI(); deTreeRedraw(); toast(`Ticked ${deCatName(d.p)} and up (${add.length} folders)`); break; }
     case 'cat-open': { const o = deCatOpen(deCatData().kids); o.has(d.p) ? o.delete(d.p) : o.add(d.p); UI.deOpen = [...o]; saveUI(); deTreeRedraw(); break; }
-    case 'word': if (DE.sheetEl === el && !document.getElementById('de-sheet').hidden) deSheetClose(); else { deWordSheet(d.w, el); $$('.de-on').forEach(x => x.classList.remove('de-on')); el.classList.add('de-on'); DE.sheetEl = el; } break;
+    case 'word': if (typeof langHoverHide === 'function') langHoverHide(); if (DE.sheetEl === el && !document.getElementById('de-sheet').hidden) deSheetClose(); else { deWordSheet(d.w, el); $$('.de-on').forEach(x => x.classList.remove('de-on')); el.classList.add('de-on'); DE.sheetEl = el; } break;
     case 'card': deCardSheet(d.id); break;
     case 'sheet-close': deSheetClose(); break;
     case 'speak': ev.stopPropagation(); deSpeak(d.w); break;
@@ -980,6 +1153,8 @@ function deAct(el, ev) {
       zhCopy(b.prompt).then(ok => { if (!ok && ta) { ta.select(); try { document.execCommand('copy'); } catch (e) { /* select it by hand */ } } toast(ok ? 'Prompt copied - paste it into Claude Code' : 'Select the prompt below and copy it'); });
       deWatch(b.id); const st = $('#de-gen-status'); if (st) st.textContent = deServed() ? 'Waiting for Claude Code to write the text… it opens here by itself.' : 'When Claude Code is done, run python3 build.py and reload.'; break; }
     case 'paste-open': dePasteOpen(); break;
+    case 'fetch-url': deFetchUrl(); break;
+    case 'copy-bm': zhCopy(langBookmarkletCode()).then(ok => toast(ok ? 'Bookmarklet copied — create a bookmark and paste it as the URL' : 'Could not copy bookmarklet')); break;
   }
 }
 document.addEventListener('change', ev => {
@@ -1002,6 +1177,7 @@ document.addEventListener('change', ev => {
       if (el.checked) sel = sel.filter(x => !x.startsWith(v + '/')).concat(v);
       UI.deCats = sel; saveUI(); deTreeRedraw(); return; }
     case 'showtr': UI.deShowTr = el.checked; saveUI(); deRedraw(); return;
+    case 'hover': UI.deHover = el.checked; saveUI(); if (typeof langHoverHide === 'function') langHoverHide(); deRedraw(); return;
     case 'gen-source': gen('source', el.value); return;
     case 'gen-n': gen('n', Math.max(3, Math.min(60, +el.value || 12))); return;
     case 'gen-level': gen('level', el.value); return;
@@ -1014,6 +1190,7 @@ document.addEventListener('change', ev => {
 document.addEventListener('input', ev => { const el = ev.target; if (el.dataset && el.dataset.dc === 'weakmin') { const s = $('#de-wm'); if (s) s.textContent = Math.round(el.value * 100) + '%'; } });
 document.addEventListener('keydown', ev => {
   const sh = document.getElementById('de-sheet');
+  if (ev.key === 'Enter' && ev.target.id === 'de-url') { ev.preventDefault(); deFetchUrl(); return; }
   if (ev.key === 'Escape' && sh && !sh.hidden) { deSheetClose(); return; }
   if (ev.key === 'Enter' && ev.target.id === 'de-type') { ev.preventDefault(); deTypeCheck(); return; }
   if (!DS || !/^#\/de\/play/.test(location.hash)) return;
@@ -1028,7 +1205,20 @@ document.addEventListener('keydown', ev => {
   else if (undoKey && deCanUndo()) { ev.preventDefault(); deUndo(); }
   else if (ev.key.toLowerCase() === 's') { const c = DE.byId.get(DS.ids[DS.i]); if (c) deSpeak(deBare(c.w)); }
 });
-window.addEventListener('hashchange', () => deSheetClose());
+window.addEventListener('hashchange', () => { deSheetClose(); if (typeof langHoverHide === 'function') langHoverHide(); });
+document.addEventListener('pointerover', ev => {
+  if (ev.pointerType !== 'mouse' || !UI.deHover || typeof langHoverShow !== 'function') return;
+  const el = ev.target && ev.target.closest && ev.target.closest('.de-text .zw[data-de="word"]');
+  if (!el) return;
+  langHoverShow(deHoverHtml(el.dataset.w), el.getBoundingClientRect());
+});
+document.addEventListener('pointerout', ev => {
+  if (ev.pointerType !== 'mouse' || typeof langHoverHide !== 'function') return;
+  const el = ev.target && ev.target.closest && ev.target.closest('.de-text .zw[data-de="word"]');
+  if (!el) return;
+  const rel = ev.relatedTarget && ev.relatedTarget.closest && ev.relatedTarget.closest('.de-text .zw[data-de="word"]');
+  if (rel !== el) langHoverHide();
+});
 window.addEventListener('load', () => setTimeout(() => { if (deServed() && !window.STUDYHUB_STATIC && typeof P !== 'undefined') { deInit(); deLoad(); } }, 4500));
 
 /* ---------- styles (on top of zh.js's) ---------- */

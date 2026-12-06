@@ -196,6 +196,8 @@ body.top-hidden .lib-stage .pdfjs,body.top-hidden .lib-toc{height:calc(100vh - 1
 .lib-stage.ann-finger .lib-ann-cv,.pdfpane.ann-finger .lib-ann-cv{touch-action:none}
 .lib-ann-tx{position:absolute;inset:0;z-index:5;pointer-events:none;overflow:visible}
 .lib-stage.ann-draw .lib-ann-tx .ann-tbox,.pdfpane.ann-draw .lib-ann-tx .ann-tbox{pointer-events:none}
+.lib-stage.lib-dict-on .pdfjs .textLayer :is(span,br){cursor:pointer}
+.lib-stage.lib-dict-on .pdfjs .textLayer span:hover{background:rgba(47,111,237,.16);border-radius:3px}
 .ann-tbox,.nb-tbox{position:absolute;min-width:68px;max-width:92%;border-radius:7px;border:1.5px solid transparent;padding:2px 5px;pointer-events:auto;box-sizing:border-box;transition:border-color .12s,background .12s}
 .ann-tbox{background:rgba(255,255,255,.90);box-shadow:0 1px 4px rgba(0,0,0,.10)}
 html.dark .lib-stage.invert .ann-tbox{background:rgba(22,27,36,.88);box-shadow:0 1px 4px rgba(0,0,0,.35)}
@@ -5852,6 +5854,8 @@ function handleClick(ev) {
     case 'lib-search-step': libSearchStep(+d.d); break;
     case 'lib-search-go': libSearchJump(+d.i); break;
     case 'lib-zoom': libZoomAction(d.z); break;
+    case 'lib-dict-cycle': libSetDict(LR.dict === '' ? 'de' : LR.dict === 'de' ? 'zh' : ''); break;
+    case 'lib-dict-set': libSetDict(d.m || ''); break;
     case 'lib-ann-toggle': libToggleMore(false); libAnnToggle(); break;
     case 'lib-ann-tool': libAnnSetTool(d.t); break;
     case 'lib-ann-color': libAnnSetColor(d.c); break;
@@ -7723,7 +7727,7 @@ async function noteEdit(lid, key) {
 const LS_LIBLOCAL = 'studyhub.liblocal.v1', LS_LIBGH = 'studyhub.libgh.v1';
 const LIB_GH_MAX = 45 * 1024 * 1024;
 const LIB = { items: [], folders: [], ghItems: [], ghFolders: [], path: '', loaded: false, serverOk: false, serverErr: '', ghSyncing: false, ghAt: 0, ghErr: '', shelf: 'all', q: '' };
-const LR = { id: '', doc: null, box: null, page: 1, numPages: 0, saveT: 0, dirty: false, toc: null, hits: [], hitIdx: -1, searching: false, io: null, ro: null, gen: 0 };
+const LR = { id: '', doc: null, box: null, page: 1, numPages: 0, saveT: 0, dirty: false, toc: null, hits: [], hitIdx: -1, searching: false, io: null, ro: null, gen: 0, dict: '' };
 
 const libHref = id => '#/read/' + String(id).split('/').map(encodeURIComponent).join('/');
 const libGhEnabled = () => !!ghCfg() && !window.STUDYHUB_ONLY_ZH;
@@ -7919,10 +7923,13 @@ function libFlushPos() {
 function libLeave() {
   libFlushPos();
   if (typeof libAnnReset === 'function') libAnnReset();
+  if (typeof langHoverHide === 'function') langHoverHide();
+  if (typeof zhSheetClose === 'function') zhSheetClose();
+  if (typeof deSheetClose === 'function') deSheetClose();
   LR.gen++;
   if (LR.io) { try { LR.io.disconnect(); } catch (e) {} LR.io = null; }
   if (LR.ro) { try { LR.ro.disconnect(); } catch (e) {} LR.ro = null; }
-  LR.doc = null; LR.box = null; LR.id = ''; LR.toc = null; LR.hits = []; LR.hitIdx = -1; LR.searching = false;
+  LR.doc = null; LR.box = null; LR.id = ''; LR.toc = null; LR.hits = []; LR.hitIdx = -1; LR.searching = false; LR.dict = '';
 }
 
 function viewRead(r) {
@@ -8239,6 +8246,7 @@ async function viewReadOpen(id) {
       </div>
       <button class="btn sm ghost mob-hide" data-action="lib-search-toggle" title="Search inside PDF (press /)" aria-label="Search PDF"><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span class="lib-lbl"> Search</span></button>
       <button class="btn sm ghost mob-hide" id="lib-ann-btn" data-action="lib-ann-toggle" title="Annotate with Apple Pencil or typed notes" aria-label="Annotate">${NB_IC.pencil}<span class="lib-lbl"> Annotate</span></button>
+      <button class="btn sm ghost mob-hide" id="lib-dict-btn" data-action="lib-dict-cycle" title="Toggle instant German / Chinese word lookup on PDF text (hover or click)" aria-label="Word lookup">📖<span class="lib-lbl" id="lib-dict-lbl"> Lookup</span></button>
       <div class="lib-pgctl mob-hide">
         <button class="btn sm ghost" data-action="lib-zoom" data-z="-" title="Zoom out" aria-label="Zoom out">−</button>
         <span class="small muted" id="lib-z-lbl" style="min-width:38px;text-align:center">${zPct}%</span>
@@ -8257,6 +8265,14 @@ async function viewReadOpen(id) {
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button class="btn sm" data-action="lib-search-toggle" style="flex:1;justify-content:center"><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> Search</button>
         <button class="btn sm" id="lib-ann-btn-mob" data-action="lib-ann-toggle" style="flex:1;justify-content:center">${NB_IC.pencil} Annotate</button>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span class="small muted">Word lookup</span>
+        <div class="nb-seg" id="lib-dict-mob" style="flex:1;max-width:190px">
+          <button type="button" data-action="lib-dict-set" data-m="" class="on">Off</button>
+          <button type="button" data-action="lib-dict-set" data-m="de">DE</button>
+          <button type="button" data-action="lib-dict-set" data-m="zh">中文</button>
+        </div>
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
         <span class="small muted">Zoom</span>
@@ -8421,6 +8437,7 @@ async function mountReaderPdf(id, src, startPage, gen) {
 
     let scRaf = 0;
     box.addEventListener('scroll', () => {
+      if (typeof langHoverHide === 'function') langHoverHide();
       if (scRaf) return;
       scRaf = requestAnimationFrame(() => {
         scRaf = 0;
@@ -8433,6 +8450,7 @@ async function mountReaderPdf(id, src, startPage, gen) {
         }
       });
     }, { passive: true });
+    libBindDict(box);
 
     // Record initial open if never saved yet (or keep total pages updated)
     const prev = libProgress(id);
@@ -8536,6 +8554,113 @@ function libZoomAction(z) {
   if (LR.box && LR.box._pdfZoom) { LR.box._pdfZoom.step(z); return; }
   const cur = UI.libZoom || 1;
   libSetZoom(z === '0' ? 1 : cur * (z === '+' ? 1.25 : 0.8));
+}
+function libSetDict(mode) {
+  LR.dict = mode === 'de' || mode === 'zh' ? mode : '';
+  if (typeof langHoverHide === 'function') langHoverHide();
+  const st = $('#lib-stage'); if (st) st.classList.toggle('lib-dict-on', !!LR.dict);
+  const btn = $('#lib-dict-btn'), lbl = $('#lib-dict-lbl');
+  if (btn) { btn.classList.toggle('primary', !!LR.dict); btn.classList.toggle('ghost', !LR.dict); }
+  if (lbl) lbl.textContent = LR.dict === 'de' ? ' DE' : LR.dict === 'zh' ? ' 中文' : ' Lookup';
+  $$('#lib-dict-mob button').forEach(b => b.classList.toggle('on', (b.dataset.m || '') === LR.dict));
+  if (LR.dict === 'de') {
+    if (typeof deInit === 'function') deInit();
+    if (typeof deDict === 'function') deDict();
+    toast('German PDF lookup ON — hover or click any word');
+  } else if (LR.dict === 'zh') {
+    if (typeof zhInit === 'function') zhInit();
+    if (typeof zhDict === 'function') zhDict();
+    toast('Chinese PDF lookup ON — hover or click any word');
+  } else {
+    if (typeof zhSheetClose === 'function') zhSheetClose();
+    if (typeof deSheetClose === 'function') deSheetClose();
+  }
+}
+function libDictWordAt(x, y, mode) {
+  let node = null, off = 0;
+  if (document.caretPositionFromPoint) {
+    const pos = document.caretPositionFromPoint(x, y);
+    if (pos) { node = pos.offsetNode; off = pos.offset; }
+  } else if (document.caretRangeFromPoint) {
+    const r = document.caretRangeFromPoint(x, y);
+    if (r) { node = r.startContainer; off = r.startOffset; }
+  }
+  if (!node || node.nodeType !== 3) return null;
+  if (!node.parentElement || !node.parentElement.closest || !node.parentElement.closest('#lib-pdf .textLayer')) return null;
+  const txt = node.nodeValue || '';
+  if (!txt.length) return null;
+  let s = Math.min(off, txt.length - 1), e = s;
+  if (mode === 'de') {
+    const isCh = ch => /[\p{L}ß-]/u.test(ch);
+    if (!isCh(txt[s]) && s > 0 && isCh(txt[s - 1])) s--;
+    if (!isCh(txt[s])) return null;
+    e = s + 1;
+    while (s > 0 && isCh(txt[s - 1])) s--;
+    while (e < txt.length && isCh(txt[e])) e++;
+    while (s < e && txt[s] === '-') s++;
+    while (e > s && txt[e - 1] === '-') e--;
+    if (e - s < 2) return null;
+  } else if (mode === 'zh') {
+    const isHan = ch => /[\u4e00-\u9fff\u3400-\u4dbf]/.test(ch);
+    if (!isHan(txt[s]) && s > 0 && isHan(txt[s - 1])) s--;
+    if (!isHan(txt[s])) return null;
+    let w0 = s, w1 = s + 1;
+    while (w0 > 0 && s - w0 < 6 && isHan(txt[w0 - 1])) w0--;
+    while (w1 < txt.length && w1 - s < 7 && isHan(txt[w1])) w1++;
+    const segs = typeof zhSegment === 'function' ? zhSegment(txt.slice(w0, w1)) : [{ t: txt[s], han: true }];
+    let cur = w0;
+    for (const seg of segs) {
+      const next = cur + seg.t.length;
+      if (s >= cur && s < next) { s = cur; e = next; break; }
+      cur = next;
+    }
+  } else return null;
+  const word = txt.slice(s, e);
+  if (!word) return null;
+  const rng = document.createRange();
+  rng.setStart(node, s); rng.setEnd(node, e);
+  const rect = rng.getBoundingClientRect();
+  if (!rect.width || !rect.height) return null;
+  if (x < rect.left - 10 || x > rect.right + 10 || y < rect.top - 10 || y > rect.bottom + 10) return null;
+  return { word, node, s, e, rect };
+}
+function libBindDict(box) {
+  let lastKey = '';
+  const drawActive = () => typeof LA !== 'undefined' && LA.open && LA.tool !== 'cursor';
+  box.addEventListener('pointermove', ev => {
+    if (ev.pointerType !== 'mouse' || !LR.dict || ev.buttons !== 0 || drawActive() || (box._pdfZoom && box._pdfZoom.isActive())) {
+      if (lastKey) { lastKey = ''; if (typeof langHoverHide === 'function') langHoverHide(); }
+      return;
+    }
+    const hit = libDictWordAt(ev.clientX, ev.clientY, LR.dict);
+    if (!hit) {
+      if (lastKey) { lastKey = ''; if (typeof langHoverHide === 'function') langHoverHide(); }
+      return;
+    }
+    const key = LR.dict + '|' + hit.s + '|' + hit.e + '|' + hit.word;
+    if (key === lastKey) return;
+    lastKey = key;
+    if (typeof langHoverShow !== 'function') return;
+    const html = LR.dict === 'de' ? (typeof deHoverHtml === 'function' ? deHoverHtml(hit.word) : '') : (typeof zhHoverHtml === 'function' ? zhHoverHtml(hit.word) : '');
+    if (html) langHoverShow(html, hit.rect);
+  }, { passive: true });
+  box.addEventListener('pointerleave', () => { lastKey = ''; if (typeof langHoverHide === 'function') langHoverHide(); });
+  box.addEventListener('click', ev => {
+    if (!LR.dict || drawActive()) return;
+    if (ev.target && ev.target.closest && ev.target.closest('a.pdflink,.ann-tbox')) return;
+    const sel = String(window.getSelection ? window.getSelection() : '').trim();
+    let word = '';
+    if (sel && sel.length <= 28 && !/\n/.test(sel)) {
+      word = sel;
+    } else {
+      const hit = libDictWordAt(ev.clientX, ev.clientY, LR.dict);
+      if (hit) word = hit.word;
+    }
+    if (!word) return;
+    if (typeof langHoverHide === 'function') langHoverHide();
+    if (LR.dict === 'de' && typeof deWordSheet === 'function') deWordSheet(word, ev.target);
+    else if (LR.dict === 'zh' && typeof zhWordSheet === 'function') zhWordSheet(word, ev.target);
+  });
 }
 function libToggleMore(force) {
   const pop = $('#lib-more-pop'), btn = $('#lib-more-btn'); if (!pop) return;

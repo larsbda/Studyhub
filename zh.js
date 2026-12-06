@@ -899,6 +899,7 @@ function viewZh(r) {
   zhInit();
   const sub = r.sub || '';
   document.title = 'StudyHub · Chinese';
+  if (sub === 'import' && r.arg) { zhImportClip(r.arg); return; }
   if (sub !== 'read' || !r.arg) ZH.cur = null;
   if (sub === 'play') zhPlay();
   else if (sub === 'compare') zhCompare();
@@ -1108,6 +1109,84 @@ function zhSegment(text, gloss) {
   return out;
 }
 function zhPy(w, gloss) { const c = ZH.bySimp.get(w), g = gloss && gloss[w], d = zhDictGet(w)[0]; return (c && c.py) || (g && g.py) || (d && d.py) || ''; }
+/* ---------- shared instant hover-lookup popover & article-import helpers (used by zh.js, de.js, and PDF reader) ---------- */
+function langHoverShow(html, rect) {
+  let pop = document.getElementById('lang-hpop');
+  if (!pop) {
+    pop = document.createElement('div'); pop.id = 'lang-hpop'; pop.setAttribute('role', 'tooltip');
+    document.body.appendChild(pop);
+  }
+  pop.innerHTML = html;
+  pop.hidden = false;
+  const pw = pop.offsetWidth || 260, ph = pop.offsetHeight || 56;
+  const left = Math.max(8, Math.min(window.innerWidth - pw - 8, rect.left + rect.width * 0.5 - pw * 0.5));
+  const above = rect.top - ph - 8;
+  const top = above >= 8 ? above : Math.min(window.innerHeight - ph - 8, rect.bottom + 8);
+  pop.style.left = Math.round(left) + 'px';
+  pop.style.top = Math.round(top) + 'px';
+}
+function langHoverHide() {
+  const pop = document.getElementById('lang-hpop');
+  if (pop) pop.hidden = true;
+}
+function langBookmarkletCode() {
+  const base = (location.origin && location.origin !== 'null' ? location.origin + location.pathname : 'https://larsbda.github.io/Studyhub/').replace(/#.*$/, '');
+  const fn = `(()=>{const B=${JSON.stringify(base)};let t=String(window.getSelection()||'').trim();if(!t){const r=document.querySelector('article,[role="main"],main')||document.body,c=r.cloneNode(true);c.querySelectorAll('script,style,nav,header,footer,aside,form,noscript,svg,button,figcaption').forEach(e=>e.remove());const ps=[...c.querySelectorAll('p,h1,h2,h3,blockquote')].map(e=>(e.innerText||e.textContent||'').replace(/\\s+/g,' ').trim()).filter(s=>s.length>=16||/[\\u4e00-\\u9fff]{6}/.test(s));t=ps.length>=2?ps.join('\\n\\n'):(c.innerText||'').trim()}if(!t){alert('No article text found on this page');return}t=t.slice(0,24000);const h=(t.match(/[\\u4e00-\\u9fff]/g)||[]).length,lg=h>=20&&h/Math.max(1,t.replace(/\\s/g,'').length)>0.12?'zh':'de';window.open(B+'#/'+lg+'/import/'+encodeURIComponent(JSON.stringify({t:(document.title||'').slice(0,140),u:location.href,p:t})),'_blank')})()`;
+  return 'javascript:' + fn;
+}
+function langBookmarkletBlock(attr) {
+  const href = langBookmarkletCode();
+  return `<details class="lang-bm-box"><summary class="small muted">1-click Bookmarklet for any news site (Mac &amp; iPad)</summary>
+    <p class="small muted" style="margin:6px 0 8px">Drag this button to your bookmarks bar (or copy it on iPad). Click it on any Chinese or German news article — even paywalled ones — to open it straight in StudyHub's instant reader.</p>
+    <div class="row" style="gap:8px;align-items:center">
+      <a class="btn sm primary" href="${esc(href)}" onclick="event.preventDefault();toast('Drag this button to your bookmarks bar, or click Copy bookmarklet')">📌 Read in StudyHub</a>
+      <button class="btn sm ghost" ${attr}="copy-bm">Copy bookmarklet</button>
+    </div></details>`;
+}
+async function langFetchArticle(url) {
+  const r = await fetch('/read-api/fetch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url }) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+  return j;
+}
+function zhHoverHtml(w) {
+  const c = ZH.bySimp.get(w), g = ZH.cur && ZH.cur.glossary && ZH.cur.glossary[w], d = zhDictGet(w);
+  const py = (c && c.py) || (g && g.py) || (d[0] && d[0].py) || '';
+  const def = (g && g.en) || (c && zhShort(c.def)) || (d[0] && d[0].def) || (ZH.dict ? 'Not in deck or dictionary' : 'Loading dictionary…');
+  const tag = c ? (zhWeak(c) !== null && zhWeak(c) >= ZH_WEAK ? '<span class="pill zh-weak">weak</span>' : '<span class="pill">deck</span>') : '';
+  return `<div class="lang-hp-hd"><span lang="zh" style="font-size:1.15rem">${esc(w)}</span>${py ? `<span class="zh-pyc">${esc(py)}</span>` : ''}${tag}</div><div class="lang-hp-def">${esc(def)}</div>`;
+}
+function zhSaveOpenText(t) {
+  t.id = t.id || 'p-' + Date.now().toString(36); t.created = t.created || Date.now();
+  const z = zhP(); z.texts[t.id] = Object.assign({}, t, { t: Date.now() });
+  // keep at most 30 pasted/imported texts in the synced progress
+  zhLive(z.texts).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).slice(30).forEach(([id]) => { z.texts[id] = { t: Date.now(), del: true }; });
+  saveP(); go('#/zh/read/' + encodeURIComponent(t.id));
+}
+function zhImportClip(rawArg) {
+  try {
+    const o = JSON.parse(rawArg);
+    const ps = Array.isArray(o.paragraphs) ? o.paragraphs : String(o.p || '').split(/\n\s*\n|\n/).map(s => s.trim()).filter(Boolean);
+    if (!ps.length) throw new Error('empty');
+    const title = (o.t || [...ps[0]].slice(0, 14).join('')).trim();
+    const t = { title, url: o.u || '', paragraphs: ps.map(x => typeof x === 'string' ? { zh: x } : x) };
+    zhSaveOpenText(t);
+    toast('Article opened in Chinese reader');
+  } catch (e) { toast('Could not import that article'); go('#/zh/read'); }
+}
+async function zhFetchUrl() {
+  const inp = $('#zh-url'), btn = $('[data-zh="fetch-url"]');
+  const url = (inp && inp.value || '').trim();
+  if (!url) { toast('Paste an article URL first'); return; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Fetching…'; }
+  try {
+    const j = await langFetchArticle(url);
+    zhSaveOpenText({ title: j.title, url: j.url, paragraphs: j.paragraphs.map(zh => ({ zh })) });
+    toast('Article loaded');
+  } catch (e) { toast('Could not fetch URL: ' + e.message); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = 'Fetch article'; } }
+}
+
 function zhReadText(id) {
   const t = zhTexts().find(x => x.id === id);
   if (!t) { main.innerHTML = `<div class="crumbs"><a href="#/zh/read">← Reader</a></div><div class="card">That text is not here${zhServed() ? '' : ' - texts written by Claude Code show up when StudyHub runs through Start StudyHub, or after python3 build.py'}.</div>`; return; }
@@ -1124,17 +1203,19 @@ function zhReadText(id) {
     }).join('');
     return `<div class="zh-para"><p lang="zh">${toks}</p>${p.en ? `<p class="zh-en ${UI.zhShowEn ? 'on' : ''}" id="zh-en-${i}">${esc(p.en)}</p><button class="btn sm ghost zh-enb" data-zh="para-en" data-i="${i}">${UI.zhShowEn ? 'Hide' : 'English'}</button>` : ''}</div>`;
   };
+  const safeUrl = t.url && /^https?:\/\//i.test(t.url) ? t.url : '';
   main.innerHTML = `<div class="crumbs"><a href="#/zh/read">← Reader</a></div>
     <div class="zh-read">
-      <h1 lang="zh" style="margin-bottom:4px">${esc(t.title || 'Text')}</h1>${t.titleEn ? `<div class="muted">${esc(t.titleEn)}</div>` : ''}
+      <h1 lang="zh" style="margin-bottom:4px">${esc(t.title || 'Text')}</h1>${t.titleEn ? `<div class="muted">${esc(t.titleEn)}</div>` : ''}${safeUrl ? `<div class="small muted"><a href="${esc(safeUrl)}" target="_blank" rel="noopener">Original article ↗</a></div>` : ''}
       <div class="row small" style="margin:12px 0">
         <label><input type="checkbox" data-zc="ruby" ${UI.zhRuby ? 'checked' : ''}> Pinyin</label>
         <label><input type="checkbox" data-zc="showen" ${UI.zhShowEn ? 'checked' : ''}> English</label>
+        <label class="mob-hide" title="Show instant definition when hovering over words (click for full details &amp; audio)"><input type="checkbox" data-zc="hover" ${UI.zhHover ? 'checked' : ''}> Hover lookup</label>
         ${deckTargets.length ? `<button class="btn sm primary" data-zh="drill-text">Drill the ${deckTargets.length} target word${deckTargets.length === 1 ? '' : 's'}</button>` : ''}
         <button class="btn sm ghost" data-zh="text-del" data-id="${esc(t.id)}">Delete text</button></div>
       ${targets.size ? `<div class="small muted" style="margin-bottom:10px">Target words (highlighted): <span lang="zh">${[...targets].map(esc).join(' ')}</span>${missing.length ? ` · <span class="zh-bad">not in the text: <span lang="zh">${missing.map(esc).join(' ')}</span></span>` : ''}</div>` : ''}
       <div class="card zh-text">${t.paragraphs.map(para).join('')}</div>
-      <p class="small muted">Tap any word for pinyin and meaning. Underlined words are in your deck${ZH.dict ? '' : '; other words get a meaning once the dictionary is loaded (Start StudyHub)'}.</p></div>`;
+      <p class="small muted">${UI.zhHover ? 'Hover any word for instant pinyin &amp; meaning, or click for full details &amp; audio.' : 'Tap any word for pinyin and meaning.'} Underlined words are in your deck${ZH.dict ? '' : '; other words get a meaning once the dictionary is loaded (Start StudyHub)'}.</p></div>`;
 }
 function zhReader() {
   const g = Object.assign({ source: 'weak', n: 12, len: 'medium', style: 'story', topic: '' }, UI.zhGen || {});
@@ -1155,10 +1236,12 @@ function zhReader() {
         <div class="row" style="margin-top:12px"><button class="btn primary" data-zh="gen-copy">Copy prompt for Claude Code</button><span class="small muted" id="zh-gen-status">${ZH.pending ? 'Waiting for Claude Code to write the text…' : ''}</span></div>
         <textarea id="zh-prompt" class="zh-in zh-prompt" readonly ${ZH.prompt ? '' : 'hidden'}>${esc(ZH.prompt)}</textarea>
       </div>
-      <div class="card"><h3 style="margin-top:0">Paste a text</h3>
-        <p class="small muted" style="margin-top:-4px">Any Chinese text, or the JSON Claude replied with.</p>
-        <textarea id="zh-paste" class="zh-in" lang="zh" rows="6" style="width:100%" placeholder="粘贴中文…"></textarea>
-        <div class="row" style="margin-top:8px"><button class="btn" data-zh="paste-open">Open in reader</button></div></div>
+      <div class="card"><h3 style="margin-top:0">Read an article or paste text</h3>
+        ${zhServed() ? `<div class="row" style="gap:6px;margin-bottom:8px"><input id="zh-url" type="url" class="zh-in" style="flex:1;min-width:0" placeholder="https://… (paste news article URL)"><button class="btn sm" data-zh="fetch-url">Fetch article</button></div>` : ''}
+        <p class="small muted" style="margin:0 0 6px">Paste any Chinese news article or text (or Claude's JSON).</p>
+        <textarea id="zh-paste" class="zh-in" lang="zh" rows="5" style="width:100%" placeholder="粘贴中文…"></textarea>
+        <div class="row" style="margin-top:8px"><button class="btn" data-zh="paste-open">Open in reader</button></div>
+        ${langBookmarkletBlock('data-zh')}</div>
     </div>
     <h3 style="margin-top:22px">Texts</h3>
     ${texts.length ? `<div class="zh-texts">${texts.map(t => `<a class="card zh-link" href="#/zh/read/${encodeURIComponent(t.id)}"><b lang="zh">${esc(t.title || 'Text')}</b>${t.titleEn ? ` <span class="muted small">${esc(t.titleEn)}</span>` : ''}<div class="small muted">${t.created ? new Date(t.created).toLocaleDateString() : ''}${(t.targets || []).length ? ` · ${t.targets.length} target words` : ''}</div></a>`).join('')}</div>` : '<p class="muted">No texts yet.</p>'}`;
@@ -1294,11 +1377,7 @@ function zhPasteOpen() {
     const ps = raw.split(/\n\s*\n|\n/).map(s => s.trim()).filter(Boolean);
     t = { title: [...ps[0]].slice(0, 12).join(''), paragraphs: ps.map(zh => ({ zh })) };
   }
-  t.id = t.id || 'p-' + Date.now().toString(36); t.created = t.created || Date.now();
-  const z = zhP(); z.texts[t.id] = Object.assign({}, t, { t: Date.now() });
-  // keep at most 30 pasted texts in the synced progress
-  zhLive(z.texts).sort((a, b) => (b[1].t || 0) - (a[1].t || 0)).slice(30).forEach(([id]) => { z.texts[id] = { t: Date.now(), del: true }; });
-  saveP(); go('#/zh/read/' + encodeURIComponent(t.id));
+  zhSaveOpenText(t);
 }
 async function zhImport(file) {
   if (!file) return;
@@ -1364,7 +1443,7 @@ function zhAct(el, ev) {
       UI.zhCats = (UI.zhCats || []).filter(x => !covered(x)).concat(add); ZH.lastTick = null; saveUI(); zhTreeRedraw(); toast(`Ticked ${zhCatName(d.p)} and up (${add.length} folders)`); break; }
     case 'cat-open': { const o = zhCatOpen(zhCatData().kids); o.has(d.p) ? o.delete(d.p) : o.add(d.p); UI.zhOpen = [...o]; saveUI(); zhTreeRedraw(); break; }
     case 'char': ev.stopPropagation(); if (zhSheetIs('c:' + d.c, el)) zhSheetClose(); else { zhCharSheet(d.c, el, d.w); zhSheetMark('c:' + d.c, el); } break;
-    case 'word': { const k = 'w:' + (d.id || d.w); if (zhSheetIs(k, el)) zhSheetClose(); else { zhWordSheet(d.w, el, d.id); zhSheetMark(k, el); } break; }
+    case 'word': { langHoverHide(); const k = 'w:' + (d.id || d.w); if (zhSheetIs(k, el)) zhSheetClose(); else { zhWordSheet(d.w, el, d.id); zhSheetMark(k, el); } break; }
     case 'sheet-close': zhSheetClose(); break;
     case 'speak': ev.stopPropagation(); zhSpeak(d.w); break;
     case 'full': { const f = $('#zh-sheet .zh-full'); if (f) { f.hidden = !f.hidden; el.textContent = f.hidden ? 'Definition' : 'Less'; } break; }
@@ -1393,6 +1472,8 @@ function zhAct(el, ev) {
       zhCopy(b.prompt).then(ok => { toast(ok ? 'Prompt copied - paste it into Claude Code' : 'Select the prompt below and copy it'); });
       zhWatch(b.id); const st = $('#zh-gen-status'); if (st) st.textContent = zhServed() ? 'Waiting for Claude Code to write the text… it opens here by itself.' : 'When Claude Code is done, run python3 build.py and reload.'; break; }
     case 'paste-open': zhPasteOpen(); break;
+    case 'fetch-url': zhFetchUrl(); break;
+    case 'copy-bm': zhCopy(langBookmarkletCode()).then(ok => toast(ok ? 'Bookmarklet copied — create a bookmark and paste it as the URL' : 'Could not copy bookmarklet')); break;
   }
 }
 document.addEventListener('change', ev => {
@@ -1418,6 +1499,7 @@ document.addEventListener('change', ev => {
       UI.zhCats = sel; saveUI(); zhTreeRedraw(); return; }
     case 'ruby': UI.zhRuby = el.checked; saveUI(); zhRedraw(); return;
     case 'showen': UI.zhShowEn = el.checked; saveUI(); zhRedraw(); return;
+    case 'hover': UI.zhHover = el.checked; saveUI(); langHoverHide(); zhRedraw(); return;
     case 'import': zhImport(el.files[0]); return;
     case 'gen-source': gen('source', el.value); return;
     case 'gen-n': gen('n', Math.max(3, Math.min(60, +el.value || 12))); return;
@@ -1430,6 +1512,7 @@ document.addEventListener('change', ev => {
 document.addEventListener('input', ev => { const el = ev.target; if (el.dataset && el.dataset.zc === 'weakmin') { const s = $('#zh-wm'); if (s) s.textContent = Math.round(el.value * 100) + '%'; } });
 document.addEventListener('keydown', ev => {
   const sh = document.getElementById('zh-sheet');
+  if (ev.key === 'Enter' && ev.target.id === 'zh-url') { ev.preventDefault(); zhFetchUrl(); return; }
   if (ev.key === 'Escape' && sh && !sh.hidden) { zhSheetClose(); return; }
   if (ev.key === 'Enter' && ev.target.id === 'zh-type') { ev.preventDefault(); zhTypeCheck(); return; }
   if (ZQ && /^#\/zh\/quiz/.test(location.hash) && ev.key === 'Enter' && ZQ.pick !== null) { ev.preventDefault(); ZQ.i++; ZQ.pick = null; zhQuiz(); return; }
@@ -1446,7 +1529,21 @@ document.addEventListener('keydown', ev => {
   else if (undoKey && zhCanUndo()) { ev.preventDefault(); zhUndo(); }
   else if (ev.key.toLowerCase() === 's') { const c = ZH.byId.get(ZS.ids[ZS.i]); if (c) zhSpeak(c.s); }
 });
-window.addEventListener('hashchange', () => zhSheetClose());
+window.addEventListener('hashchange', () => { zhSheetClose(); langHoverHide(); });
+window.addEventListener('scroll', () => langHoverHide(), { passive: true });
+document.addEventListener('pointerover', ev => {
+  if (ev.pointerType !== 'mouse' || !UI.zhHover) return;
+  const el = ev.target && ev.target.closest && ev.target.closest('.zh-text .zw[data-zh="word"]');
+  if (!el) return;
+  langHoverShow(zhHoverHtml(el.dataset.w), el.getBoundingClientRect());
+});
+document.addEventListener('pointerout', ev => {
+  if (ev.pointerType !== 'mouse') return;
+  const el = ev.target && ev.target.closest && ev.target.closest('.zh-text .zw[data-zh="word"]');
+  if (!el) return;
+  const rel = ev.relatedTarget && ev.relatedTarget.closest && ev.relatedTarget.closest('.zh-text .zw[data-zh="word"]');
+  if (rel !== el) langHoverHide();
+});
 // on the Mac: pick up new reading texts soon after StudyHub opens, so they sync to the phone without visiting the Reader
 window.addEventListener('load', () => setTimeout(() => { if (zhServed() && !window.STUDYHUB_STATIC) { zhInit(); zhLoad(); } }, 4000));
 
@@ -1497,6 +1594,10 @@ window.addEventListener('load', () => setTimeout(() => { if (zhServed() && !wind
 .zh-chart-x{display:flex;justify-content:space-between;margin-top:4px}
 .zh-chart-table summary{cursor:pointer;margin-top:6px}.zh-chart-table table{border-collapse:collapse;margin-top:4px}.zh-chart-table td{padding:2px 12px 2px 0}
 #zh-tip{position:fixed;z-index:90;background:var(--text);color:var(--bg);font-size:.8rem;padding:4px 8px;border-radius:6px;pointer-events:none;white-space:nowrap}#zh-tip[hidden]{display:none}
+#lang-hpop{position:fixed;z-index:88;max-width:min(360px,90vw);background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:11px;padding:8px 12px;box-shadow:0 8px 26px rgba(0,0,0,.18);pointer-events:none;font-size:.9rem;line-height:1.4}#lang-hpop[hidden]{display:none}
+.lang-hp-hd{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-weight:600;margin-bottom:2px}
+.lang-hp-def{font-size:.86rem;color:var(--text);overflow-wrap:anywhere}
+.lang-bm-box{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}.lang-bm-box summary{cursor:pointer}
 .zh-srow{display:grid;grid-template-columns:minmax(0,2fr) 60px minmax(110px,1.2fr) minmax(0,1.3fr) 60px 50px;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--border);font-size:.9rem}
 .zh-shead{border-top:0}.zh-srow.d1 .zh-sname{padding-left:18px}.zh-srow.d2 .zh-sname{padding-left:36px}.zh-srow.d0{font-weight:700}
 .zh-sgroup>summary{list-style:none;cursor:pointer}.zh-sgroup>summary::-webkit-details-marker{display:none}
