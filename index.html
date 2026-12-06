@@ -343,15 +343,18 @@ main.wide{max-width:none}
 body.resizing{cursor:col-resize;user-select:none}
 body.resizing .pdfframe,body.resizing .pdfjs{pointer-events:none}
 .side-btn{display:inline-flex}
-body.top-hidden .topbar{display:none}
+body.top-hidden .topbar{position:fixed;top:0;left:0;right:0;z-index:44;transform:translateY(-106%);opacity:0;visibility:hidden;pointer-events:none;box-shadow:0 6px 24px rgba(0,0,0,.14);transition:transform .2s cubic-bezier(.22,1,.36,1),opacity .18s ease,visibility 0s linear .2s}
+@media (min-width:901px){body.top-hidden:not(.side-hidden) .topbar{left:var(--sidebar)}}
+body.top-hidden.top-peek .topbar{transform:none;opacity:1;visibility:visible;pointer-events:auto;transition:transform .2s cubic-bezier(.22,1,.36,1),opacity .18s ease,visibility 0s}
+body.top-hidden .topbar [data-action="toggle-top"]{transform:rotate(180deg)}
 /* with the top bar hidden, viewers and editors use the space it freed (about 58px) */
 body.top-hidden .pdfjs,body.top-hidden .pdfframe,body.top-hidden .split-handle{height:calc(100vh - 92px)}
 body.top-hidden .tex-pdf .pdfframe,body.top-hidden .tex-pdf .pdfjs,body.top-hidden .tex-src .CodeMirror,body.top-hidden .tex-handle{height:calc(100vh - 152px)}
 @media (min-width:1250px){.sl-main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;align-items:start}.sl-main .sl-notes{margin-top:0!important;position:sticky;top:76px}.sl-main .sl-notes textarea.answer-input{height:calc(100vh - 360px);min-height:340px;resize:none;font-size:.95rem;line-height:1.55}body.top-hidden .sl-main .sl-notes textarea.answer-input{height:calc(100vh - 302px)}}
 body.top-hidden .pdfpane,body.top-hidden .split-handle,body.top-hidden .tex-handle{top:8px}@media (min-width:1101px){.pdfpane .pdfjs,.pdfpane .pdfframe{height:calc(100vh - 182px)}body.top-hidden .pdfpane .pdfjs,body.top-hidden .pdfpane .pdfframe{height:calc(100vh - 124px)}}
 body.top-hidden .xsec{scroll-margin-top:20px}body.top-hidden .stepper{scroll-margin-top:12px}body.top-hidden .sl-main .sl-notes{top:18px}
-body.top-hidden .sl-frame{height:calc(100vh - 272px)}body.top-hidden .sl-list{max-height:calc(100vh - 132px);top:18px}.top-show{display:none;position:fixed;top:0;right:24px;z-index:40;border-radius:0 0 10px 10px;padding:2px 12px;font-size:.8rem;border:1px solid var(--border);border-top:0;background:var(--surface);color:var(--muted);cursor:pointer;opacity:.6}.top-show:hover{opacity:1}body.top-hidden .top-show{display:block}.top-show.side-show{right:128px}@media (max-width:900px){.top-show.side-show{display:none!important}}@media print{.top-show{display:none!important}}
-@media (min-width:901px){body.side-hidden .app{grid-template-columns:minmax(0,1fr)}body.side-hidden .sidebar{display:none}}
+body.top-hidden .sl-frame{height:calc(100vh - 272px)}body.top-hidden .sl-list{max-height:calc(100vh - 132px);top:18px}.top-show{display:none;position:fixed;top:0;right:24px;z-index:40;border-radius:0 0 10px 10px;padding:2px 12px;font-size:.8rem;border:1px solid var(--border);border-top:0;background:var(--surface);color:var(--muted);cursor:pointer;opacity:.6;transition:opacity .15s}.top-show:hover{opacity:1}body.top-hidden .top-show{display:block}body.top-peek .top-show{opacity:0;pointer-events:none}.top-show.side-show{right:128px}@media (max-width:900px){.top-show.side-show{display:none!important}}@media print{.top-show{display:none!important}}
+@media (min-width:901px){body.side-hidden .app{grid-template-columns:minmax(0,1fr)}body.side-hidden .sidebar{position:fixed;left:0;top:0;bottom:0;width:var(--sidebar);z-index:46;transform:translateX(-104%);opacity:0;visibility:hidden;pointer-events:none;box-shadow:0 8px 32px rgba(0,0,0,.18);transition:transform .2s cubic-bezier(.22,1,.36,1),opacity .18s ease,visibility 0s linear .2s}body.side-hidden.side-peek .sidebar{transform:none;opacity:1;visibility:visible;pointer-events:auto;transition:transform .2s cubic-bezier(.22,1,.36,1),opacity .18s ease,visibility 0s}}
 .pdfpane{position:sticky;top:64px}
 .pdfpane.unpinned .pdfframe,.pdfpane.unpinned .pdfjs{pointer-events:none}
 .pdfjs{position:relative;height:calc(100vh - 150px);min-height:420px;overflow:auto;-webkit-overflow-scrolling:touch;border:1px solid var(--border);border-radius:12px;background:#525659;padding:0;color:#fff;touch-action:pan-x pan-y;overscroll-behavior:contain}
@@ -1777,10 +1780,147 @@ function applySplit(f) {
   UI.split = Math.min(0.8, Math.max(0.2, f));
   const s = $('.split'); if (s) s.setAttribute('style', splitStyle());
 }
-function toggleSidebar() { UI.side = !UI.side; document.body.classList.toggle('side-hidden', UI.side); saveUI(); }
+/* Edge-hover peek for hidden sidebar (left edge) and hidden topbar (top edge).
+   Reveals as a floating overlay without shifting layout, stays open while pointer/input focus is inside, hides when cursor moves away. */
+const PEEK = { sideIn: 0, sideOut: 0, topIn: 0, topOut: 0, coolSide: 0, coolTop: 0, lastX: -1, lastY: -1 };
+function peekSet(which, on) {
+  const cls = which === 'side' ? 'side-peek' : 'top-peek';
+  document.body.classList.toggle(cls, !!on);
+  if (!on) {
+    const el = which === 'side' ? document.getElementById('sidebar') : document.querySelector('.topbar');
+    if (el && document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
+  }
+}
+function peekClear(which) {
+  if (!which || which === 'side') { clearTimeout(PEEK.sideIn); clearTimeout(PEEK.sideOut); PEEK.sideIn = PEEK.sideOut = 0; peekSet('side', false); }
+  if (!which || which === 'top') { clearTimeout(PEEK.topIn); clearTimeout(PEEK.topOut); PEEK.topIn = PEEK.topOut = 0; peekSet('top', false); }
+}
+function toggleSidebar() { UI.side = !UI.side; document.body.classList.toggle('side-hidden', UI.side); peekClear('side'); if (UI.side) PEEK.coolSide = Date.now() + 500; saveUI(); }
 document.body.classList.toggle('side-hidden', !!UI.side);
-function toggleTop() { UI.top = !UI.top; document.body.classList.toggle('top-hidden', UI.top); saveUI(); }
+function toggleTop() { UI.top = !UI.top; document.body.classList.toggle('top-hidden', UI.top); peekClear('top'); if (UI.top) PEEK.coolTop = Date.now() + 500; saveUI(); }
 document.body.classList.toggle('top-hidden', !!UI.top);
+(() => {
+  const EDGE_SIDE = 14, EDGE_TOP = 12, PAD = 10, SHOW_MS = 160, HIDE_MS = 220;
+  const sb = () => document.getElementById('sidebar'), tb = () => document.querySelector('.topbar');
+  const inRect = (el, x, y, pad) => {
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+  };
+  const hasInputFocus = el => {
+    const a = document.activeElement;
+    return !!(el && a && el.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable));
+  };
+  const scheduleHide = which => {
+    const outKey = which === 'side' ? 'sideOut' : 'topOut';
+    const el = which === 'side' ? sb() : tb();
+    if (PEEK[outKey]) return;
+    PEEK[outKey] = setTimeout(() => {
+      PEEK[outKey] = 0;
+      if (hasInputFocus(el)) return;
+      peekSet(which, false);
+    }, HIDE_MS);
+  };
+  window.addEventListener('pointermove', e => {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    const x = e.clientX, y = e.clientY;
+    PEEK.lastX = x; PEEK.lastY = y;
+    const dragging = e.buttons !== 0 || document.body.classList.contains('resizing');
+    const now = Date.now();
+
+    if (document.body.classList.contains('side-hidden') && window.innerWidth > 900) {
+      const shown = document.body.classList.contains('side-peek');
+      const inTopPeek = document.body.classList.contains('top-peek') && inRect(tb(), x, y, 0);
+      const nearEdge = !dragging && !inTopPeek && x <= EDGE_SIDE && now >= PEEK.coolSide;
+      const onBar = shown && inRect(sb(), x, y, PAD);
+      if (shown) {
+        if (onBar || nearEdge) { clearTimeout(PEEK.sideOut); PEEK.sideOut = 0; }
+        else if (!hasInputFocus(sb())) scheduleHide('side');
+      } else if (nearEdge) {
+        if (!PEEK.sideIn) PEEK.sideIn = setTimeout(() => {
+          PEEK.sideIn = 0;
+          if (document.body.classList.contains('side-hidden') && window.innerWidth > 900 && PEEK.lastX >= 0 && PEEK.lastX <= EDGE_SIDE) {
+            peekSet('side', true);
+          }
+        }, SHOW_MS);
+      } else if (PEEK.sideIn) {
+        clearTimeout(PEEK.sideIn); PEEK.sideIn = 0;
+      }
+    } else if (document.body.classList.contains('side-peek')) {
+      peekClear('side');
+    }
+
+    const phoneViewer = document.body.classList.contains('viewer-mode') && window.innerWidth <= 600;
+    if (document.body.classList.contains('top-hidden') && !phoneViewer) {
+      const shown = document.body.classList.contains('top-peek');
+      const sidePinned = !document.body.classList.contains('side-hidden') && window.innerWidth > 900;
+      const minX = sidePinned && sb() ? sb().offsetWidth : 0;
+      const inSidePeek = document.body.classList.contains('side-peek') && inRect(sb(), x, y, 0);
+      const nearEdge = !dragging && !inSidePeek && y <= EDGE_TOP && x >= minX && now >= PEEK.coolTop;
+      const onBar = shown && inRect(tb(), x, y, PAD);
+      if (shown) {
+        if (onBar || nearEdge) { clearTimeout(PEEK.topOut); PEEK.topOut = 0; }
+        else if (!hasInputFocus(tb())) scheduleHide('top');
+      } else if (nearEdge) {
+        if (!PEEK.topIn) PEEK.topIn = setTimeout(() => {
+          PEEK.topIn = 0;
+          if (document.body.classList.contains('top-hidden') && PEEK.lastY >= 0 && PEEK.lastY <= EDGE_TOP) {
+            peekSet('top', true);
+          }
+        }, SHOW_MS);
+      } else if (PEEK.topIn) {
+        clearTimeout(PEEK.topIn); PEEK.topIn = 0;
+      }
+    } else if (document.body.classList.contains('top-peek')) {
+      peekClear('top');
+    }
+  }, { passive: true });
+
+  document.documentElement.addEventListener('pointerleave', e => {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    PEEK.lastX = -1; PEEK.lastY = -1;
+    clearTimeout(PEEK.sideIn); PEEK.sideIn = 0;
+    clearTimeout(PEEK.topIn); PEEK.topIn = 0;
+    if (document.body.classList.contains('side-peek') && !hasInputFocus(sb())) scheduleHide('side');
+    if (document.body.classList.contains('top-peek') && !hasInputFocus(tb())) scheduleHide('top');
+  });
+
+  const bindBar = (el, which) => {
+    if (!el) return;
+    const peekCls = which === 'side' ? 'side-peek' : 'top-peek';
+    const hiddenCls = which === 'side' ? 'side-hidden' : 'top-hidden';
+    const outKey = which === 'side' ? 'sideOut' : 'topOut';
+    el.addEventListener('pointerenter', e => {
+      if (e.pointerType && e.pointerType !== 'mouse') return;
+      clearTimeout(PEEK[outKey]); PEEK[outKey] = 0;
+    });
+    el.addEventListener('pointerleave', e => {
+      if (e.pointerType && e.pointerType !== 'mouse') return;
+      if (document.body.classList.contains(peekCls) && !hasInputFocus(el)) scheduleHide(which);
+    });
+    el.addEventListener('focusin', () => {
+      if (document.body.classList.contains(hiddenCls) && hasInputFocus(el)) {
+        clearTimeout(PEEK[outKey]); PEEK[outKey] = 0;
+        peekSet(which, true);
+      }
+    });
+    el.addEventListener('focusout', () => {
+      setTimeout(() => {
+        if (hasInputFocus(el)) return;
+        const onBar = PEEK.lastX >= 0 && inRect(el, PEEK.lastX, PEEK.lastY, PAD);
+        if (!onBar && document.body.classList.contains(peekCls)) scheduleHide(which);
+      }, 0);
+    });
+  };
+  bindBar(sb(), 'side');
+  bindBar(tb(), 'top');
+
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (document.body.classList.contains('top-peek') && hasInputFocus(tb())) peekClear('top');
+    else if (document.body.classList.contains('side-peek') && hasInputFocus(sb())) peekClear('side');
+  });
+})();
 /* midterm scope: which lectures of a course are on the midterm (kept in progress so it exports with it) */
 const midSet = C => { const m = (P.mid || {})[C.id]; return m && m.length ? new Set(m) : null; };
 const midLecs = C => { const m = midSet(C); return m ? C.lectures.filter(l => m.has(l.slug)) : []; };
@@ -3580,9 +3720,10 @@ function xPaneIntoView() {
 }
 // Put a notes section at the top of where it is read: inside the notes pane when that scrolls on its own (wide screen with
 // slides; the pane itself is first brought fully on screen), otherwise in the page just below the sticky top bar.
+const topBarH = () => document.body.classList.contains('top-hidden') ? 0 : (($('.topbar') || { offsetHeight: 0 }).offsetHeight);
 function xScrollTo(el, smooth) {
   const behavior = smooth && !matchMedia('(prefers-reduced-motion: reduce)').matches ? 'smooth' : 'instant';
-  const bar = ($('.topbar') || { offsetHeight: 0 }).offsetHeight, sp = scrollParentOf(el);
+  const bar = topBarH(), sp = scrollParentOf(el);
   if (sp) {
     const pr = sp.getBoundingClientRect();
     if (pr.top < bar || pr.bottom > innerHeight) window.scrollBy({ top: pr.top - bar - 8, behavior: 'instant' });
@@ -3635,7 +3776,7 @@ let xNavRaf = 0;
    (figures loading, "Preparing Python…" lines); Safari does not, so the notes do it themselves: remember the first block at
    the top of the view and, whenever the notes change size, scroll by however much that block moved. */
 const XANCHOR = { el: null, top: 0, md: null, ro: null, raf: 0 };
-function xViewTop(sp) { return sp ? sp.getBoundingClientRect().top : ($('.topbar') || { offsetHeight: 0 }).offsetHeight; }
+function xViewTop(sp) { return sp ? sp.getBoundingClientRect().top : topBarH(); }
 function xAnchorPos(el) { const sp = scrollParentOf(el); return window.scrollY + (sp ? sp.scrollTop : 0); }
 function xAnchorSave() {
   const md = XANCHOR.md; if (!md || !md.isConnected) { XANCHOR.el = null; return; }
@@ -5837,6 +5978,7 @@ document.addEventListener('keydown', ev => {
   if (ev.key === '/' && !typing) {
     ev.preventDefault();
     if ($('#lib-pdf')) { libToggleSearch(true); return; }
+    if (document.body.classList.contains('top-hidden')) peekSet('top', true);
     $('#search').focus(); return;
   }
   if ($('#lib-pdf') && !typing && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
