@@ -132,6 +132,10 @@ body.resizing .tex-src{user-select:none}
 .tex-src .CodeMirror{height:calc(100vh - 210px);min-height:420px;border:1px solid var(--border);border-radius:12px;font-size:13.5px}
 .tex-pdf .pdfframe,.tex-pdf .pdfjs{height:calc(100vh - 210px)}
 .tex-src .CodeMirror-scroll{overscroll-behavior:contain}
+.tex-sync-flash{background:rgba(245,158,11,.36);border-radius:3px}
+.tex-sync-line{background:rgba(245,158,11,.13)!important}
+html.dark .tex-sync-flash{background:rgba(251,191,36,.32)}
+html.dark .tex-sync-line{background:rgba(251,191,36,.12)!important}
 html.dark .tex-pdf .pdfframe,html.dark .tex-pdf .pdfjs .pg canvas{filter:invert(.92) hue-rotate(180deg)}
 html.dark .tex-pdf .pdfjs{background:#1b1d22}
 html.dark .tex-pdf .pdfjs .pg{background:#141414}
@@ -6667,6 +6671,7 @@ function docLeave() {          // called on every navigation: save pending text,
   if (PV.timer) { clearInterval(PV.timer); PV.timer = 0; }
   if (SLIDES.dirty && slDoc()) slSave();
   if (TEX.cm) { if (TEX.dirty && !TEX.conflict) texSave(); TEX.cm = null; }
+  texClearSyncFlash();
   texClearPdfUrl();
   if (!DOC.ed) return;
   if (DOC.dirty && !DOC.conflict) docSave();
@@ -7466,6 +7471,7 @@ async function texSwapPdfJs(oldBox, src, prevTop, prevLeft, gen) {
     }
   }
 }
+const texUsePdfJs = () => PDFJS_MODE || /^https?:$/.test(location.protocol);
 function texPreview(url) {
   const box = $('#tex-pdf'), o = $('#tex-open'); if (!box) return;
   const gen = ++TEX._previewGen;
@@ -7478,12 +7484,15 @@ function texPreview(url) {
   }
   const src = /^blob:/.test(url) ? url : (url + '?t=' + Date.now());
   if (o) { o.href = src; o.hidden = false; }
-  const oldPdfJs = PDFJS_MODE && box.querySelector('.pdfjs[data-init="1"]');
+  const usePdfJs = texUsePdfJs();
+  const oldPdfJs = usePdfJs && box.querySelector('.pdfjs[data-init="1"]');
   if (oldPdfJs && oldPdfJs.querySelector('.pdf-pages')) {
     texSwapPdfJs(oldPdfJs, src, oldPdfJs.scrollTop, oldPdfJs.scrollLeft, gen);
     return;
   }
-  box.innerHTML = pdfViewer(src, 'Compiled PDF');
+  box.innerHTML = usePdfJs
+    ? `<div class="pdfjs" role="document" aria-label="Compiled PDF" data-src="${esc(src)}" data-page=""><p class="pdfmsg">Loading…</p></div>`
+    : pdfViewer(src, 'Compiled PDF');
   $$('#tex-pdf .pdfjs:not([data-init])').forEach(mountPdfJs);
 }
 function texParseLog(log) {
@@ -7767,6 +7776,370 @@ document.addEventListener('dblclick', ev => { if (ev.target.closest && ev.target
 document.addEventListener('keydown', ev => {
   if (ev.target.classList && ev.target.classList.contains('tex-handle') && (ev.key === 'ArrowLeft' || ev.key === 'ArrowRight')) { ev.preventDefault(); texApplyView(texSnap((UI.texSplit === undefined ? 0.5 : UI.texSplit) + (ev.key === 'ArrowLeft' ? -0.05 : 0.05))); }
 });
+/* Overleaf-style formatting toggle (e.g. Cmd/Ctrl+B -> \textbf{...}) */
+function texToggleWrap(cm, cmd) {
+  if (!cm) return;
+  const pre = '\\' + cmd + '{', suf = '}';
+  const balancedInner = s => {
+    let d = 0;
+    for (let i = 0; i < s.length; i++) {
+      if (s[i] === '\\') { i++; continue; }
+      if (s[i] === '{') d++;
+      else if (s[i] === '}') { d--; if (d < 0) return false; }
+    }
+    return d === 0;
+  };
+  cm.operation(() => {
+    const sels = cm.listSelections();
+    const next = [];
+    for (let i = sels.length - 1; i >= 0; i--) {
+      const s = sels[i];
+      const cmp = CodeMirror.cmpPos(s.anchor, s.head);
+      const from = cmp <= 0 ? s.anchor : s.head;
+      const to = cmp <= 0 ? s.head : s.anchor;
+      const txt = cm.getRange(from, to);
+      if (txt.length) {
+        if (txt.startsWith(pre) && txt.endsWith(suf) && balancedInner(txt.slice(pre.length, -1))) {
+          const inner = txt.slice(pre.length, -1);
+          cm.replaceRange(inner, from, to);
+          const endPos = cm.posFromIndex(cm.indexFromPos(from) + inner.length);
+          next.unshift({ anchor: from, head: endPos });
+        } else {
+          const fIdx = cm.indexFromPos(from), tIdx = cm.indexFromPos(to);
+          const beforePos = fIdx >= pre.length ? cm.posFromIndex(fIdx - pre.length) : null;
+          const afterPos = cm.posFromIndex(tIdx + 1);
+          if (beforePos && cm.getRange(beforePos, from) === pre && cm.getRange(to, afterPos) === suf) {
+            cm.replaceRange(txt, beforePos, afterPos);
+            const endPos = cm.posFromIndex(cm.indexFromPos(beforePos) + txt.length);
+            next.unshift({ anchor: beforePos, head: endPos });
+          } else {
+            cm.replaceRange(pre + txt + suf, from, to);
+            const iStart = cm.posFromIndex(fIdx + pre.length);
+            const iEnd = cm.posFromIndex(fIdx + pre.length + txt.length);
+            next.unshift({ anchor: iStart, head: iEnd });
+          }
+        }
+      } else {
+        const fIdx = cm.indexFromPos(from);
+        const beforePos = fIdx >= pre.length ? cm.posFromIndex(fIdx - pre.length) : null;
+        const afterPos = cm.posFromIndex(fIdx + 1);
+        if (beforePos && cm.getRange(beforePos, from) === pre && cm.getRange(from, afterPos) === suf) {
+          cm.replaceRange('', beforePos, afterPos);
+          next.unshift({ anchor: beforePos, head: beforePos });
+        } else {
+          cm.replaceRange(pre + suf, from, to);
+          const cur = cm.posFromIndex(fIdx + pre.length);
+          next.unshift({ anchor: cur, head: cur });
+        }
+      }
+    }
+    if (next.length) cm.setSelections(next);
+  });
+}
+
+/* PDF -> LaTeX inverse sync: map marked/double-clicked PDF text back to exact source offsets in CodeMirror */
+const TEX_SKIP_ARG_CMDS = new Set([
+  'label', 'ref', 'eqref', 'pageref', 'autoref', 'cref', 'Cref',
+  'cite', 'citep', 'citet', 'citealt', 'citealp', 'citeauthor', 'citeyear', 'citeyearpar', 'yrcite', 'nocite',
+  'includegraphics', 'bibliography', 'bibliographystyle', 'usepackage', 'documentclass',
+  'mlsystitlerunning', 'mlsyskeywords', 'input', 'include', 'thispagestyle', 'pagestyle',
+  'vspace', 'hspace', 'vskip', 'hskip', 'setlength', 'addtolength', 'setcounter', 'renewcommand', 'newcommand',
+  'chead', 'cfoot', 'lhead', 'rhead', 'lfoot', 'rfoot', 'fancypagestyle', 'hypersetup', 'definecolor'
+]);
+const TEX_LIGATURES = { '\ufb00': 'ff', '\ufb01': 'fi', '\ufb02': 'fl', '\ufb03': 'ffi', '\ufb04': 'ffl', '\u2013': '-', '\u2014': '-', '\u2212': '-', '\u00a0': ' ', '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"' };
+function texNormChar(ch) { return TEX_LIGATURES[ch] || ch; }
+function texNormQuery(s) {
+  let out = '';
+  for (const ch of String(s || '')) out += texNormChar(ch);
+  return out
+    .replace(/([A-Za-z])-\s*\n+\s*([A-Za-z])/g, '$1$2')
+    .replace(/([A-Za-z])-\s+([a-z])/g, '$1$2')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+function texToAlnum(s) { return texNormQuery(s).replace(/[^a-z0-9]/g, ''); }
+function texSkipGroup(src, i, open, close) {
+  if (src[i] !== open) return i;
+  let d = 0;
+  while (i < src.length) {
+    if (src[i] === '\\') { i += 2; continue; }
+    if (src[i] === open) d++;
+    else if (src[i] === close) { d--; i++; if (d === 0) return i; continue; }
+    i++;
+  }
+  return i;
+}
+function texBuildTextIndex(src) {
+  if (TEX._idxSrc === src && TEX._idx) return TEX._idx;
+  const docStart = src.indexOf('\\begin{document}');
+  let i = docStart >= 0 ? docStart + '\\begin{document}'.length : 0;
+  const normChars = [], normMap = [], alnumChars = [], alnumMap = [];
+  let prevSpace = true;
+  const pushChar = (ch, rawIdx) => {
+    const mapped = texNormChar(ch);
+    for (const c of mapped) {
+      if (/\s/.test(c)) {
+        if (!prevSpace) { normChars.push(' '); normMap.push(rawIdx); prevSpace = true; }
+      } else {
+        const lc = c.toLowerCase();
+        normChars.push(lc); normMap.push(rawIdx); prevSpace = false;
+        if (/[a-z0-9]/.test(lc)) { alnumChars.push(lc); alnumMap.push(rawIdx); }
+      }
+    }
+  };
+  const skipWs = idx => { while (idx < src.length && (src[idx] === ' ' || src[idx] === '\t')) idx++; return idx; };
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '%') {
+      while (i < src.length && src[i] !== '\n') i++;
+      continue;
+    }
+    if (c === '\\') {
+      const next = src[i + 1] || '';
+      if (!next) break;
+      if (!/[A-Za-z]/.test(next)) {
+        if (next === ',' || next === ' ' || next === ';' || next === ':' || next === '!' || next === '\\') pushChar(' ', i);
+        else if (next === '"' || next === "'" || next === '`' || next === '^' || next === '~') { /* accent macro: let following letter emit */ }
+        else if ('%&_$#{}'.includes(next)) pushChar(next, i);
+        i += 2;
+        continue;
+      }
+      let j = i + 1;
+      while (j < src.length && /[A-Za-z]/.test(src[j])) j++;
+      const cmd = src.slice(i + 1, j);
+      if (src[j] === '*') j++;
+      if (cmd === 'begin' || cmd === 'end') {
+        j = skipWs(j);
+        const envStart = j;
+        const envEnd = src[j] === '{' ? texSkipGroup(src, j, '{', '}') : j;
+        const env = src.slice(envStart + 1, Math.max(envStart + 1, envEnd - 1)).trim();
+        j = envEnd;
+        if (cmd === 'begin') {
+          j = skipWs(j);
+          if (src[j] === '[') j = texSkipGroup(src, j, '[', ']');
+          if (/^(tabular|tabularx|array)$/.test(env)) {
+            j = skipWs(j);
+            if (src[j] === '{') j = texSkipGroup(src, j, '{', '}');
+          }
+        }
+        pushChar(' ', i);
+        i = j;
+        continue;
+      }
+      if (TEX_SKIP_ARG_CMDS.has(cmd)) {
+        j = skipWs(j);
+        while (src[j] === '[') { j = texSkipGroup(src, j, '[', ']'); j = skipWs(j); }
+        if (src[j] === '{') {
+          j = texSkipGroup(src, j, '{', '}');
+          if (cmd === 'setlength' || cmd === 'addtolength' || cmd === 'setcounter' || cmd === 'renewcommand' || cmd === 'newcommand' || cmd === 'fancypagestyle') {
+            j = skipWs(j);
+            if (src[j] === '{') j = texSkipGroup(src, j, '{', '}');
+          }
+        }
+        pushChar(' ', i);
+        i = j;
+        continue;
+      }
+      if (cmd === 'item') {
+        j = skipWs(j);
+        if (src[j] === '[') j = texSkipGroup(src, j, '[', ']');
+        pushChar(' ', i);
+        i = j;
+        continue;
+      }
+      if (cmd === 'multicolumn') {
+        j = skipWs(j);
+        if (src[j] === '{') j = texSkipGroup(src, j, '{', '}');
+        j = skipWs(j);
+        if (src[j] === '{') j = texSkipGroup(src, j, '{', '}');
+        pushChar(' ', i);
+        i = j;
+        continue;
+      }
+      if (cmd === 'twocolumn' || cmd === 'onecolumn') {
+        j = skipWs(j);
+        if (src[j] === '[') j++;
+        pushChar(' ', i);
+        i = j;
+        continue;
+      }
+      // Keep visible argument of formatting/section/caption commands; skip optional [...]
+      j = skipWs(j);
+      if (src[j] === '[') j = texSkipGroup(src, j, '[', ']');
+      if (cmd === 'section' || cmd === 'subsection' || cmd === 'subsubsection' || cmd === 'paragraph' || cmd === 'caption' || cmd === 'STATE' || cmd === 'IF' || cmd === 'ELSE' || cmd === 'ENDIF' || cmd === 'WHILE' || cmd === 'ENDWHILE' || cmd === 'FOR' || cmd === 'ENDFOR' || cmd === 'COMMENT') {
+        pushChar(' ', i);
+      }
+      i = j;
+      continue;
+    }
+    if (c === '{' || c === '}' || c === '$') { i++; continue; }
+    if (c === '~' || c === '&') { pushChar(' ', i); i++; continue; }
+    if (c === '-' && src[i + 1] === '-') {
+      pushChar('-', i);
+      i += (src[i + 2] === '-' ? 3 : 2);
+      continue;
+    }
+    pushChar(c, i);
+    i++;
+  }
+  TEX._idxSrc = src;
+  TEX._idx = {
+    docStart: Math.max(0, docStart),
+    docLen: Math.max(1, src.length - Math.max(0, docStart)),
+    norm: normChars.join(''),
+    normMap,
+    alnum: alnumChars.join(''),
+    alnumMap
+  };
+  return TEX._idx;
+}
+function texFindInIndex(idx, query, pageFrac, ctxAlnum) {
+  const pickBest = (hits, matchLen, mapArr) => {
+    if (!hits.length) return null;
+    const targetRaw = idx.docStart + pageFrac * idx.docLen;
+    let best = hits[0], bestScore = Infinity;
+    for (const pos of hits) {
+      const rawStart = mapArr[pos];
+      let score = Math.abs(rawStart - targetRaw) / idx.docLen;
+      if (ctxAlnum && ctxAlnum.length >= 8) {
+        const winStart = Math.max(0, pos - 90), winEnd = Math.min(idx.alnum.length, pos + matchLen + 90);
+        if (mapArr === idx.alnumMap) {
+          const around = idx.alnum.slice(winStart, winEnd);
+          if (around.includes(ctxAlnum)) score -= 2;
+        }
+      }
+      if (score < bestScore) { bestScore = score; best = pos; }
+    }
+    const rawStart = mapArr[best];
+    const rawEnd = mapArr[Math.min(mapArr.length - 1, best + matchLen - 1)] + 1;
+    return { rawStart, rawEnd };
+  };
+  const findAll = (hay, needle) => {
+    if (!needle) return [];
+    const hits = [];
+    let p = hay.indexOf(needle);
+    while (p !== -1 && hits.length < 40) { hits.push(p); p = hay.indexOf(needle, p + 1); }
+    return hits;
+  };
+  const qNorm = texNormQuery(query);
+  const qAlnum = texToAlnum(query);
+  // 1. Try full context-aware alphanumeric match first when user marked a short word
+  if (ctxAlnum && ctxAlnum.length > qAlnum.length && qAlnum.length >= 2) {
+    const ctxHits = findAll(idx.alnum, ctxAlnum);
+    if (ctxHits.length) {
+      const subOff = ctxAlnum.indexOf(qAlnum);
+      const res = pickBest(ctxHits.map(h => h + Math.max(0, subOff)), qAlnum.length, idx.alnumMap);
+      if (res) return res;
+    }
+  }
+  // 2. Exact normalized match
+  if (qNorm.length >= 2) {
+    const hits = findAll(idx.norm, qNorm);
+    if (hits.length) return pickBest(hits, qNorm.length, idx.normMap);
+  }
+  // 3. Exact alphanumeric match (handles PDF line-wrap hyphens, spacing quirks, {,} thousands separators)
+  if (qAlnum.length >= 3) {
+    const hits = findAll(idx.alnum, qAlnum);
+    if (hits.length) return pickBest(hits, qAlnum.length, idx.alnumMap);
+  }
+  // 4. Sliding-window word anchor fallback when selection crosses citations, equations, or columns
+  const words = qNorm.split(/\s+/).filter(w => w.replace(/[^a-z0-9]/g, '').length >= 2);
+  for (let n = Math.min(words.length, 6); n >= 2; n--) {
+    for (let s = 0; s <= words.length - n; s++) {
+      const chunk = words.slice(s, s + n).join('').replace(/[^a-z0-9]/g, '');
+      if (chunk.length < 6) continue;
+      const hits = findAll(idx.alnum, chunk);
+      if (hits.length) return pickBest(hits, chunk.length, idx.alnumMap);
+    }
+  }
+  // 5. Fallback to longest single content word
+  const longest = words.map(w => w.replace(/[^a-z0-9]/g, '')).sort((a, b) => b.length - a.length)[0];
+  if (longest && longest.length >= 4) {
+    const hits = findAll(idx.alnum, longest);
+    if (hits.length) return pickBest(hits, longest.length, idx.alnumMap);
+  }
+  return null;
+}
+function texClearSyncFlash() {
+  if (TEX._syncTimer) { clearTimeout(TEX._syncTimer); TEX._syncTimer = 0; }
+  if (TEX._syncMark) { try { TEX._syncMark.clear(); } catch (e) {} TEX._syncMark = null; }
+  if (TEX._syncLine !== undefined && TEX._syncLine !== null && TEX.cm) {
+    try { TEX.cm.removeLineClass(TEX._syncLine, 'background', 'tex-sync-line'); } catch (e) {}
+    TEX._syncLine = null;
+  }
+}
+function texJumpFromPdf(rawText, pgEl, ctxText) {
+  if (!TEX.cm || !rawText || !rawText.trim()) return false;
+  const src = TEX.cm.getValue();
+  const idx = texBuildTextIndex(src);
+  const allPgs = $$('#tex-pdf .pdfjs .pg');
+  const pNum = pgEl ? (+pgEl.dataset.p || 1) : 1;
+  const totalP = Math.max(1, allPgs.length);
+  const pageFrac = totalP > 1 ? (pNum - 1) / (totalP - 1) : 0;
+  const hit = texFindInIndex(idx, rawText, pageFrac, ctxText ? texToAlnum(ctxText) : '');
+  if (!hit) return false;
+  if ((UI.texSplit === undefined ? 0.5 : UI.texSplit) <= 0) texApplyView(0.5);
+  const cm = TEX.cm;
+  const from = cm.posFromIndex(hit.rawStart);
+  const to = cm.posFromIndex(Math.max(hit.rawStart + 1, hit.rawEnd));
+  texClearSyncFlash();
+  cm.setSelection(from, to);
+  cm.scrollIntoView({ from, to }, 140);
+  cm.focus();
+  TEX._syncMark = cm.markText(from, to, { className: 'tex-sync-flash' });
+  TEX._syncLine = from.line;
+  cm.addLineClass(from.line, 'background', 'tex-sync-line');
+  const prevStatus = ($('#tex-status') || {}).textContent || '';
+  texStatus(`Line ${from.line + 1}`);
+  TEX._syncTimer = setTimeout(() => {
+    texClearSyncFlash();
+    if (!TEX.dirty && !TEX.compiling && ($('#tex-status') || {}).textContent === `Line ${from.line + 1}` && prevStatus) {
+      texStatus(prevStatus);
+    }
+  }, 1800);
+  return true;
+}
+function texPdfContext(node, pgEl) {
+  if (!pgEl) return '';
+  const spans = [...pgEl.querySelectorAll('.textLayer span')];
+  const el = node && (node.nodeType === 1 ? node : node.parentElement);
+  const span = el && el.closest ? el.closest('.textLayer span') : null;
+  const i = span ? spans.indexOf(span) : -1;
+  if (i < 0) return '';
+  return spans.slice(Math.max(0, i - 3), Math.min(spans.length, i + 4)).map(s => s.textContent).join(' ');
+}
+let texPdfSelTimer = 0;
+document.addEventListener('mouseup', ev => {
+  const pdfBox = ev.target && ev.target.closest && ev.target.closest('#tex-pdf .pdfjs');
+  if (!pdfBox || !TEX.cm || ev.button !== 0) return;
+  if (ev.target.closest('.pdfzoom, .pdflink, button, a')) return;
+  clearTimeout(texPdfSelTimer);
+  const pgEl = ev.target.closest('.pg');
+  texPdfSelTimer = setTimeout(() => {
+    const sel = window.getSelection && window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+    const rng = sel.getRangeAt(0);
+    if (!pdfBox.contains(rng.commonAncestorContainer)) return;
+    const text = sel.toString().trim();
+    if (text.length < 2) return;
+    const ctx = text.length < 28 ? texPdfContext(rng.startContainer, pgEl) : '';
+    texJumpFromPdf(text, pgEl, ctx);
+  }, 40);
+});
+document.addEventListener('dblclick', ev => {
+  const pdfBox = ev.target && ev.target.closest && ev.target.closest('#tex-pdf .pdfjs');
+  if (!pdfBox || !TEX.cm) return;
+  if (ev.target.closest('.pdfzoom, .pdflink, button, a')) return;
+  clearTimeout(texPdfSelTimer);
+  const pgEl = ev.target.closest('.pg');
+  const sel = window.getSelection && window.getSelection();
+  const text = (sel && !sel.isCollapsed ? sel.toString().trim() : '') || (ev.target.textContent || '').trim();
+  if (!text) return;
+  const ctx = texPdfContext(ev.target, pgEl);
+  texJumpFromPdf(text, pgEl, ctx);
+});
+
 async function texOpen(C, path, reload) {
   const dir = courseDir(C), gh = docsGhMode();
   if (!reload) {
@@ -7802,7 +8175,7 @@ async function texOpen(C, path, reload) {
     }
     const ta = $('#tex-src'); if (!ta || ta.nextElementSibling?.classList.contains('CodeMirror')) return TEX.cm;   // a second open of the same page must not stack another editor
     const cm = CodeMirror.fromTextArea(ta, { mode: 'stex', lineNumbers: true, lineWrapping: true, viewportMargin: 20, theme: isDark() ? 'material-darker' : 'default', indentUnit: 2, tabSize: 2,
-      extraKeys: { 'Cmd-S': () => texCompile(), 'Ctrl-S': () => texCompile() } });
+      extraKeys: { 'Cmd-S': () => texCompile(), 'Ctrl-S': () => texCompile(), 'Cmd-B': c => texToggleWrap(c, 'textbf'), 'Ctrl-B': c => texToggleWrap(c, 'textbf') } });
     TEX._applying = true; cm.setValue(src); cm.clearHistory(); TEX._applying = false;
     TEX.cm = cm;
     texApplyView();   // the pane may have been created hidden or at another width
