@@ -123,19 +123,38 @@ body.no-docs .doc-only-tab{display:none!important}
 .doc-wrap{max-width:980px;margin:0 auto}
 .doc-wrap .tox-tinymce{border-radius:12px}
 .tex-split{display:grid;grid-template-columns:minmax(0,var(--tl,1fr)) 16px minmax(0,var(--tr,1fr));gap:0;align-items:start}
-.tex-src{grid-column:1;min-width:0}.tex-right{grid-column:3;min-width:0}
+.tex-src{grid-column:1;min-width:0;position:relative}.tex-right{grid-column:3;min-width:0}
 .tex-handle{grid-column:2;position:sticky;top:64px;height:calc(100vh - 210px);min-height:420px;cursor:col-resize;display:flex;justify-content:center;touch-action:none;border-radius:6px}
 .tex-handle::before{content:"";width:4px;height:100%;border-radius:2px;background:var(--border);transition:background .15s}
 .tex-handle:hover::before,.tex-handle:focus-visible::before,body.resizing .tex-handle::before{background:var(--accent)}.tex-handle:focus{outline:none}
 .tex-split.hide-src .tex-src,.tex-split.hide-pdf .tex-right{visibility:hidden;overflow:hidden}
 body.resizing .tex-src{user-select:none}
-.tex-src .CodeMirror{height:calc(100vh - 210px);min-height:420px;border:1px solid var(--border);border-radius:12px;font-size:13.5px}
+.tex-bar{display:flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--border);border-bottom:0;border-radius:12px 12px 0 0;background:var(--surface2);flex-wrap:wrap}
+.tex-bar .btn.sm{padding:2px 7px;font-size:.78rem;min-height:24px}
+.tex-outline{max-width:210px;padding:2px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:.78rem;height:24px}
+.tex-wc{margin-left:auto;font-size:.75rem;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.tex-find{display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-left:1px solid var(--border);border-right:1px solid var(--border);background:var(--surface);border-bottom:1px solid var(--border)}
+.tex-find[hidden]{display:none}
+.tex-find-row{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.tex-find input{flex:1;min-width:120px;padding:3px 7px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-size:.82rem}
+.tex-find-cnt{font-size:.74rem;color:var(--muted);min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
+.tex-find-hit{background:rgba(250,204,21,.34);border-radius:2px}
+.tex-find-cur{background:rgba(249,115,22,.48);border-radius:2px;outline:1px solid rgba(249,115,22,.85)}
+.tex-src .CodeMirror{height:calc(100vh - 244px);min-height:388px;border:1px solid var(--border);border-radius:0 0 12px 12px;font-size:13.5px}
 .tex-pdf .pdfframe,.tex-pdf .pdfjs{height:calc(100vh - 210px)}
 .tex-src .CodeMirror-scroll{overscroll-behavior:contain}
 .tex-sync-flash{background:rgba(245,158,11,.36);border-radius:3px}
 .tex-sync-line{background:rgba(245,158,11,.13)!important}
+.tex-pdf-flash{background:rgba(245,158,11,.42)!important;border-radius:3px;box-shadow:0 0 0 3px rgba(245,158,11,.45)}
+.tex-ac{position:fixed;z-index:80;min-width:220px;max-width:380px;max-height:220px;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.18);padding:4px;font-size:.82rem}
+.tex-ac-item{display:flex;flex-direction:column;gap:1px;width:100%;text-align:left;border:0;background:transparent;color:var(--text);padding:5px 8px;border-radius:6px;cursor:pointer}
+.tex-ac-item:hover,.tex-ac-item.on{background:var(--accent-soft);color:var(--accent)}
+.tex-ac-key{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-weight:600;font-size:.8rem}
+.tex-ac-meta{font-size:.73rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 html.dark .tex-sync-flash{background:rgba(251,191,36,.32)}
 html.dark .tex-sync-line{background:rgba(251,191,36,.12)!important}
+html.dark .tex-find-hit{background:rgba(250,204,21,.26)}
+html.dark .tex-find-cur{background:rgba(251,146,60,.45)}
 html.dark .tex-pdf .pdfframe,html.dark .tex-pdf .pdfjs .pg canvas{filter:invert(.92) hue-rotate(180deg)}
 html.dark .tex-pdf .pdfjs{background:#1b1d22}
 html.dark .tex-pdf .pdfjs .pg{background:#141414}
@@ -356,7 +375,8 @@ body.top-hidden.top-peek .topbar{transform:translate3d(0,0,0);opacity:1;visibili
 body.top-hidden .topbar [data-action="toggle-top"]{transform:rotate(180deg)}
 /* with the top bar hidden, viewers and editors use the space it freed (about 58px) */
 body.top-hidden .pdfjs,body.top-hidden .pdfframe,body.top-hidden .split-handle{height:calc(100vh - 92px)}
-body.top-hidden .tex-pdf .pdfframe,body.top-hidden .tex-pdf .pdfjs,body.top-hidden .tex-src .CodeMirror,body.top-hidden .tex-handle{height:calc(100vh - 152px)}
+body.top-hidden .tex-pdf .pdfframe,body.top-hidden .tex-pdf .pdfjs,body.top-hidden .tex-handle{height:calc(100vh - 152px)}
+body.top-hidden .tex-src .CodeMirror{height:calc(100vh - 186px)}
 @media (min-width:1250px){.sl-main{display:grid;grid-template-columns:minmax(0,1fr) 330px;gap:14px;align-items:start}.sl-main .sl-notes{margin-top:0!important;position:sticky;top:76px}.sl-main .sl-notes textarea.answer-input{height:calc(100vh - 360px);min-height:340px;resize:none;font-size:.95rem;line-height:1.55}body.top-hidden .sl-main .sl-notes textarea.answer-input{height:calc(100vh - 302px)}}
 body.top-hidden .pdfpane,body.top-hidden .split-handle,body.top-hidden .tex-handle{top:8px}@media (min-width:1101px){.pdfpane .pdfjs,.pdfpane .pdfframe{height:calc(100vh - 182px)}body.top-hidden .pdfpane .pdfjs,body.top-hidden .pdfpane .pdfframe{height:calc(100vh - 124px)}}
 body.top-hidden .xsec{scroll-margin-top:20px}body.top-hidden .stepper{scroll-margin-top:12px}body.top-hidden .sl-main .sl-notes{top:18px}
@@ -529,6 +549,19 @@ textarea.answer-input{min-height:96px;font-family:var(--mono);font-size:.95rem;r
 .review-item.na{border-left:5px solid var(--warn)}
 .timer{font-variant-numeric:tabular-nums;font-weight:700}
 .timer.low{color:var(--bad)}
+.exam-banner{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;padding:12px 16px;margin-bottom:16px;border-radius:12px;border:1px solid color-mix(in srgb,var(--c,var(--accent)) 35%,var(--border));background:color-mix(in srgb,var(--c,var(--accent)) 7%,var(--surface))}
+.readiness-wrap{overflow-x:auto;margin-top:10px}
+.readiness-tbl{width:100%;border-collapse:collapse;font-size:.86rem}
+.readiness-tbl th,.readiness-tbl td{padding:7px 8px;border-bottom:1px solid var(--border);text-align:left;vertical-align:middle}
+.readiness-tbl th{font-size:.74rem;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:700;white-space:nowrap}
+.readiness-tbl tr:last-child td{border-bottom:none}
+.rb-pill{display:inline-block;padding:2px 7px;border-radius:99px;font-size:.76rem;font-weight:600;white-space:nowrap}
+.rb-pill.good{background:var(--good-soft);color:var(--good)}
+.rb-pill.warn{background:rgba(217,119,6,.15);color:var(--warn)}
+.rb-pill.bad{background:rgba(220,38,38,.12);color:var(--bad)}
+.rb-pill.muted{background:var(--surface2);color:var(--muted)}
+.mock-hist{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.mock-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;border:1px solid var(--border);background:var(--surface2);font-size:.78rem}
 
 /* ---------- forms/modal ---------- */
 .field{display:flex;flex-direction:column;gap:6px;margin:12px 0}
@@ -1578,6 +1611,200 @@ const TRK = {
     answer(t) { return { st: this.steps(t), conv: Math.abs(1 - 2 * t.a) < 1 ? 'converge' : 'diverge' }; },
     solution(t) { return `<p>Each step: θ - ${t.c} is multiplied by (1 - 2α) = ${tf(1 - 2 * t.a)}. θ: ${t.th} -> ${this.steps(t).map(tf).join(' -> ')}.</p><p>|1 - 2α| ${Math.abs(1 - 2 * t.a) < 1 ? '< 1, so it converges to ' + t.c : '≥ 1, so every step overshoots further: it diverges'}.</p>`; }
   },
+  jct: {
+    title: 'FIFO vs SJF vs preemptive SRTF',
+    gen() {
+      const lA = rint(6, 10), lB = rint(3, 5), lC = rint(1, 2), aC = pick([1, 2]);
+      return { arr: [0, 0, aC], len: [lA, lB, lC] };
+    },
+    sim(t) {
+      const [a0, a1, a2] = t.arr, [l0, l1, l2] = t.len;
+      // FIFO: A (0..l0), B (l0..l0+l1), C (l0+l1..l0+l1+l2)
+      const fifoF = [l0, l0 + l1, l0 + l1 + l2];
+      const fifo = (fifoF[0] - a0 + fifoF[1] - a1 + fifoF[2] - a2) / 3;
+      // Non-preemptive SJF: at t=0 pick B (shorter than A), finishes at l1 >= a2, then C (l1..l1+l2), then A (l1+l2..l1+l2+l0)
+      const sjfF = [l1 + l2 + l0, l1, l1 + l2];
+      const sjf = (sjfF[0] - a0 + sjfF[1] - a1 + sjfF[2] - a2) / 3;
+      // Preemptive SRTF: simulate 1-hour ticks
+      const rem = t.len.slice(), fin = [0, 0, 0];
+      for (let tm = 0; fin.some(x => !x) && tm < 60; tm++) {
+        const ready = [0, 1, 2].filter(i => t.arr[i] <= tm && rem[i] > 0);
+        if (!ready.length) continue;
+        const j = ready.sort((x, y) => rem[x] - rem[y] || t.arr[x] - t.arr[y])[0];
+        rem[j]--; if (!rem[j]) fin[j] = tm + 1;
+      }
+      const srtf = (fin[0] - a0 + fin[1] - a1 + fin[2] - a2) / 3;
+      return { fifoF, fifo, sjfF, sjf, srtfF: fin, srtf };
+    },
+    view(t) {
+      return `<p>One GPU. Job A (length ${t.len[0]} h) and Job B (length ${t.len[1]} h) arrive at t = 0 (order A, B); Job C (length ${t.len[2]} h) arrives at t = ${t.arr[2]}.</p>
+        <p>Average JCT (hours): FIFO ${tin('fifo', 6)} &nbsp; non-preemptive SJF ${tin('sjf', 6)} &nbsp; preemptive SRTF ${tin('srtf', 6)}</p>`;
+    },
+    answer(t) { const s = this.sim(t); return { fifo: s.fifo, sjf: s.sjf, srtf: s.srtf }; },
+    solution(t) {
+      const s = this.sim(t), jct = f => f.map((v, i) => v - t.arr[i]);
+      return `<p>JCT = finish − arrival.</p>
+        <p>FIFO finishes A, B, C at ${s.fifoF.join(', ')} → JCTs ${jct(s.fifoF).join(', ')} → avg <b>${tf(s.fifo)} h</b>.</p>
+        <p>Non-preemptive SJF runs B (0–${t.len[1]}), then C (${t.len[1]}–${t.len[1] + t.len[2]}), then A → JCTs ${jct(s.sjfF).join(', ')} → avg <b>${tf(s.sjf)} h</b>.</p>
+        <p>Preemptive SRTF finishes A, B, C at ${s.srtfF.join(', ')} → JCTs ${jct(s.srtfF).join(', ')} → avg <b>${tf(s.srtf)} h</b>.</p>`;
+    }
+  },
+  avail: {
+    title: 'availability, downtime and replicas',
+    gen() { return { mttfD: pick([15, 20, 30, 40, 50]), mttrH: pick([2, 4, 6, 8, 12]) }; },
+    calc(t) {
+      const mttf = t.mttfD * 24, A = mttf / (mttf + t.mttrH), u = 1 - A;
+      const d1 = u * 8760, u2 = u * u, d2 = u2 * 8760;
+      return { mttf, A, pct: A * 100, d1, d2 };
+    },
+    view(t) {
+      return `<p>A service has MTTF = ${t.mttfD} days (${t.mttfD * 24} h) and MTTR = ${t.mttrH} hours. Year = 8,760 h.</p>
+        <p>Single node: availability (%) ${tin('pct', 7, 'e.g. 99.17')} &nbsp; yearly downtime (h) ${tin('d1', 6)}</p>
+        <p>Two independent replicas (up if either is up): yearly downtime (h) ${tin('d2', 6)}</p>`;
+    },
+    answer(t) { const c = this.calc(t); return { pct: c.pct, d1: c.d1, d2: c.d2 }; },
+    solution(t) {
+      const c = this.calc(t);
+      return `<p>A = MTTF / (MTTF + MTTR) = ${c.mttf} / (${c.mttf} + ${t.mttrH}) = ${c.A.toFixed(5)} = <b>${tf(c.pct)}%</b>.</p>
+        <p>Single-node downtime: (1 − A) × 8,760 = <b>${tf(c.d1)} h/yr</b>.</p>
+        <p>Two independent replicas fail together with probability (1 − A)² = ${((1 - c.A) ** 2).toExponential(2)} → downtime = <b>${tf(c.d2)} h/yr</b> (smaller in practice if failures are correlated).</p>`;
+    }
+  },
+  glimpse: {
+    title: 'Glimpse catch-up and DDS bandwidth savings',
+    gen() {
+      const fps = pick([20, 25, 30]), tms = pick([20, 25, 35, 40, 45]);
+      const low = pick([15, 20, 25]), reg = pick([10, 15, 20]), frac = pick([0.2, 0.3, 0.4]), hi = pick([70, 80, 100]);
+      return { fps, tms, low, reg, frac, hi };
+    },
+    calc(t) {
+      const rho = t.fps * t.tms / 1000, avg = t.low + t.frac * t.reg, save = 100 * (1 - avg / t.hi);
+      return { rho, catchup: rho < 1 ? 'yes' : 'no', avg, save };
+    },
+    view(t) {
+      return `<p><b>Part 1 (Glimpse):</b> Camera at ${t.fps} fps; client tracker takes ${t.tms} ms per frame transition.</p>
+        <p>Load factor ρ = fps × time: ${tin('rho', 5)} &nbsp; Can it catch up? ${tsel('catchup', ['yes', 'no'])}</p>
+        <p><b>Part 2 (DDS):</b> Low-quality stream = ${t.low} KB/frame; high-quality regions (${t.reg} KB) requested on ${Math.round(t.frac * 100)}% of frames; uniform high quality = ${t.hi} KB/frame.</p>
+        <p>DDS average (KB/frame): ${tin('avg', 6)} &nbsp; bandwidth saved (%): ${tin('save', 6)}</p>`;
+    },
+    answer(t) { return this.calc(t); },
+    solution(t) {
+      const c = this.calc(t);
+      return `<p>Glimpse: ρ = ${t.fps} × ${t.tms / 1000} = <b>${tf(c.rho)}</b>. ${c.rho < 1 ? 'ρ < 1, so the tracker clears its backlog (yes).' : 'ρ ≥ 1, so the backlog grows forever (no) — active caching must skip frames.'}</p>
+        <p>DDS: avg = ${t.low} + ${t.frac} × ${t.reg} = <b>${tf(c.avg)} KB/frame</b>. Saving = (1 − ${tf(c.avg)}/${t.hi}) × 100 = <b>${tf(c.save)}%</b>.</p>`;
+    }
+  },
+  cham: {
+    title: 'Chameleon profiling overhead (shortlist & cross-camera)',
+    gen() {
+      const K = pick([40, 50, 60]), k = pick([4, 5, 6]), G = pick([8, 10, 12]), T = pick([10, 20]), N = pick([5, 10]);
+      return { K, k, G, T, N };
+    },
+    calc(t) {
+      const full = (t.K + t.G) / t.T, short = (t.k + t.G) / t.T;
+      const cross = ((t.K + t.G) + (t.N - 1) * (t.k + t.G)) / (t.N * t.T);
+      return { full, short, cross };
+    },
+    view(t) {
+      return `<p>A video pipeline has ${t.K} configurations (1 GPU-s each) plus a golden config (${t.G} GPU-s), reprofiled every ${t.T} s.</p>
+        <p>Overhead in GPU-s per second of video: full profile ${tin('full', 5)} &nbsp; top-${t.k} shortlist ${tin('short', 5)} &nbsp; 1 leader + ${t.N - 1} followers (avg per camera) ${tin('cross', 6)}</p>`;
+    },
+    answer(t) { return this.calc(t); },
+    solution(t) {
+      const c = this.calc(t);
+      return `<p>Full event: ${t.K} + ${t.G} = ${t.K + t.G} GPU-s → ÷ ${t.T} s = <b>${tf(c.full)} GPU-s/s</b>.</p>
+        <p>Top-${t.k} shortlist: ${t.k} + ${t.G} = ${t.k + t.G} GPU-s → ÷ ${t.T} s = <b>${tf(c.short)} GPU-s/s</b>.</p>
+        <p>1 leader + ${t.N - 1} followers: (${t.K + t.G} + ${t.N - 1} × ${t.k + t.G}) / (${t.N} × ${t.T}) = <b>${tf(c.cross)} GPU-s/s</b> per camera.</p>`;
+    }
+  },
+  fedavg: {
+    title: 'FedAvg weighted average and wall-clock time',
+    gen() {
+      const ns = pick([[100, 300, 600], [200, 300, 500], [100, 200, 700], [250, 250, 500]]);
+      const ws = [pick([0.5, 1.0, 1.5]), pick([1.5, 2.0, 2.5]), pick([0.5, 1.0, 2.0])];
+      const te = pick([10, 15, 20]), tc = pick([20, 30, 40]), E = pick([1, 5, 10]), R = pick([40, 60, 100]);
+      return { ns, ws, te, tc, E, R };
+    },
+    calc(t) {
+      const tot = t.ns[0] + t.ns[1] + t.ns[2];
+      const wavg = (t.ns[0] * t.ws[0] + t.ns[1] * t.ws[1] + t.ns[2] * t.ws[2]) / tot;
+      const uavg = (t.ws[0] + t.ws[1] + t.ws[2]) / 3;
+      const wall = t.R * (t.E * t.te + t.tc);
+      return { wavg, uavg, wall };
+    },
+    view(t) {
+      return `<p>Three clients return scalar parameter w = (${t.ws.join(', ')}) trained on n = (${t.ns.join(', ')}) examples.</p>
+        <p>FedAvg weighted average: ${tin('wavg', 6)} &nbsp; unweighted mean: ${tin('uavg', 6)}</p>
+        <p>Each local epoch takes ${t.te} s and each round's upload + aggregation take ${t.tc} s. Wall-clock time (s) for ${t.R} rounds with ${t.E} local epoch${t.E === 1 ? '' : 's'}: ${tin('wall', 7)}</p>`;
+    },
+    answer(t) { return this.calc(t); },
+    solution(t) {
+      const c = this.calc(t), tot = t.ns[0] + t.ns[1] + t.ns[2];
+      return `<p>Weighted: (${t.ns.map((n, i) => `${n}×${t.ws[i]}`).join(' + ')}) / ${tot} = <b>${tf(c.wavg)}</b> (matches global objective). Unweighted: (${t.ws.join(' + ')})/3 = <b>${tf(c.uavg)}</b>.</p>
+        <p>Wall-clock time: ${t.R} × (${t.E} × ${t.te} + ${t.tc}) = <b>${c.wall} s</b>.</p>`;
+    }
+  },
+  kvcache: {
+    title: 'LLM KV-cache memory and concurrency',
+    gen() {
+      const cfg = pick([
+        { P: 7, L: 32, H: 4096, M: 80 },
+        { P: 13, L: 40, H: 5120, M: 80 },
+        { P: 8, L: 32, H: 4096, M: 40 },
+      ]);
+      const S = pick([1024, 2048, 4096]);
+      return Object.assign({}, cfg, { S });
+    },
+    calc(t) {
+      const tokB = 2 * t.L * t.H * 2;
+      const tokMiB = tokB / (1024 * 1024);
+      const seqGiB = (tokB * t.S) / (1024 ** 3);
+      const wGB = t.P * 2;
+      const freeGB = t.M - wGB;
+      const seqGB = (tokB * t.S) / 1e9;
+      const conc = Math.floor(freeGB / seqGB);
+      return { tokMiB, seqGiB, wGB, conc };
+    },
+    view(t) {
+      return `<p>A ${t.P}B-parameter LLM (${t.L} layers, hidden size ${t.H}) is served in FP16 (2 bytes) on a ${t.M} GB GPU (1 GB = 10⁹ B; 1 MiB = 2²⁰ B; 1 GiB = 2³⁰ B). Sequence length = ${t.S} tokens. KV per token = 2 × L × H × 2 B.</p>
+        <p>KV per token (MiB): ${tin('tokMiB', 6)} &nbsp; KV per sequence (GiB): ${tin('seqGiB', 6)}</p>
+        <p>Weights (GB): ${tin('wGB', 5)} &nbsp; max concurrent sequences (floor, using GB): ${tin('conc', 5)}</p>`;
+    },
+    answer(t) { return this.calc(t); },
+    solution(t) {
+      const c = this.calc(t), tokB = 2 * t.L * t.H * 2, seqGB = (tokB * t.S) / 1e9;
+      return `<p>KV/token = 2 × ${t.L} × ${t.H} × 2 = ${tokB.toLocaleString('en')} B = <b>${tf(c.tokMiB)} MiB</b>.</p>
+        <p>KV/sequence = ${tf(c.tokMiB)} MiB × ${t.S} / 1024 = <b>${tf(c.seqGiB)} GiB</b> (≈ ${tf(seqGB)} GB).</p>
+        <p>Weights = ${t.P}B × 2 B = <b>${c.wGB} GB</b>, leaving ${t.M - c.wGB} GB → ⌊${t.M - c.wGB} / ${tf(seqGB)}⌋ = <b>${c.conc} sequences</b>.</p>`;
+    }
+  },
+  paged: {
+    title: 'PagedAttention blocks, waste and Copy-on-Write',
+    gen() {
+      const B = pick([8, 16]), P = pick([20, 28, 36, 44]), G = pick([10, 14, 18, 22]), K = pick([2, 4, 6]);
+      return { B, P, G, K };
+    },
+    calc(t) {
+      const tot = t.P + t.G, perSeq = Math.ceil(tot / t.B);
+      const waste = perSeq * t.B - tot;
+      const noShare = t.K * perSeq;
+      const sharedFull = Math.floor(t.P / t.B);
+      const withShare = sharedFull + t.K * (perSeq - sharedFull);
+      const save = 100 * (1 - withShare / noShare);
+      return { perSeq, waste, noShare, withShare, save };
+    },
+    view(t) {
+      return `<p>vLLM uses block size B = ${t.B} tokens/block. A request has a ${t.P}-token prompt and generates ${t.G} output tokens across K = ${t.K} parallel samples sharing the same prompt (Copy-on-Write splits the partial boundary block once outputs diverge).</p>
+        <p>Blocks per sequence: ${tin('perSeq', 4)} &nbsp; wasted slots in its last block: ${tin('waste', 4)}</p>
+        <p>Total physical blocks across K = ${t.K} samples: without sharing ${tin('noShare', 5)} &nbsp; with CoW sharing ${tin('withShare', 5)} &nbsp; blocks saved (%) ${tin('save', 5)}</p>`;
+    },
+    answer(t) { return this.calc(t); },
+    solution(t) {
+      const c = this.calc(t), tot = t.P + t.G, sf = Math.floor(t.P / t.B);
+      return `<p>Total tokens = ${t.P} + ${t.G} = ${tot} → ⌈${tot}/${t.B}⌉ = <b>${c.perSeq} blocks/seq</b>; last-block waste = ${c.perSeq}×${t.B} − ${tot} = <b>${c.waste} slots</b> (always &lt; B).</p>
+        <p>Without sharing: ${t.K} × ${c.perSeq} = <b>${c.noShare} blocks</b>. Fully shared prompt blocks = ⌊${t.P}/${t.B}⌋ = ${sf}; each sample needs its own ${c.perSeq - sf} remaining block(s) (including the CoW-copied boundary block) → ${sf} + ${t.K}×${c.perSeq - sf} = <b>${c.withShare} blocks</b> (<b>${tf(c.save)}%</b> saved).</p>`;
+    }
+  },
 };
 function traceHtml(kind) {
   const K = TRK[kind]; if (!K) return `<div class="warn-box small">Unknown drill: ${esc(kind)}</div>`;
@@ -1784,7 +2011,7 @@ function lsFull() {
     + (window.STUDYHUB_GHSYNC ? ', and in the GitHub sync' : '') + '. Free space in the browser settings, or delete old reading texts. <button class="btn sm" onclick="this.parentNode.remove()">OK</button>';
   (document.body || document.documentElement).appendChild(d);
 }
-let P = Object.assign({ cards: {}, qs: {}, days: {}, theme: '', steps: {}, last: null, mid: {}, reading: {} }, ls.get(LS_PROGRESS, {}));
+let P = Object.assign({ cards: {}, qs: {}, days: {}, theme: '', steps: {}, last: null, mid: {}, reading: {}, mocks: {} }, ls.get(LS_PROGRESS, {}));
 let U = Object.assign({ courses: [], lectures: [], fixes: {} }, ls.get(LS_USER, {}));
 const saveP = () => { ls.set(LS_PROGRESS, P); syncSoon(); ghSoon(); };
 /* layout choices (course menu hidden, slides/notes split) stay on this device - never synced */
@@ -1986,6 +2213,7 @@ function mergeP(a, b) {
   m.zh = typeof zhMerge === 'function' ? zhMerge(a.zh, b.zh) : a.zh || b.zh;   // zh.js: Chinese flashcards
   m.de = typeof deMerge === 'function' ? deMerge(a.de, b.de) : a.de || b.de;   // de.js: German flashcards
   m.reading = mergeItems(a.reading, b.reading, x => x.p || 0);                 // Reading library page progress
+  m.mocks = mergeItems(a.mocks, b.mocks, x => x.ok || 0);                      // Timed mock exam history
   return m;
 }
 function mergeU(a, b) {
@@ -2205,7 +2433,9 @@ function examDate(C, now = Date.now()) {
 // Before an exam, a review interval never jumps past it: at most half of the time that is left, so items come back at least twice.
 function examCap(item, due, now = Date.now()) {
   const ex = examDate(item && item.lec && item.lec.course, now);
-  if (!ex || ex - now < 2 * DAY || due - now <= DAY) return due;
+  if (!ex) return due;
+  if (ex - now < 2 * DAY) return due > ex ? Math.min(due, now + Math.max(6 * 3600000, (ex - now) / 2)) : due;
+  if (due - now <= DAY) return due;
   return Math.min(due, now + Math.max(DAY, (ex - now) / 2));
 }
 const cs = id => P.cards[id] || { b: 0, due: 0, n: 0 };
@@ -3334,6 +3564,75 @@ function courseHeaderHtml(r, C, activeTab, rvCount, taskCount) {
     </div>
     ${courseTabsHtml(C, activeTab, rvN, openT)}`;
 }
+function lecTraceKinds(L) {
+  const txt = (L.summary || '') + '\n' + (L.explained || '');
+  const out = [];
+  for (const m of txt.matchAll(/```trace\s*\n([^\n`]+)/g)) {
+    const k = m[1].trim();
+    if (k && TRK[k] && !out.includes(k)) out.push(k);
+  }
+  return out;
+}
+function examBannerHtml(C) {
+  const ex = examDate(C);
+  if (!ex) return '';
+  const days = Math.max(0, Math.ceil((ex - Date.now()) / DAY));
+  if (days > 21) return '';
+  const exQs = examStyleQs(C), exPass = exQs.filter(q => qstat(q.id).last === 1).length;
+  const sheet = C.lectures.find(L => /^FINAL$/i.test(L.code || ''));
+  const when = new Date(ex).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+  return `<div class="exam-banner" style="--c:${esc(C.color)}">
+    <div style="flex:1;min-width:200px"><b>Final exam in ${days === 0 ? 'less than a day' : pluralize(days, 'day')}</b> <span class="small muted">(${esc(when)})${exQs.length ? ` · Written exam Qs passed: <b>${exPass}/${exQs.length}</b>` : ''}</span></div>
+    <div class="row">${exQs.length ? `<button class="btn sm primary" data-action="written-mock" data-id="${esc(C.id)}" data-n="8" data-m="90">Written mock exam (8 Qs · 90m)</button>` : ''}${sheet ? `<a class="btn sm" href="#/c/${esc(C.id)}/${esc(sheet.slug)}/study">Final cheat sheet</a>` : ''}<button class="btn sm ghost" data-action="c-tab" data-c="${esc(C.id)}" data-t="practice">Readiness matrix →</button></div>
+  </div>`;
+}
+function examReadinessBlock(C) {
+  const ex = examDate(C), exQs = examStyleQs(C);
+  if (!ex && !exQs.length) return '';
+  const days = ex ? Math.max(0, Math.ceil((ex - Date.now()) / DAY)) : null;
+  const g = lecGroups(C);
+  const rowsLecs = g.lectures.concat(g.other.filter(L => L.questions.some(q => q.type === 'short' && /^\(\d+ pts\)/.test(q.text))));
+  const exPassTot = exQs.filter(q => qstat(q.id).last === 1).length;
+  const allTraces = [...new Set(rowsLecs.flatMap(lecTraceKinds))];
+  const solvedTraces = allTraces.filter(k => ((P.tr || {})[k] || {}).ok > 0).length;
+  const rowsHtml = rowsLecs.map(L => {
+    const lEx = L.questions.filter(q => q.type === 'short' && /^\(\d+ pts\)/.test(q.text));
+    const lExOk = lEx.filter(q => qstat(q.id).last === 1).length;
+    const lExCls = !lEx.length ? 'muted' : lExOk === lEx.length ? 'good' : lExOk > 0 ? 'warn' : 'bad';
+    const qSeen = L.questions.filter(q => qstat(q.id).last != null).length;
+    const qMiss = L.questions.filter(q => qstat(q.id).last === 0).length;
+    const qOk = qSeen - qMiss;
+    const qCls = !qSeen ? 'muted' : qMiss >= 5 ? 'bad' : qMiss > 0 ? 'warn' : 'good';
+    const trs = lecTraceKinds(L);
+    const trSolved = trs.filter(k => ((P.tr || {})[k] || {}).ok > 0).length;
+    const trHtml = !trs.length ? '<span class="rb-pill muted">—</span>' : `<a href="#/c/${esc(C.id)}/${esc(L.slug)}/study" class="rb-pill ${trSolved === trs.length ? 'good' : 'warn'}" style="text-decoration:none">${trSolved === trs.length ? '✓' : `${trSolved}/${trs.length}`} drill</a>`;
+    const cTot = L.cards.length, cMast = L.cards.filter(c => (cs(c.id).b || 0) >= 3).length;
+    const cCls = !cTot ? 'muted' : cMast >= Math.ceil(cTot * 0.7) ? 'good' : cMast > 0 ? 'warn' : 'bad';
+    return `<tr>
+      <td><a href="#/c/${esc(C.id)}/${esc(L.slug)}">${L.code ? `<b>${esc(L.code)}</b> ` : ''}${esc(L.title.replace(/^Lecture\s*\d+\s*[-–:]\s*/i, '').slice(0, 38))}</a></td>
+      <td><span class="rb-pill ${lExCls}">${lEx.length ? `${lExOk}/${lEx.length}` : '—'}</span></td>
+      <td><span class="rb-pill ${qCls}">${qSeen ? `${qOk}/${qSeen}` : `0/${L.questions.length}`}${qMiss ? ` (${qMiss} miss)` : ''}</span></td>
+      <td>${trHtml}</td>
+      <td><span class="rb-pill ${cCls}">${cTot ? `${cMast}/${cTot}` : '—'}</span></td>
+      <td>${lEx.length ? `<button class="btn sm" data-action="lec-exam-qs" data-id="${esc(L.id)}">Written Qs</button>` : ''}</td>
+    </tr>`;
+  }).join('');
+  return `<div class="card" style="margin-bottom:16px">
+    <div class="row" style="align-items:baseline;margin-bottom:6px"><h3 style="margin:0">Exam readiness</h3><span class="spacer"></span>${days !== null ? `<span class="rb-pill ${days <= 7 ? 'warn' : 'muted'}">${days === 0 ? 'Exam today' : `${pluralize(days, 'day')} left`}</span>` : ''}</div>
+    <p class="small muted" style="margin:0 0 12px">Written exam-style Qs passed: <b>${exPassTot}/${exQs.length}</b>${allTraces.length ? ` · Interactive trace drills solved: <b>${solvedTraces}/${allTraces.length}</b>` : ''}. Target red/amber rows first.</p>
+    <div class="row" style="margin-bottom:8px">
+      ${exQs.length ? `<button class="btn primary" data-action="written-mock" data-id="${esc(C.id)}" data-n="8" data-m="90">Written mock exam (8 Qs · 90 min)</button>` : ''}
+      ${exQs.length ? `<button class="btn" data-action="exam-style" data-id="${esc(C.id)}">Weakest written Qs (5)</button>` : ''}
+      <button class="btn" data-action="cram-cards" data-id="${esc(C.id)}">Cram weak &amp; overdue cards (25)</button>
+      <a class="btn ghost" href="#/exam/${esc(C.id)}~written">Custom mock…</a>
+    </div>
+    ${mockHistoryHtml(C.id)}
+    <div class="readiness-wrap"><table class="readiness-tbl">
+      <thead><tr><th>Lecture</th><th>Exam Qs</th><th>Quiz</th><th>Trace</th><th>Cards b3+</th><th></th></tr></thead>
+      <tbody>${rowsHtml}</tbody>
+    </table></div>
+  </div>`;
+}
 function viewCourse(r) {
   const C = r.course, lecs = C.lectures;
   const unseen = courseUnseenPractice(C);
@@ -3385,12 +3684,13 @@ function viewCourse(r) {
     } else {
       const shownLecs = g.lectures.filter(matchesFlt);
       const shownOther = g.other.filter(matchesFlt);
-      bodyHtml = filterBar
+      bodyHtml = examBannerHtml(C) + filterBar
         + `<div class="card list-card">${shownLecs.map(L => lecRow(C, L)).join('') || '<div class="empty">No lectures match this filter.</div>'}</div>`
         + (shownOther.length ? `<h3 style="margin:22px 0 8px">Quizzes &amp; practice</h3><div class="card list-card">${shownOther.map(L => lecRow(C, L)).join('')}</div>` : '');
     }
   } else if (tab === 'practice') {
     bodyHtml = `${hasCoreSplit ? `<div class="small muted" style="margin:0 0 12px"><label style="cursor:pointer;display:inline-flex;align-items:center;gap:6px"><input type="checkbox" data-change="core-set" ${UI.core === false ? '' : 'checked'}><span>${UI.core === false ? `Showing all ${allC} cards &amp; ${allQ} questions (tick for core set only)` : `Core set only (${coreC}/${allC} cards, ${coreQ}/${allQ} questions — untick to show all)`}</span></label></div>` : ''}
+      ${examReadinessBlock(C)}
       ${reviewBlock(C)}
       <div class="card" style="margin-bottom:16px"><h3 style="margin-top:0">Practice &amp; exams</h3>
         <div class="row">${nEx ? `<button class="btn" data-action="exam-style" data-id="${esc(C.id)}" title="Written questions in the style of the course's assessment, with marking points">Exam-style questions (${nEx})</button>` : ''}<button class="btn" data-action="quiz-course" data-id="${esc(C.id)}">Quiz the whole course</button>${examBtn}</div>
@@ -4966,19 +5266,37 @@ function viewWeak() {
     ${activeCourses().map(c => { const n = weakCards(c.lectures).length + weakQs(c.lectures).length; return n ? `<div class="card" style="margin-top:14px"><b>${esc(c.name)}</b> <span class="pill">${n}</span><ul class="small">${c.lectures.map(L => { const k = weakCards([L]).length + weakQs([L]).length; return k ? `<li><a href="#/c/${esc(c.id)}/${esc(L.slug)}">${esc(L.title)}</a> - ${k}</li>` : ''; }).join('')}</ul></div>` : ''; }).join('')}`;
 }
 
+function mockHistoryHtml(cid) {
+  const list = Object.values(P.mocks || {}).filter(m => !m.del && (!cid || cid === 'all' || m.c === cid)).sort((a, b) => (b.t || 0) - (a.t || 0)).slice(0, 8);
+  if (!list.length) return '';
+  const fmtD = t => new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' });
+  return `<div style="margin-top:14px"><div class="small muted"><b>Recent timed mocks</b></div><div class="mock-hist">${list.map(m => {
+    const pct = m.ptsMax ? Math.round(100 * m.pts / m.ptsMax) : Math.round(100 * m.ok / Math.max(1, m.tot));
+    const cls = pct >= 80 ? 'good' : pct >= 60 ? 'warn' : 'bad';
+    const scoreTxt = m.ptsMax ? `${Math.round(m.pts * 10) / 10}/${m.ptsMax} pts (${pct}%)` : `${m.ok}/${m.tot} (${pct}%)`;
+    const cn = cid && cid !== 'all' ? '' : ((getCourse(m.c) || {}).name || m.c).replace(/\s*\(.*\)$/, '') + ' · ';
+    return `<span class="mock-chip"><span class="rb-pill ${cls}">${scoreTxt}</span><span>${esc(cn + fmtD(m.t))}</span></span>`;
+  }).join('')}</div></div>`;
+}
+
 function viewExamSetup(r) {
   const [pre, scope0] = (r.arg || '').split('~');
+  const isWrittenPreset = scope0 === 'written';
+  const defN = isWrittenPreset ? 8 : 20, defMin = isWrittenPreset ? 90 : 30;
   main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › Exam simulation</div><h1>Exam simulation</h1>
-    <p class="muted">Practise under time pressure with sources and question types suited to your course. No hints or feedback until you submit. Short-answer and code questions are self-graded against the model answer at the end.</p>
+    <p class="muted">Practise under time pressure with sources and question types suited to your course. No hints or feedback until you submit. Written questions support rubric checklists, point weights, and optional Claude grading after submission.</p>
     <div class="card" style="max-width:640px">
       <div class="field"><label for="ex-course">Course</label><select id="ex-course"><option value="all">All courses</option>${coursesActiveFirst().map(c => `<option value="${esc(c.id)}" ${c.id === pre ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
       <div class="field"><label for="ex-scope">Lectures</label><select id="ex-scope"><option value="all">All lectures</option><option value="mid" ${scope0 === 'mid' ? 'selected' : ''}>Midterm lectures only (where marked)</option></select></div>
       <div class="field"><label for="ex-source">Question source</label><select id="ex-source">${[['mixed', 'Mixed: teacher and practice'], ['teacher', 'Teacher-sourced only'], ['practice', 'Self-made practice only (includes teacher-style practice)']].map(([v, t]) => `<option value="${v}" ${UI.examSource === v ? 'selected' : ''}>${t}</option>`).join('')}</select><p class="small muted">Source labels follow the imported quiz/homework page or an explicit source citation. Teacher-style practice is labelled separately; teacher-sourced does not mean a verbatim exam paper.</p></div>
-      <div class="field"><label for="ex-n">Number of questions</label><select id="ex-n">${[10, 15, 20, 30, 40].map(n => `<option ${n === 20 ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
-      <div class="field"><label for="ex-min">Time limit (minutes, 0 = no limit)</label><input id="ex-min" type="number" min="0" max="240" value="30"></div>
-      <div class="field"><label for="ex-types">Question types</label><select id="ex-types"><option value="all">All types</option><option value="auto">Only auto-graded (MCQ, true/false, numeric)</option><option value="written">Only written (short answer &amp; code)</option></select></div>
-      <div class="field"><label><input type="checkbox" id="ex-weak"> Prioritise questions I got wrong or haven't seen</label></div>
-      <button class="btn primary" data-action="start-exam">Start exam</button></div>`;
+      <div class="field"><label for="ex-n">Number of questions</label><select id="ex-n">${[6, 8, 10, 15, 20, 30, 40].map(n => `<option ${n === defN ? 'selected' : ''}>${n}</option>`).join('')}</select></div>
+      <div class="field"><label for="ex-min">Time limit (minutes, 0 = no limit)</label><input id="ex-min" type="number" min="0" max="240" value="${defMin}"></div>
+      <div class="field"><label for="ex-types">Question types</label><select id="ex-types"><option value="all">All types</option><option value="exam-style" ${isWrittenPreset ? 'selected' : ''}>Written exam-style (N pts) only</option><option value="auto">Only auto-graded (MCQ, true/false, numeric)</option><option value="written">All written (short answer &amp; code)</option></select></div>
+      <div class="field"><label><input type="checkbox" id="ex-strat" checked> Spread evenly across lectures (recommended for finals)</label></div>
+      <div class="field"><label><input type="checkbox" id="ex-weak" ${isWrittenPreset ? 'checked' : ''}> Prioritise questions I got wrong or haven't seen</label></div>
+      <button class="btn primary" data-action="start-exam">Start exam</button>
+      ${mockHistoryHtml(pre || 'all')}
+    </div>`;
 }
 
 /* ---------- search ---------- */
@@ -5452,7 +5770,7 @@ function renderQuiz() {
       ${qBody(it, s.i, locked, showFb)}
       ${showFb ? feedbackBlock(it) : ''}
       ${!exam && (it.q.type === 'short' || it.q.type === 'code') && !it.revealed ? `<div class="row" style="margin-top:12px">${it.q.type === 'short' && askKey() ? '<button class="btn primary" data-action="ai-grade">Check my answer with Claude</button><button class="btn" data-action="reveal">Show model answer</button>' : '<button class="btn primary" data-action="reveal">Show model answer</button>'}</div>` : ''}
-      ${!exam && it.revealed && it.ok === null && !(it.ai && it.ai.loading) ? selfGradeRow(it) : ''}
+      ${!exam && it.revealed && (it.ok === null || (it.ai && it.ai.grade && it.q.rubric && it.q.rubric.length)) && !(it.ai && it.ai.loading) ? selfGradeRow(it) : ''}
       <div class="row" style="margin-top:18px">
         ${exam ? `<button class="btn" data-action="prevq" ${s.i === 0 ? 'disabled' : ''}>← Prev</button><button class="btn" data-action="nextq" ${s.i === s.items.length - 1 ? 'disabled' : ''}>Next →</button><span class="spacer"></span><button class="btn primary" data-action="finish">Submit exam (${answered}/${s.items.length})</button>`
           : `<span class="spacer"></span><button class="btn primary" data-action="nextq" ${(it.ok === null) ? 'disabled' : ''}>${s.i === s.items.length - 1 ? (s.warmup ? 'Go to the notes →' : 'Finish') : 'Next →'} <span class="kbd" style="background:transparent;color:#fff">Enter</span></button>`}
@@ -5478,6 +5796,24 @@ function answerItem(it, resp) {
   it.resp = resp;
   if (session.mode === 'practice') { it.ok = gradeItem(it); recordQ(it.q, it.ok); }
 }
+const qPts = q => { const m = /^\((\d+)\s*pts?\)/i.exec(q && q.text || ''); return m ? +m[1] : 0; };
+function itemRubricFrac(it) {
+  const r = it.q && it.q.rubric;
+  if (r && r.length && Array.isArray(it.rub)) return r.filter((_, i) => it.rub[i]).length / r.length;
+  return it.ok === true ? 1 : 0;
+}
+function saveMockRecord(s) {
+  if (!s || s.mode !== 'exam' || s.warmup) return;
+  const sc = scoreOf(s);
+  const cids = [...new Set(s.items.map(it => it.q.lec.course.id))];
+  const cid = s.courseId || (cids.length === 1 ? cids[0] : 'all');
+  if (!s.mockId) s.mockId = 'm' + Date.now().toString(36);
+  P.mocks = P.mocks || {};
+  P.mocks[s.mockId] = { id: s.mockId, c: cid, t: Date.now(), ok: sc.ok, tot: sc.total, pts: Math.round(sc.ptsGot * 10) / 10, ptsMax: sc.ptsTotal, mins: s.minutes || 0 };
+  const keys = Object.keys(P.mocks).sort((a, b) => (P.mocks[b].t || 0) - (P.mocks[a].t || 0));
+  keys.slice(40).forEach(k => delete P.mocks[k]);
+  saveP();
+}
 function finishQuiz() {
   const s = session;
   if (s.mode === 'exam') {
@@ -5486,6 +5822,7 @@ function finishQuiz() {
   }
   s.done = true; if (window._tmr) { clearInterval(window._tmr); window._tmr = null; }
   if (!s.warmup && s.items.some(it => it.ok !== null && it.ok !== undefined || it.resp)) markStep(s.items.map(it => it.q.lec), 'test');
+  if (s.mode === 'exam') saveMockRecord(s);
   // warm-up done: the highlights count as read, go straight to the notes (each answer was already shown on the way)
   if (s.warmup) {
     const l = allLectures().find(x => x.id === s.warmup), sc = scoreOf(s); session = null; saveSession();
@@ -5494,52 +5831,100 @@ function finishQuiz() {
   render();
 }
 function scoreOf(s) {
-  let ok = 0, graded = 0, pendingSelf = 0;
-  s.items.forEach(it => { if (it.ok === true) { ok++; graded++; } else if (it.ok === false) graded++; else if (it.q.type === 'short' || it.q.type === 'code') { if (it.resp || it.revealed) pendingSelf++; graded++; } else graded++; });
-  return { ok, total: s.items.length, pendingSelf };
+  let ok = 0, graded = 0, pendingSelf = 0, ptsGot = 0, ptsTotal = 0;
+  s.items.forEach(it => {
+    const pt = qPts(it.q);
+    if (pt) { ptsTotal += pt; ptsGot += pt * itemRubricFrac(it); }
+    if (it.ok === true) { ok++; graded++; }
+    else if (it.ok === false) graded++;
+    else if (it.q.type === 'short' || it.q.type === 'code') { if (it.resp || it.revealed) pendingSelf++; graded++; }
+    else graded++;
+  });
+  return { ok, total: s.items.length, pendingSelf, ptsGot, ptsTotal };
 }
-function renderResults() {
-  const s = session, sc = scoreOf(s), p = Math.round(100 * sc.ok / sc.total);
+function renderResults(keepScroll) {
+  const y = keepScroll ? window.scrollY : null;
+  const s = session, sc = scoreOf(s);
+  const usePts = sc.ptsTotal > 0;
+  const p = usePts ? Math.round(100 * sc.ptsGot / sc.ptsTotal) : Math.round(100 * sc.ok / sc.total);
   const bylec = {};
   s.items.forEach(it => { const k = it.q.lec.title; (bylec[k] = bylec[k] || { ok: 0, n: 0 }); bylec[k].n++; if (it.ok === true) bylec[k].ok++; });
   const missed = s.items.filter(it => it.ok !== true);
+  const gradeableAi = s.mode === 'exam' && askKey() ? s.items.filter(it => it.q.type === 'short' && String(it.resp || '').trim() && !(it.ai && (it.ai.loading || it.ai.grade))) : [];
+  const headline = usePts ? `${Math.round(sc.ptsGot * 10) / 10} / ${sc.ptsTotal} pts <span class="small muted">(${sc.ok}/${sc.total} full credit)</span>` : `${sc.ok} / ${sc.total} correct`;
   main.innerHTML = `<div class="q-card"><div class="crumbs"><a href="${esc(s.back)}" data-action="leave-session">← ${esc(s.title)}</a></div>
     <div class="card"><div class="row" style="gap:24px;align-items:center"><div class="score-ring" style="--p:${p}"><div>${p}%</div></div>
-      <div style="flex:1;min-width:220px"><h2 style="margin:0">${sc.ok} / ${sc.total} correct</h2><div class="muted">${p >= 85 ? 'Strong result on this round. Return later to check what you retain.' : p >= 65 ? 'Solid. Review the misses below.' : 'Keep going - revisit the notes and flashcards for the weak lectures.'}</div>
-      ${s.mode === 'exam' && sc.pendingSelf ? `<div class="warn-box small">${sc.pendingSelf} written answer(s) are waiting for your self-grade below.</div>` : ''}
+      <div style="flex:1;min-width:220px"><h2 style="margin:0">${headline}</h2><div class="muted">${p >= 85 ? 'Strong result on this round. Return later to check what you retain.' : p >= 65 ? 'Solid. Review the misses below.' : 'Keep going - revisit the notes and flashcards for the weak lectures.'}</div>
+      ${s.mode === 'exam' && sc.pendingSelf ? `<div class="warn-box small">${sc.pendingSelf} written answer(s) are waiting for your grading below.${gradeableAi.length ? ' You can grade them automatically against the rubric with Claude or tick the marking points yourself.' : ''}</div>` : ''}
       <div class="small muted" style="margin-top:8px">${Object.entries(bylec).map(([k, v]) => `${esc(k.slice(0, 38))}: <b>${v.ok}/${v.n}</b>`).join(' · ')}</div></div></div>
-      <div class="row" style="margin-top:16px">${planContinueButton(s)}${planMoreQuestionsButton(s)}<button class="btn ${isPlanExercise(s) ? '' : 'primary'}" data-action="retry-missed" ${missed.length ? '' : 'disabled'}>Retry ${missed.length} missed</button>${isPlanExercise(s) ? '' : `<a class="btn" href="${esc(s.back)}">Done</a>`}</div></div>
+      <div class="row" style="margin-top:16px">${planContinueButton(s)}${planMoreQuestionsButton(s)}${gradeableAi.length ? `<button class="btn primary" data-action="res-ai-all">Grade ${gradeableAi.length} written answer${gradeableAi.length === 1 ? '' : 's'} with Claude</button>` : ''}<button class="btn ${isPlanExercise(s) || gradeableAi.length ? '' : 'primary'}" data-action="retry-missed" ${missed.length ? '' : 'disabled'}>Retry ${missed.length} missed</button>${isPlanExercise(s) ? '' : `<a class="btn" href="${esc(s.back)}">Done</a>`}</div></div>
     <h3 style="margin-top:24px">Review</h3>
     ${s.items.map((it, k) => {
       const q = it.q, st = it.ok === true ? 'ok' : it.ok === false ? 'no' : 'na';
+      const pt = qPts(q), gotPt = pt ? Math.round(pt * itemRubricFrac(it) * 10) / 10 : 0;
       const given = q.type === 'multi' ? (Array.isArray(it.resp) ? it.resp.map(o => o.text).join('; ') : '') : q.type === 'mcq' ? (it.resp ? it.resp.text : '') : q.type === 'tf' ? (it.resp === null || it.resp === undefined ? '' : it.resp ? 'True' : 'False') : (it.resp || '');
       const ans = q.type === 'mcq' ? q.options.find(o => o.correct).text : q.type === 'multi' ? q.options.filter(o => o.correct).map(o => o.text).join('; ') : q.type === 'tf' ? (q.answerBool ? 'True' : 'False') : q.answer;
-      return `<div class="review-item ${st}"><div class="small muted">Q${k + 1} · ${esc(q.lec.title)} · ${q.type} ${sourceBadge(q)}</div><div class="q-text" style="font-size:1rem;margin:.3em 0">${inline(q.text).replace(/\n/g, '<br>')}</div>
+      const ai = it.ai;
+      const aiBox = !ai ? '' : ai.loading ? '<div class="ai-box small muted" style="margin-top:8px">Claude is grading against the rubric…</div>'
+        : ai.err ? `<div class="ai-box small" style="margin-top:8px">Claude could not grade it (${esc(ai.err)}). Tick the rubric below.</div>`
+        : `<div class="ai-box" style="margin-top:8px"><b class="${ai.grade === 'complete' ? 'x-got' : ai.grade === 'partly' ? 'x-partly' : 'x-missed'}">Claude: ${({ complete: 'complete', partly: 'partly right', missing: 'not yet' })[ai.grade]}</b>${ai.missing ? `<div class="small" style="margin-top:4px"><b>Missing:</b> ${esc(ai.missing)}</div>` : ''}${ai.feedback ? `<div class="small muted" style="margin-top:4px">${esc(ai.feedback)}</div>` : ''}</div>`;
+      const hasRub = q.type === 'short' && q.rubric && q.rubric.length;
+      const rubHtml = s.mode === 'exam' && hasRub ? (() => {
+        const t = it.rub || [], hits = q.rubric.filter((_, i) => t[i]).length;
+        return `<div style="margin-top:10px"><div class="row" style="margin-bottom:6px;align-items:center"><span class="small muted"><b>Marking rubric</b> (${hits}/${q.rubric.length} points${pt ? ` · ${gotPt}/${pt} pts` : ''}) — tick every point your answer covered:</span>${askKey() && String(it.resp || '').trim() && !(ai && ai.loading) ? `<button class="btn sm" data-action="res-ai" data-k="${k}">${ai && ai.grade ? 'Re-grade with Claude' : 'Grade with Claude'}</button>` : ''}</div>
+          ${q.rubric.map((r, i) => `<label class="opt ${t[i] ? 'sel' : ''}" style="cursor:pointer;padding:6px 10px;margin:4px 0"><input type="checkbox" data-action="res-rub" data-k="${k}" data-i="${i}" ${t[i] ? 'checked' : ''}><span>${inline(r)}</span></label>`).join('')}</div>`;
+      })() : (q.type === 'short' || q.type === 'code') && s.mode === 'exam' ? `<div class="row" style="margin-top:8px"><span class="small muted">Self-grade:</span><button class="btn sm ${it.ok === true ? 'good' : ''}" data-action="regrade" data-k="${k}" data-ok="1">✓ Correct</button><button class="btn sm ${it.ok === false ? 'bad' : ''}" data-action="regrade" data-k="${k}" data-ok="0">✗ Missed</button>${q.type === 'short' && askKey() && String(it.resp || '').trim() && !(ai && ai.loading) ? `<button class="btn sm" data-action="res-ai" data-k="${k}">Grade with Claude</button>` : ''}</div>` : '';
+      return `<div class="review-item ${st}"><div class="small muted">Q${k + 1} · ${esc(q.lec.title)} · ${q.type}${pt ? ` · <b>${gotPt}/${pt} pts</b>` : ''} ${sourceBadge(q)}</div><div class="q-text" style="font-size:1rem;margin:.3em 0">${inline(q.text).replace(/\n/g, '<br>')}</div>
         <div class="small"><b>Your answer:</b> ${given ? inline(String(given)).replace(/\n/g, '<br>') : '<span class="muted">(blank)</span>'}</div>
-        <div class="small"><b>Answer:</b> ${inline(String(ans)).replace(/\n/g, '<br>')}</div>
+        <div class="small" style="margin-top:4px"><b>Model answer:</b> ${inline(String(ans)).replace(/\n/g, '<br>')}</div>
         ${q.expl ? `<div class="small muted" style="margin-top:4px">${inline(q.expl).replace(/\n/g, '<br>')}</div>` : ''}
-        ${fixRow(it, k)}${it.ok === false ? `<div style="margin-top:8px">${asReview(q.lec, q)}</div>` : ''}
-        ${(q.type === 'short' || q.type === 'code') && s.mode === 'exam' ? `<div class="row" style="margin-top:8px"><span class="small muted">Self-grade:</span><button class="btn sm ${it.ok === true ? 'good' : ''}" data-action="regrade" data-k="${k}" data-ok="1">✓ Correct</button><button class="btn sm ${it.ok === false ? 'bad' : ''}" data-action="regrade" data-k="${k}" data-ok="0">✗ Missed</button></div>` : ''}</div>`;
+        ${aiBox}${rubHtml}
+        ${fixRow(it, k)}${it.ok === false ? `<div style="margin-top:8px">${asReview(q.lec, q)}</div>` : ''}</div>`;
     }).join('')}</div>`;
+  if (y !== null) window.scrollTo(0, y);
 }
 
 /* ---------- builders ---------- */
+function stratifyPick(pool, n, weakFirst) {
+  const rank = q => { const s = qstat(q.id); return (s.last === 0 ? 0 : s.last === undefined || s.last === null ? 1 : 2) + Math.random() * 0.4; };
+  const groups = new Map();
+  pool.forEach(q => { const k = q.lec.id; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(q); });
+  const queues = [...groups.values()].map(arr => weakFirst ? arr.slice().sort((a, b) => rank(a) - rank(b)) : shuffle(arr));
+  const ordered = weakFirst ? queues.sort((a, b) => rank(a[0]) - rank(b[0])) : shuffle(queues);
+  const chosen = [];
+  for (let round = 0; chosen.length < n; round++) {
+    let added = false;
+    for (const qlist of ordered) {
+      if (round < qlist.length) { chosen.push(qlist[round]); added = true; if (chosen.length >= n) break; }
+    }
+    if (!added) break;
+  }
+  return chosen;
+}
+function startWrittenMock(C, n = 8, mins = 90) {
+  const pool = examStyleQs(C);
+  if (!pool.length) { toast('No written exam-style questions in this course yet'); return; }
+  const chosen = stratifyPick(pool, Math.min(n, pool.length), true);
+  startQuiz(shuffle(chosen), C.name.replace(/\s*\(.*\)$/, '') + ' · Written Mock Exam', '#/c/' + C.id, { mode: 'exam', minutes: mins, courseId: C.id });
+}
 function pickExam() {
   const cid = $('#ex-course').value, n = +$('#ex-n').value, mins = +$('#ex-min').value, types = $('#ex-types').value, weakFirst = $('#ex-weak').checked;
-  const sc = $('#ex-scope').value, source = $('#ex-source').value;
+  const sc = $('#ex-scope').value, source = $('#ex-source').value, strat = ($('#ex-strat') || {}).checked;
   UI.examSource = source; saveUI();
   const lecsOf = C => sc === 'mid' ? midLecs(C) : C.lectures;
   let pool = (cid === 'all' ? activeCourses() : [getCourse(cid)]).flatMap(lecsOf).flatMap(L => L.questions);
   pool = filterQuestionSource(pool, source);
+  if (types === 'exam-style') pool = pool.filter(q => q.type === 'short' && /^\(\d+ pts\)/.test(q.text));
   if (types === 'auto') pool = pool.filter(q => ['mcq', 'multi', 'tf', 'calc', 'gen'].includes(q.type));
   if (types === 'written') pool = pool.filter(q => ['short', 'code'].includes(q.type));
   if (!pool.length) { toast(sc === 'mid' ? 'Mark the midterm lectures on the course page first' : 'No questions match those settings. Try another source, type or course.'); return; }
   let chosen;
-  if (weakFirst) {
+  if (strat) chosen = stratifyPick(pool, n, weakFirst);
+  else if (weakFirst) {
     const score = q => { const s = qstat(q.id); return (s.last === 0 ? 0 : s.last === undefined || s.last === null ? 1 : 2) + Math.random(); };
     chosen = pool.slice().sort((a, b) => score(a) - score(b)).slice(0, n);
   } else chosen = shuffle(pool).slice(0, n);
-  startQuiz(shuffle(chosen), 'Exam simulation', '#/exam', { mode: 'exam', minutes: mins || 0 });
+  startQuiz(shuffle(chosen), types === 'exam-style' ? 'Written mock exam' : 'Exam simulation', '#/exam' + (cid !== 'all' ? '/' + cid : ''), { mode: 'exam', minutes: mins || 0, courseId: cid });
 }
 
 /* a flashcard/quiz session survives a page reload (browsers discard or refresh idle tabs) */
@@ -5675,6 +6060,19 @@ function handleClick(ev) {
     case 'tex-reload': texOpen(getCourse(TEX.cid), TEX.path, true); break;
     case 'tex-force': texSave(true); break;
     case 'tex-dl': texDownload(); break;
+    case 'tex-bold': texToggleWrap(TEX.cm, 'textbf'); if (TEX.cm) TEX.cm.focus(); break;
+    case 'tex-italic': texToggleWrap(TEX.cm, 'textit'); if (TEX.cm) TEX.cm.focus(); break;
+    case 'tex-comment': texToggleComment(TEX.cm); if (TEX.cm) TEX.cm.focus(); break;
+    case 'tex-find': texFindOpen(false); break;
+    case 'tex-find-next': texFindStep(1); break;
+    case 'tex-find-prev': texFindStep(-1); break;
+    case 'tex-find-case': texFindToggleCase(); break;
+    case 'tex-find-rep-toggle': texFindToggleRep(); break;
+    case 'tex-rep-one': texFindReplace(false); break;
+    case 'tex-rep-all': texFindReplace(true); break;
+    case 'tex-find-close': texFindClose(); break;
+    case 'tex-to-pdf': texJumpToPdf(); break;
+    case 'tex-ac-pick': texAcApply(+d.i); break;
     case 'sl-go': slPick(+d.i, true); break;
     case 'sl-move': slOp('move', +d.d); break;
     case 'sl-dup': slOp('dup'); break;
@@ -5839,7 +6237,21 @@ function handleClick(ev) {
     case 'prevq': captureAnswer(); session.i = Math.max(0, session.i - 1); renderQuiz(); break;
     case 'goto': captureAnswer(); session.i = +d.k; renderQuiz(); break;
     case 'finish': { captureAnswer(); const left = session.items.filter(x => x.resp === null || x.resp === undefined || x.resp === '' || (Array.isArray(x.resp) && !x.resp.length)).length; if (!left || confirm(`${left} question(s) unanswered. Submit anyway?`)) finishQuiz(); break; }
-    case 'regrade': { const it = session.items[+d.k]; const was = it.ok; it.ok = d.ok === '1'; if (was !== it.ok) recordQ(it.q, it.ok); renderResults(); break; }
+    case 'regrade': { const it = session.items[+d.k]; const was = it.ok; it.ok = d.ok === '1'; if (was !== it.ok) recordQ(it.q, it.ok); saveMockRecord(session); renderResults(true); break; }
+    case 'res-rub': { const it = session.items[+d.k]; it.rub = it.rub || []; it.rub[+d.i] = el.checked; const was = it.ok; it.ok = it.q.rubric.every((_, i) => it.rub[i]); if (was !== it.ok) recordQ(it.q, it.ok); saveMockRecord(session); renderResults(true); break; }
+    case 'res-ai': { const it = session.items[+d.k]; if (it && String(it.resp || '').trim()) aiGradeShort(it, true); break; }
+    case 'res-ai-all': {
+      const todo = session.items.filter(it => it.q.type === 'short' && String(it.resp || '').trim() && !(it.ai && (it.ai.loading || it.ai.grade)));
+      todo.forEach(it => aiGradeShort(it, true)); break; }
+    case 'written-mock': { const C = getCourse(d.id); if (C) startWrittenMock(C, +(d.n || 8), +(d.m || 90)); break; }
+    case 'lec-exam-qs': { const l = allLectures().find(x => x.id === d.id); if (!l) break;
+      const qs = l.questions.filter(q => q.type === 'short' && /^\(\d+ pts\)/.test(q.text));
+      qs.length ? startQuiz(qs, l.title + ' · exam-style', location.hash) : toast('No exam-style written questions in this lecture'); break; }
+    case 'cram-cards': { const C = getCourse(d.id); if (!C) break;
+      const pool = C.lectures.flatMap(l => l.cards).filter(c => { const s = cs(c.id); return !s.n || s.last === 0 || s.b <= 1 || (s.due || 0) <= Date.now(); });
+      const rank = c => { const s = cs(c.id); return (s.last === 0 ? 0 : s.b <= 1 && s.n ? 1 : !s.n ? 2 : 3) + Math.random() * 0.3; };
+      const picked = pool.sort((a, b) => rank(a) - rank(b)).slice(0, 25);
+      picked.length ? startCards(picked, C.name.replace(/\s*\(.*\)$/, '') + ' · weak & overdue cram', location.hash) : toast('All cards are mastered and not due yet!'); break; }
     case 'retry-missed': { const miss = session.items.filter(x => x.ok !== true).map(x => x.q), opts = isPlanExercise(session) ? { planCreated: session.planCreated, planIndex: session.planIndex } : {}; startQuiz(shuffle(miss), session.title + ' - retry', session.back, opts); break; }
     case 'leave-session': if (window._tmr) { clearInterval(window._tmr); window._tmr = null; } break;
     case 'mg-save': saveLecture(); break;
@@ -5952,6 +6364,7 @@ document.addEventListener('change', ev => {
   if (ev.target.id === 'ask-model') { A.model = ev.target.value; saveA(); }
   if (ev.target.dataset && ev.target.dataset.change === 'core-set') { UI.core = ev.target.checked; saveUI(); buildCourses(); if (migrateAliases()) { ls.set(LS_PROGRESS, P); ls.set(LS_USER, U); } render(); toast(UI.core ? 'Core set: key cards and questions only' : 'Showing every card and question'); return; }
   if (ev.target.dataset && ev.target.dataset.change === 'anki-auto') { ANKI.auto = ev.target.checked; ls.set(LS_ANKI, ANKI); toast(ANKI.auto ? 'Anki will sync automatically' : 'Automatic Anki sync is off'); if (ANKI.auto) ankiAuto(); }
+  if (ev.target.dataset && ev.target.dataset.change === 'tex-outline') { const ln = +ev.target.value; if (!isNaN(ln) && TEX.cm) { TEX.cm.setCursor({ line: ln, ch: 0 }); TEX.cm.scrollIntoView({ line: ln, ch: 0 }, 120); TEX.cm.focus(); } return; }
   if (ev.target.dataset && ev.target.dataset.change === 'card-batch') { UI.batch = +ev.target.value; saveUI(); if (!(session && session.kind === 'cards' && session.queue[session.i])) render(); toast(UI.batch ? `${UI.batch} cards per session` : 'All due cards in one session'); } if (ev.target.dataset && ev.target.dataset.g) { gradeInput(ev.target); if (['kind', 'bonus', 'req', 'w'].includes(ev.target.dataset.g) && gradeEdit) { /* scheme edits re-render on Done */ } } });
 /* drag the bar between slides and notes to resize; double-click resets */
 document.addEventListener('pointerdown', ev => {
@@ -6084,15 +6497,31 @@ async function claudeJSON(system, user, maxTokens = 700) {
   return JSON.parse(m[0]);
 }
 const GRADER = 'You grade a university student\'s answer written from memory. Be strict but fair: an idea counts only if the answer shows what it means or why, not just its name; different wording is fine. Reply with JSON only, no other text.';
-async function aiGradeShort(it) {
-  const q = it.q;
-  it.ai = { loading: true }; renderQuiz();
+async function aiGradeShort(it, inResults = false) {
+  const q = it.q, hasRub = q.rubric && q.rubric.length;
+  it.ai = { loading: true };
+  if (inResults) renderResults(true); else renderQuiz();
   try {
-    const r = await claudeJSON(GRADER, `Course: ${q.lec.course.name}\nQuestion: ${q.text}\n\nModel answer: ${q.answer}${q.expl ? '\nExplanation: ' + q.expl : ''}${q.rubric && q.rubric.length ? '\nMarking points:\n' + q.rubric.map((x, i) => `${i}. ${x}`).join('\n') : ''}\n\nStudent answer:\n${it.resp}\n\nReturn {"grade":"complete"|"partly"|"missing","missing":"the most important point missing or wrong, one sentence (empty if complete)","feedback":"one or two sentences"}`);
-    it.ai = { grade: ['complete', 'partly', 'missing'].includes(r.grade) ? r.grade : 'missing', missing: String(r.missing || ''), feedback: String(r.feedback || '') };
-    it.ok = it.ai.grade === 'complete'; recordQ(q, it.ok);
+    const rubAsk = hasRub ? `,"hits":[true/false for each of the ${q.rubric.length} marking points in exact order 0..${q.rubric.length - 1}]` : '';
+    const r = await claudeJSON(GRADER, `Course: ${q.lec.course.name}\nQuestion: ${q.text}\n\nModel answer: ${q.answer}${q.expl ? '\nExplanation: ' + q.expl : ''}${hasRub ? '\nMarking points:\n' + q.rubric.map((x, i) => `${i}. ${x}`).join('\n') : ''}\n\nStudent answer:\n${it.resp}\n\nReturn {"grade":"complete"|"partly"|"missing"${rubAsk},"missing":"the most important point missing or wrong, one sentence (empty if complete)","feedback":"one or two sentences"}`);
+    if (hasRub && Array.isArray(r.hits) && r.hits.length) {
+      it.rub = q.rubric.map((_, i) => Boolean(r.hits[i]));
+      const allHit = it.rub.every(Boolean), anyHit = it.rub.some(Boolean);
+      const grade = allHit ? 'complete' : anyHit ? 'partly' : 'missing';
+      it.ai = { grade, missing: String(r.missing || ''), feedback: String(r.feedback || '') };
+      it.ok = allHit;
+    } else {
+      it.ai = { grade: ['complete', 'partly', 'missing'].includes(r.grade) ? r.grade : 'missing', missing: String(r.missing || ''), feedback: String(r.feedback || '') };
+      it.ok = it.ai.grade === 'complete';
+    }
+    recordQ(q, it.ok);
+    if (inResults && session && session.mode === 'exam') saveMockRecord(session);
   } catch (e) { it.ai = { err: e.message }; }
-  if (session && session.items && session.items[session.i] === it) renderQuiz();
+  if (session && session.items) {
+    if (inResults && session.done) renderResults(true);
+    else if (!inResults && session.items[session.i] === it) renderQuiz();
+    saveSession();
+  }
 }
 const askKey = () => A.key || ((window.STUDYHUB_LOCAL || {}).apiKey || '');
 const ASK_MODELS = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-5' };
@@ -6671,6 +7100,8 @@ function docLeave() {          // called on every navigation: save pending text,
   if (PV.timer) { clearInterval(PV.timer); PV.timer = 0; }
   if (SLIDES.dirty && slDoc()) slSave();
   if (TEX.cm) { if (TEX.dirty && !TEX.conflict) texSave(); TEX.cm = null; }
+  texAcClose();
+  texFindClearMarks();
   texClearSyncFlash();
   texClearPdfUrl();
   if (!DOC.ed) return;
