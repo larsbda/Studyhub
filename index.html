@@ -3994,7 +3994,7 @@ const PDF_IS_TOUCH = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.
 function pdfCanvasScale(base, d) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const maxSide = PDF_IS_TOUCH ? 2400 : 3200;
-  const raw = (d.clientWidth || 600) * dpr / base.width;
+  const raw = (d.clientWidth || d._hintW || 600) * dpr / base.width;
   return Math.min(raw, maxSide / Math.max(base.width, base.height));
 }
 async function mountPdfJs(box) {
@@ -4040,6 +4040,7 @@ async function mountPdfJs(box) {
         }
       }   // free memory far away
     }), { root: box, rootMargin: '120% 0px' });
+    box._pdfIO = io;
     box.querySelectorAll('.pg').forEach(d => io.observe(d));
     let lastW = box.clientWidth;
     new ResizeObserver(() => {
@@ -6998,7 +6999,7 @@ function texEnsureCm() {
   })().catch(e => { CM_PROM = null; throw e; });
   return CM_PROM;
 }
-const TEX = { cid: '', dir: '', path: '', cm: null, mtime: 0, ver: '', pdfMtime: 0, pdfUrl: '', dirty: false, timer: 0, saving: false, conflict: false, compiling: false };
+const TEX = { cid: '', dir: '', path: '', cm: null, mtime: 0, ver: '', pdfMtime: 0, pdfUrl: '', dirty: false, timer: 0, saving: false, conflict: false, compiling: false, _previewGen: 0, _localDownUntil: 0, _bgSyncing: false, _bgNext: null };
 function texClearPdfUrl() {
   if (TEX.pdfUrl) {
     try { delete pdfDocs[TEX.pdfUrl]; } catch (e) { /* ignore */ }
@@ -7022,6 +7023,11 @@ async function texApi(path, method = 'GET', body) {
 }
 async function texSave(force) {
   if (!TEX.cm || TEX.saving || (!TEX.dirty && !force)) return true;
+  if (docsGhMode() && TEX._bgSyncing && !force) {
+    clearTimeout(TEX.timer);
+    TEX.timer = setTimeout(() => texSave(false), 2000);
+    return true;
+  }
   TEX.saving = true; clearTimeout(TEX.timer); texStatus('Saving…');
   try {
     if (docsGhMode()) {
@@ -7047,7 +7053,7 @@ async function texSave(force) {
     const j = await texApi('file', 'PUT', { dir: TEX.dir, path: TEX.path, src: TEX.cm.getValue(), base: TEX.mtime, basever: TEX.ver, force: !!force });
     TEX.mtime = j.mtime; TEX.ver = j.ver || ''; TEX.dirty = false; TEX.conflict = false; const b = $('#tex-conflict'); if (b) b.hidden = true;
     texStatus('Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-    if (docsGhEnabled()) docsSyncSoon(2000);
+    if (docsGhEnabled()) docsSyncSoon(15000);
     return true;
   } catch (e) {
     if (e.status === 409) { TEX.conflict = true; const b = $('#tex-conflict'); if (b) b.hidden = false; texStatus('Not saved - the file changed outside StudyHub'); }
@@ -7398,35 +7404,293 @@ function pvAudience() {
   }, 300);
 }
 
+async function texSwapPdfJs(oldBox, src, prevTop, prevLeft, gen) {
+  try {
+    const lib = await loadPdfJs();
+    const doc = await (pdfDocs[src] || (pdfDocs[src] = openPdfDoc(lib, src)));
+    if (gen !== TEX._previewGen || !oldBox.isConnected) return;
+    const p1 = await doc.getPage(1);
+    if (gen !== TEX._previewGen || !oldBox.isConnected) return;
+    const vp1 = p1.getViewport({ scale: 1 });
+    const ratio1 = vp1.width + ' / ' + vp1.height;
+    const oldPg = oldBox.querySelector('.pg');
+    const hintW = (oldPg && oldPg.clientWidth) || Math.max(300, oldBox.clientWidth - 16);
+    const estH = (oldPg && oldPg.offsetHeight) || Math.round(hintW * vp1.height / Math.max(1, vp1.width));
+    const visP = Math.max(1, Math.min(doc.numPages, Math.floor((prevTop + oldBox.clientHeight * 0.25) / Math.max(100, estH + 8)) + 1));
+    const wrap = document.createElement('div'); wrap.className = 'pdf-pages';
+    const frag = document.createDocumentFragment();
+    const pgs = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const d = document.createElement('div'); d.className = 'pg'; d.dataset.p = i; d.style.aspectRatio = ratio1;
+      d._hintW = hintW;
+      d.innerHTML = `<span class="pgno">${i}</span>`;
+      frag.appendChild(d);
+      pgs.push(d);
+    }
+    wrap.appendChild(frag);
+    // Pre-render the visible page (and its immediate neighbor) BEFORE swapping DOM so there is zero blank flash
+    const pre = [pgs[visP - 1]];
+    if (visP < doc.numPages) pre.push(pgs[visP]);
+    await Promise.all(pre.map(d => renderPdfPage(doc, d).catch(() => {})));
+    if (gen !== TEX._previewGen || !oldBox.isConnected) return;
+    if (oldBox._pdfIO) { try { oldBox._pdfIO.disconnect(); } catch (e) {} }
+    if (oldBox._pdfQ) oldBox._pdfQ.clear();
+    oldBox.dataset.src = src;
+    const oldWrap = oldBox.querySelector('.pdf-pages');
+    if (oldWrap) oldWrap.replaceWith(wrap); else { oldBox.innerHTML = ''; oldBox.appendChild(wrap); }
+    oldBox.scrollTop = prevTop;
+    oldBox.scrollLeft = prevLeft;
+    const q = makePdfQueue(oldBox, d => renderPdfPage(doc, d));
+    oldBox._pdfQ = q;
+    const io = new IntersectionObserver(es => es.forEach(e => {
+      const d = e.target;
+      if (e.isIntersecting) q.add(d);
+      else {
+        if (oldBox._pdfZoom && oldBox._pdfZoom.isActive()) return;
+        q.drop(d);
+        if (d._rtask) { try { d._rtask.cancel(); } catch (err) {} d._rtask = null; }
+        if (d.dataset.r) {
+          d._rgen = (d._rgen || 0) + 1; d._rscale = 0;
+          d.dataset.r = '';
+          const c = d.querySelector('canvas:not(.lib-ann-cv)'); if (c) c.remove();
+          const ac = d.querySelector('canvas.lib-ann-cv'); if (ac) { ac.width = 0; ac.height = 0; }
+        }
+      }
+    }), { root: oldBox, rootMargin: '120% 0px' });
+    oldBox._pdfIO = io;
+    oldBox.querySelectorAll('.pg').forEach(d => io.observe(d));
+  } catch (e) {
+    delete pdfDocs[src];
+    if (gen === TEX._previewGen && oldBox.isConnected) {
+      oldBox.innerHTML = `<p class="pdfmsg">Could not show the PDF here: ${esc(e.message || String(e))}.</p>`;
+    }
+  }
+}
 function texPreview(url) {
   const box = $('#tex-pdf'), o = $('#tex-open'); if (!box) return;
+  const gen = ++TEX._previewGen;
   if (!url) {
     box.innerHTML = docsGhMode()
-      ? '<div class="empty small">No compiled PDF yet — press <b>Compile PDF</b> to compile in the cloud.</div>'
+      ? '<div class="empty small">No compiled PDF yet — press <b>Compile PDF</b>.</div>'
       : '<div class="empty small">No PDF yet - press <b>Compile PDF</b>.</div>';
     if (o) o.hidden = true;
     return;
   }
   const src = /^blob:/.test(url) ? url : (url + '?t=' + Date.now());
+  if (o) { o.href = src; o.hidden = false; }
+  const oldPdfJs = PDFJS_MODE && box.querySelector('.pdfjs[data-init="1"]');
+  if (oldPdfJs && oldPdfJs.querySelector('.pdf-pages')) {
+    texSwapPdfJs(oldPdfJs, src, oldPdfJs.scrollTop, oldPdfJs.scrollLeft, gen);
+    return;
+  }
   box.innerHTML = pdfViewer(src, 'Compiled PDF');
   $$('#tex-pdf .pdfjs:not([data-init])').forEach(mountPdfJs);
-  if (o) { o.href = src; o.hidden = false; }
+}
+function texParseLog(log) {
+  const errs = [], text = String(log || ''), lines = text.split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    const s = lines[i].trim();
+    if (!s) continue;
+    let m = /^(?:error:\s*)?[^:\s]+\.tex:(\d+):\s*(.+)$/i.exec(s);
+    if (m) {
+      const line = +m[1], msg = m[2].trim().slice(0, 300);
+      if (msg && !errs.some(x => x.line === line && x.msg === msg)) errs.push({ line, msg });
+      continue;
+    }
+    m = /^!\s*(.+)$/.exec(s);
+    if (m) {
+      const msg = m[1].trim().slice(0, 300);
+      let line = 0;
+      for (let j = i + 1; j < Math.min(lines.length, i + 8); j++) {
+        const lm = /^l\.(\d+)\b/.exec(lines[j].trim());
+        if (lm) { line = +lm[1]; break; }
+      }
+      if (msg && !/emergency stop|fatal error occurred/i.test(msg) && !errs.some(x => x.line === line && x.msg === msg)) errs.push({ line, msg });
+    }
+  }
+  return errs.slice(0, 20);
+}
+function texRenderErrors(errs, log, partial) {
+  const er = $('#tex-errors'); if (!er) return;
+  if (!errs || !errs.length) { er.innerHTML = ''; return; }
+  er.innerHTML = `<div class="warn-box small"><b>${partial ? 'Compiled with problems' : 'LaTeX errors'}</b>${errs.map(e => `<div class="tex-err">${e.line ? `<button class="btn sm ghost" data-action="tex-line" data-l="${e.line}">line ${e.line}</button> ` : ''}${esc(e.msg)}</div>`).join('')}${log ? `<details><summary class="small">Full log</summary><pre class="console" style="max-height:240px;overflow:auto">${esc(log)}</pre></details>` : ''}</div>`;
+}
+async function texGetAssets(k, rec) {
+  if (!rec || !rec.assetsBlob) return {};
+  try {
+    const cached = await idb.get('texassets:' + k);
+    if (cached && cached.blob === rec.assetsBlob && cached.assets) return cached.assets;
+  } catch (e) {}
+  try {
+    const b = await ghApi('git/blobs/' + rec.assetsBlob);
+    const payload = await nbUnpack(b.content);
+    const assets = (payload && payload.assets && typeof payload.assets === 'object') ? payload.assets : {};
+    await idb.put('texassets:' + k, { blob: rec.assetsBlob, assets }).catch(() => {});
+    return assets;
+  } catch (e) { return {}; }
+}
+async function texTryLocalBridge(name, src, assets) {
+  if (window.STUDYHUB_TEX_FAST === false || /iPhone|iPad|iPod|Android/i.test(navigator.userAgent)) return null;
+  if (TEX._localDownUntil && Date.now() < TEX._localDownUntil) return null;
+  const url = window.STUDYHUB_LOCAL_TEX_URL || 'http://127.0.0.1:8000/tex-api/compile-inline';
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, src, assets }), signal: ctrl.signal });
+    clearTimeout(tid);
+    if (!r.ok) return null;
+    const j = await r.json();
+    if (j.ok && j.pdfB64) {
+      return { ok: true, bytes: ghUnB64(j.pdfB64), seconds: j.seconds || 0, errors: j.errors || [], warnings: j.warnings || 0, log: j.log || '', via: 'Mac' };
+    }
+    if (j.ok === false) {
+      return { ok: false, errors: j.errors && j.errors.length ? j.errors : [{ line: 0, msg: 'Compilation failed' }], log: j.log || '', seconds: j.seconds || 0, via: 'Mac' };
+    }
+    return null;
+  } catch (e) {
+    clearTimeout(tid);
+    TEX._localDownUntil = Date.now() + 30000;
+    return null;
+  }
+}
+async function texTryFastApi(name, src, assets) {
+  if (window.STUDYHUB_TEX_FAST === false) return null;
+  if (window.STUDYHUB_TEX_POLL_MS && window.STUDYHUB_TEX_FAST !== true) return null;
+  const url = window.STUDYHUB_TEX_FAST_URL || 'https://latex.ytotech.com/builds/sync';
+  const stem = (name.split('/').pop() || 'document.tex').replace(/[^a-zA-Z0-9._-]/g, '_');
+  const compiler = /\\usepackage(?:\[[^\]]*\])?\{[^}]*(?:fontspec|xeCJK|unicode-math|polyglossia)[^}]*\}|\\setmainfont\b/.test(src) ? 'xelatex' : 'pdflatex';
+  const resources = [{ main: true, path: stem, content: src }];
+  for (const [rel, b64] of Object.entries(assets || {})) {
+    if (rel && b64) resources.push({ path: rel, file: b64 });
+  }
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => ctrl.abort(), 28000);
+  const t0 = performance.now();
+  try {
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ compiler, resources }), signal: ctrl.signal });
+    clearTimeout(tid);
+    const secs = Math.max(0.1, Math.round((performance.now() - t0) / 100) / 10);
+    const ct = (r.headers.get('content-type') || '').toLowerCase();
+    if (r.ok && ct.includes('application/pdf')) {
+      const bytes = new Uint8Array(await r.arrayBuffer());
+      if (bytes.length > 4 && bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46) {
+        return { ok: true, bytes, seconds: secs, errors: [], warnings: 0, log: '', via: 'fast' };
+      }
+      return null;
+    }
+    if (r.status === 400 && ct.includes('application/json')) {
+      const j = await r.json().catch(() => null);
+      if (j && j.error === 'COMPILATION_ERROR') {
+        const log = j.log_files ? Object.values(j.log_files).join('\n') : '';
+        const errs = texParseLog(log);
+        return { ok: false, errors: errs.length ? errs : [{ line: 0, msg: 'Compilation failed' }], log: log.slice(-6000), seconds: secs, via: 'fast' };
+      }
+    }
+    return null;
+  } catch (e) {
+    clearTimeout(tid);
+    return null;
+  }
+}
+async function texBgSyncToGh(job) {
+  if (TEX._bgSyncing) { TEX._bgNext = job; return; }
+  TEX._bgSyncing = true;
+  try {
+    let cur = job;
+    while (cur) {
+      TEX._bgNext = null;
+      const { cid, path, src, pdfBytes, mtime, secs, via, ok, compileErr, compileErrors } = cur;
+      const k = texKey(cid, path), slug = await texSlug(k);
+      const crypt = await ghCrypt();
+      const [texB64, pdfB64] = await Promise.all([
+        nbPack({ cid, path, src, mtime }),
+        pdfBytes && pdfBytes.length ? crypt.enc(pdfBytes).then(u => ghB64(u)) : Promise.resolve('')
+      ]);
+      const [texBlob, pdfBlobObj] = await Promise.all([
+        ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: texB64, encoding: 'base64' }) }),
+        pdfB64 ? ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: pdfB64, encoding: 'base64' }) }) : Promise.resolve(null)
+      ]);
+      const pdfSha = pdfBlobObj ? pdfBlobObj.sha : '';
+      const pdfMtime = pdfSha ? Math.max(Date.now(), mtime + 1) : 0;
+      await docGhCommit(async st => {
+        const existing = st.tex[k] || {};
+        st.tex[k] = Object.assign({}, existing, {
+          cid, path, mtime, slug, blob: texBlob.sha,
+          pdfBlob: pdfSha || existing.pdfBlob || '',
+          pdfMtime: pdfSha ? pdfMtime : (existing.pdfMtime || 0),
+          compileAt: Date.now(), compileSec: secs || 0,
+          compileErr: ok ? '' : (compileErr || ''),
+          compileErrors: ok ? [] : (compileErrors || [])
+        });
+      });
+      await idb.put('tex:' + k, { cid, path, src, mtime, blob: texBlob.sha }).catch(() => {});
+      if (pdfSha && pdfBytes) {
+        await idb.put('texpdf:' + k, { pdfBlob: pdfSha, pdfMtime, bytes: pdfBytes }).catch(() => {});
+      }
+      if (parseRoute().tex === path && TEX.cid === cid && TEX.path === path && !TEX.dirty && !TEX.compiling) {
+        TEX.mtime = mtime;
+        if (pdfSha) TEX.pdfMtime = pdfMtime;
+        if (ok) texStatus(`Compiled in ${secs} s (${via === 'Mac' ? 'local Mac' : 'fast preview'}) · synced`);
+      }
+      cur = TEX._bgNext;
+    }
+  } catch (e) {
+    if (parseRoute().tex === job.path && TEX.cid === job.cid && !TEX.compiling) {
+      texStatus(`Preview updated · GitHub sync pending (${e.message})`);
+    }
+  } finally {
+    TEX._bgSyncing = false;
+  }
 }
 async function texCompile() {
   if (!TEX.cm || TEX.compiling) return;
-  if (!(await texSave())) return;
-  TEX.compiling = true; const btn = $('#tex-compile'); if (btn) btn.disabled = true;
   if (docsGhMode()) {
     const cid = TEX.cid, path = TEX.path, k = texKey(cid, path);
     const stillHere = () => parseRoute().tex === path && TEX.cid === cid && TEX.path === path;
+    const src = TEX.cm.getValue(), now = Date.now(), stem = path.split('/').pop() || 'document.tex';
+    TEX.compiling = true; clearTimeout(TEX.timer);
+    const btn = $('#tex-compile'); if (btn) btn.disabled = true;
+    texRenderErrors([]);
+    // Save locally to IndexedDB right away (2 ms) — do NOT wait for GitHub before compiling
+    idb.put('tex:' + k, { cid, path, src, mtime: now }).catch(() => {});
     const prevRec = (DOCGH.tex || {})[k] || {};
-    const prevPdfBlob = prevRec.pdfBlob || '', prevCompileAt = prevRec.compileAt || 0;
-    const reqAt = Date.now(), er = $('#tex-errors');
-    if (er) er.innerHTML = '';
+    const fastAllowed = window.STUDYHUB_TEX_FAST !== false && !(window.STUDYHUB_TEX_POLL_MS && window.STUDYHUB_TEX_FAST !== true);
+    if (fastAllowed) {
+      texStatus('Compiling preview…');
+      const assets = await texGetAssets(k, prevRec);
+      let fastRes = await texTryLocalBridge(stem, src, assets);
+      if (!fastRes && stillHere()) fastRes = await texTryFastApi(stem, src, assets);
+      if (fastRes && stillHere()) {
+        TEX.dirty = false; TEX.mtime = now;
+        if (fastRes.ok && fastRes.bytes) {
+          TEX.pdfMtime = now + 1;
+          await idb.put('texpdf:' + k, { pdfBlob: '', pdfMtime: TEX.pdfMtime, bytes: fastRes.bytes }).catch(() => {});
+          texClearPdfUrl();
+          TEX.pdfUrl = URL.createObjectURL(new Blob([fastRes.bytes], { type: 'application/pdf' }));
+          texPreview(TEX.pdfUrl);
+          texRenderErrors(fastRes.errors, fastRes.log, true);
+          texStatus(`Compiled in ${fastRes.seconds} s (${fastRes.via === 'Mac' ? 'local Mac' : 'fast preview'}) · syncing to GitHub…`);
+          TEX.compiling = false; if (btn) btn.disabled = false;
+          texBgSyncToGh({ cid, path, src, pdfBytes: fastRes.bytes, mtime: now, secs: fastRes.seconds, via: fastRes.via, ok: true });
+          return;
+        }
+        texRenderErrors(fastRes.errors, fastRes.log, false);
+        texStatus(`Compile failed (${fastRes.seconds} s) — see errors above`);
+        TEX.compiling = false; if (btn) btn.disabled = false;
+        texBgSyncToGh({ cid, path, src, pdfBytes: null, mtime: now, secs: fastRes.seconds, via: fastRes.via, ok: false, compileErr: (fastRes.errors[0] && fastRes.errors[0].msg) || 'Compilation failed', compileErrors: fastRes.errors });
+        return;
+      }
+    }
+    // Fallback: GitHub Actions Tectonic cloud compile
+    if (!stillHere()) { TEX.compiling = false; if (btn) btn.disabled = false; return; }
+    if (TEX.dirty && !(await texSave())) { TEX.compiling = false; if (btn) btn.disabled = false; return; }
+    const latestRec = (DOCGH.tex || {})[k] || prevRec;
+    const prevPdfBlob = latestRec.pdfBlob || '', prevCompileAt = latestRec.compileAt || 0;
+    const reqAt = Date.now();
     texStatus('Triggering cloud compile (GitHub Actions)…');
     try {
       await ghApi('dispatches', { method: 'POST', body: JSON.stringify({ event_type: 'tex-compile', client_payload: { key: k, reqAt } }) });
-      const pollMs = window.STUDYHUB_TEX_POLL_MS || 3500;
+      const pollMs = window.STUDYHUB_TEX_POLL_MS || 1500;
       const deadline = Date.now() + (window.STUDYHUB_TEX_TIMEOUT_MS || 180000);
       let done = false;
       while (Date.now() < deadline && stillHere()) {
@@ -7443,7 +7707,7 @@ async function texCompile() {
         done = true;
         if (rec.compileErr) {
           const errs = Array.isArray(rec.compileErrors) && rec.compileErrors.length ? rec.compileErrors : [{ line: 0, msg: rec.compileErr }];
-          if (er) er.innerHTML = `<div class="warn-box small"><b>LaTeX errors</b>${errs.map(e => `<div class="tex-err">${e.line ? `<button class="btn sm ghost" data-action="tex-line" data-l="${e.line}">line ${e.line}</button> ` : ''}${esc(e.msg)}</div>`).join('')}${rec.compileLog ? `<details><summary class="small">Full log</summary><pre class="console" style="max-height:240px;overflow:auto">${esc(rec.compileLog)}</pre></details>` : ''}</div>`;
+          texRenderErrors(errs, rec.compileLog, false);
           texStatus('Cloud compile failed - see the errors above the preview');
         } else if (rec.pdfBlob) {
           const b = await ghApi('git/blobs/' + rec.pdfBlob);
@@ -7467,13 +7731,13 @@ async function texCompile() {
     TEX.compiling = false; if (btn) btn.disabled = false;
     return;
   }
-  texStatus('Compiling… (the very first time Tectonic downloads the LaTeX packages it needs - that can take a few minutes)');
+  if (!(await texSave())) return;
+  TEX.compiling = true; const btn = $('#tex-compile'); if (btn) btn.disabled = true;
+  texStatus('Compiling…');
   try {
     const j = await texApi('compile', 'POST', { dir: TEX.dir, path: TEX.path });
-    const er = $('#tex-errors');
-    if (er) er.innerHTML = j.errors.length ? `<div class="warn-box small"><b>${j.ok ? 'Compiled with problems' : 'LaTeX errors'}</b>${j.errors.map(e => `<div class="tex-err">${e.line ? `<button class="btn sm ghost" data-action="tex-line" data-l="${e.line}">line ${e.line}</button> ` : ''}${esc(e.msg)}</div>`).join('')}
-        <details><summary class="small">Full log</summary><pre class="console" style="max-height:240px;overflow:auto">${esc(j.log)}</pre></details></div>` : '';
-    if (j.ok) { texPreview(j.pdf); texStatus(`Compiled in ${j.seconds} s` + (j.warnings ? ` · ${j.warnings} warning${j.warnings === 1 ? '' : 's'}` : '')); if (docsGhEnabled()) docsSyncSoon(1500); }
+    texRenderErrors(j.errors, j.log, j.ok);
+    if (j.ok) { texPreview(j.pdf); texStatus(`Compiled in ${j.seconds} s` + (j.warnings ? ` · ${j.warnings} warning${j.warnings === 1 ? '' : 's'}` : '')); if (docsGhEnabled()) docsSyncSoon(12000); }
     else texStatus('Compile failed - see the errors above the preview');
   } catch (e) { texStatus('Could not compile: ' + e.message); }
   TEX.compiling = false; if (btn) btn.disabled = false;
@@ -7522,7 +7786,7 @@ async function texOpen(C, path, reload) {
   const stillHere = () => parseRoute().tex === path && TEX.cid === C.id && TEX.path === path;
   const ghStatus = (mtime, hasPdf, pdfMtime) => (hasPdf && pdfMtime && mtime > pdfMtime + 2000
     ? 'Synced · source is newer than PDF — press Compile PDF (⌘S)'
-    : 'Synced · press Compile PDF (⌘S) to compile in the cloud');
+    : 'Synced · press Compile PDF (⌘S) to update preview');
   const showPdfBytes = bytes => {
     if (!bytes || !bytes.length) { texPreview(''); return false; }
     texClearPdfUrl();
@@ -7543,7 +7807,7 @@ async function texOpen(C, path, reload) {
     TEX.cm = cm;
     texApplyView();   // the pane may have been created hidden or at another width
     if (!CodeMirror.modes.stex) toast('LaTeX colouring could not be loaded - reload the page (needs internet the first time, or run python3 engine/vendor.py)');
-    cm.on('change', () => { if (TEX._applying) return; TEX.dirty = true; texStatus('Editing…'); clearTimeout(TEX.timer); TEX.timer = setTimeout(texSave, 1500); });
+    cm.on('change', () => { if (TEX._applying) return; TEX.dirty = true; texStatus('Editing…'); clearTimeout(TEX.timer); TEX.timer = setTimeout(texSave, docsGhMode() ? 4500 : 1500); });
     return cm;
   };
   try {
@@ -7589,7 +7853,8 @@ async function texOpen(C, path, reload) {
           if (!stillHere()) return;
           if (!ok && !rec) { texStatus('Offline · showing cached copy'); return; }
           const needTex = !!(rec && !rec.del && rec.blob && ((cached.blob && cached.blob !== rec.blob) || (rec.mtime || 0) > (cached.mtime || 0)));
-          const needPdf = !!(rec && rec.pdfBlob && (!pdfCache || pdfCache.pdfBlob !== rec.pdfBlob || !hasCachedPdf));
+          const needPdf = !!(rec && rec.pdfBlob && (!pdfCache || !hasCachedPdf || (pdfCache.pdfBlob !== rec.pdfBlob && (rec.pdfMtime || 0) >= (pdfCache.pdfMtime || 0))));
+          if (rec && rec.assetsBlob) texGetAssets(k, rec).catch(() => {});
           const [texRes, pdfBytes] = await Promise.all([
             needTex ? ghApi('git/blobs/' + rec.blob).then(b => nbUnpack(b.content)).catch(() => null) : Promise.resolve(null),
             needPdf ? fetchPdfBlob(rec.pdfBlob, rec.pdfMtime || 0) : Promise.resolve(null)
@@ -7621,6 +7886,7 @@ async function texOpen(C, path, reload) {
       // Cold / reload path: fetch .tex and .pdf in parallel with CodeMirror, and show editor as soon as .tex is ready
       const { rec } = await stateP;
       if (!rec && !cached) throw new Error('LaTeX file not found in synced documents');
+      if (rec && rec.assetsBlob) texGetAssets(k, rec).catch(() => {});
       const needTex = !!(rec && !rec.del && rec.blob && (!cached || reload || (cached.blob && cached.blob !== rec.blob) || (rec.mtime || 0) > (cached.mtime || 0)));
       const srcP = needTex
         ? ghApi('git/blobs/' + rec.blob).then(async b => {
@@ -8433,6 +8699,7 @@ async function mountReaderPdf(id, src, startPage, gen) {
         }
       }
     }), { root: box, rootMargin: '120% 0px' });
+    box._pdfIO = io;
     box.querySelectorAll('.pg').forEach(d => io.observe(d));
     LR.io = io;
 
