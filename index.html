@@ -230,6 +230,7 @@ body.top-hidden .nb-bar{margin-top:16px}
 .nb-grp{display:inline-flex;align-items:center;gap:2px}
 .nb-tbtn{border:0;background:transparent;color:var(--text);padding:0 8px;border-radius:9px;cursor:pointer;font-size:.82rem;line-height:1;height:34px;min-width:34px;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
 .nb-tbtn svg,.lib-ic{width:17px;height:17px;flex:none;display:inline-block;vertical-align:-2px}
+.sh-ic{width:1em;height:1em;flex:none;display:inline-block;vertical-align:-.14em}
 .nb-tbtn:hover{background:var(--surface2)}
 .nb-tbtn.on{background:var(--accent);color:#fff;font-weight:600}
 .nb-tbtn:disabled{opacity:.32;cursor:default}
@@ -956,6 +957,15 @@ blockquote.note p{margin:.3em 0}
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const hashStr = s => { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); };
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const SH_IC = {
+  dl: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>',
+  ul: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>',
+  play: '<svg class="sh-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+  pause: '<svg class="sh-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>',
+  ext: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>',
+  edit: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>',
+  menu: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>'
+};
 
 /* ---------- numeric problem generator ---------- */
 function normcdf(x) { const t = 1 / (1 + 0.2316419 * Math.abs(x)), d = 0.3989423 * Math.exp(-x * x / 2); const p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274)))); return x > 0 ? 1 - p : p; }
@@ -1569,7 +1579,7 @@ function traceHtml(kind) {
   const K = TRK[kind]; if (!K) return `<div class="warn-box small">Unknown drill: ${esc(kind)}</div>`;
   const id = 'tr' + (++TR_ID); TR[id] = { kind, inst: K.gen() };
   const st = (P.tr || {})[kind] || {};
-  return `<div class="trbox" id="${id}"><div class="tr-h">✍ Trace it yourself: ${esc(K.title)}<span class="small muted tr-stat">${st.ok ? `solved ${st.ok}×` : 'new numbers every time'}</span></div><div class="tr-body">${mathHtml(K.view(TR[id].inst))}</div>
+  return `<div class="trbox" id="${id}"><div class="tr-h">Trace it yourself: ${esc(K.title)}<span class="small muted tr-stat">${st.ok ? `solved ${st.ok}×` : 'new numbers every time'}</span></div><div class="tr-body">${mathHtml(K.view(TR[id].inst))}</div>
     <div class="row tr-ctl"><button class="btn sm primary" data-action="tr-check" data-id="${id}">Check</button><button class="btn sm" data-action="tr-show" data-id="${id}">Show solution</button><button class="btn sm ghost" data-action="tr-new" data-id="${id}">↻ New example</button><span class="tr-res small"></span></div><div class="tr-sol"></div></div>`;
 }
 function trCheck(box) {
@@ -1601,9 +1611,9 @@ function stepsHtml(lines) {
   const steps = [[]];
   lines.forEach(l => { const t = /^title:\s*(.*)$/.exec(l); if (t && steps.length === 1 && !steps[0].length) title = t[1]; else if (/^---\s*$/.test(l)) steps.push([]); else steps[steps.length - 1].push(l); });
   const items = steps.filter(x => x.join('').trim()), n = items.length, id = 'sb' + (++SB_ID);
-  return `<div class="sbox" id="${id}" data-i="0" data-n="${n}"><div class="sb-head"><span class="sb-title">▶ ${inline(title)}</span><span class="sb-count">1 / ${n}</span></div>
+  return `<div class="sbox" id="${id}" data-i="0" data-n="${n}"><div class="sb-head"><span class="sb-title">${SH_IC.play} ${inline(title)}</span><span class="sb-count">1 / ${n}</span></div>
     <div class="sb-stage">${items.map((x, i) => `<div class="sb-step${i ? '' : ' on'}">${mdBlock(x.join('\n')).replace(/ loading="lazy"/g, '')}</div>`).join('')}</div>
-    <div class="sb-ctl"><button class="btn sm" data-action="sb-go" data-d="-1" disabled>‹ Back</button><button class="btn sm primary" data-action="sb-go" data-d="1">Next ›</button><button class="btn sm ghost" data-action="sb-play">▶ Play</button><button class="btn sm ghost" data-action="sb-full" title="Full screen (arrow keys to step, Esc to close)">⤢ Full screen</button><span class="sb-dots">${items.map((_, i) => `<i class="${i ? '' : 'on'}" data-action="sb-to" data-k="${i}" title="Step ${i + 1}"></i>`).join('')}</span></div></div>`;
+    <div class="sb-ctl"><button class="btn sm" data-action="sb-go" data-d="-1" disabled>‹ Back</button><button class="btn sm primary" data-action="sb-go" data-d="1">Next ›</button><button class="btn sm ghost" data-action="sb-play">${SH_IC.play} Play</button><button class="btn sm ghost" data-action="sb-full" title="Full screen (arrow keys to step, Esc to close)">⤢ Full screen</button><span class="sb-dots">${items.map((_, i) => `<i class="${i ? '' : 'on'}" data-action="sb-to" data-k="${i}" title="Step ${i + 1}"></i>`).join('')}</span></div></div>`;
 }
 function sbShow(box, k) {
   const n = +box.dataset.n; k = Math.max(0, Math.min(n - 1, k)); box.dataset.i = k;
@@ -1613,7 +1623,7 @@ function sbShow(box, k) {
   box.querySelector('[data-action="sb-go"][data-d="-1"]').disabled = k === 0;
   const nx = box.querySelector('[data-action="sb-go"][data-d="1"]'); nx.disabled = k === n - 1;
 }
-function sbStop(box) { if (box._t) { clearInterval(box._t); box._t = null; const b = box.querySelector('[data-action="sb-play"]'); if (b) b.textContent = '▶ Play'; } }
+function sbStop(box) { if (box._t) { clearInterval(box._t); box._t = null; const b = box.querySelector('[data-action="sb-play"]'); if (b) b.innerHTML = SH_IC.play + ' Play'; } }
 function buildList(items) {
   let html = '', stack = [];
   const open = it => { stack.push(it.ordered ? 'ol' : 'ul'); html += `<${stack[stack.length - 1]}>`; };
@@ -2057,7 +2067,7 @@ async function ghSync() {
 function ghSoon() { if (!ghCfg()) return; clearTimeout(GH.timer); GH.timer = setTimeout(ghSync, 8000); }
 function ghStatusText() {
   if (!ghCfg()) return '';
-  if (GH.err) return `<span title="${esc(GH.err)}">⚠ Sync with GitHub failed: ${esc(GH.err)}</span>`;
+  if (GH.err) return `<span title="${esc(GH.err)}">Sync with GitHub failed: ${esc(GH.err)}</span>`;
   if (!GH.at) return 'Syncing…';
   const m = Math.round((Date.now() - GH.at) / 60000);
   return `Synced ${m < 1 ? 'just now' : m + ' min ago'}`;
@@ -2545,7 +2555,7 @@ function exportCards(lecs, base, fmt) {
   if (fmt !== 'print') toast(`Downloaded ${pluralize(rows.length, 'card')}`);
 }
 function exportMenu(id, label = 'Download flashcards') {
-  return `<div class="dropdown" data-dd><button class="btn" data-action="dd" aria-haspopup="true">⬇ ${label} ▾</button>
+  return `<div class="dropdown" data-dd><button class="btn" data-action="dd" aria-haspopup="true">${SH_IC.dl} ${label} ▾</button>
     <div class="dd-menu" role="menu">
       <button data-action="export" data-id="${id}" data-fmt="anki"><b>Anki / Quizlet</b><small>Tab-separated .txt - File → Import in Anki</small></button>
       <button data-action="export" data-id="${id}" data-fmt="csv"><b>CSV</b><small>Excel, Numbers, Google Sheets, Quizlet</small></button>
@@ -2958,7 +2968,7 @@ function annPanel() {
   return `<div class="card" id="cv-ann" style="margin-bottom:16px"><div class="row" style="align-items:baseline"><h3 style="margin:0;flex:1">Announcements${n ? ` <span class="pill small">${n} new</span>` : ''}</h3>${n ? '<a href="#" class="small" data-action="ann-allread">Mark all read</a>' : ''}</div>
     <p class="small muted" style="margin:4px 0 8px">From Canvas, last 14 days.</p>
     ${shown.map(a => `<details class="ann${unread(a) ? ' unread' : ''}" data-ann="${a.id}"><summary><span class="ann-t">${esc(a.title)}</span><span class="small muted ann-m">${esc(cname(a))} · ${esc(when(a.posted))}</span></summary>
-      <div class="ann-body">${esc(a.text).replace(/\n/g, '<br>')}</div><div class="small" style="margin-top:6px">${esc(a.by)}${a.url ? ` · <a href="${esc(a.url)}" target="_blank" rel="noopener">Open in Canvas ↗</a>` : ''}</div></details>`).join('')}
+      <div class="ann-body">${esc(a.text).replace(/\n/g, '<br>')}</div><div class="small" style="margin-top:6px">${esc(a.by)}${a.url ? ` · <a href="${esc(a.url)}" target="_blank" rel="noopener">Open in Canvas ${SH_IC.ext}</a>` : ''}</div></details>`).join('')}
     <div class="small muted" style="margin-top:8px">${list.length > shown.length ? `<a href="#" data-action="ann-more">Show all ${list.length}</a> · ` : ''}<a href="#" data-action="ann-general">${UI.cvGeneral ? 'Hide' : 'Show'} school-wide notices${general ? ` (${general})` : ''}</a>${remoteMeta}</div></div>`;
 }
 document.addEventListener('toggle', ev => {
@@ -2979,7 +2989,7 @@ function canvasPanel() {
   const remote = !!(CANVAS && CANVAS.remote);
   const cname = id => (getCourse(id) || { name: id }).name, day = t => t ? new Date(t).toLocaleDateString([], { day: 'numeric', month: 'short' }) : '';
   const openBtn = f => remote
-    ? (f.url ? `<a class="btn sm" href="${esc(f.url)}" target="_blank" rel="noopener">Open in Canvas ↗</a>` : '')
+    ? (f.url ? `<a class="btn sm" href="${esc(f.url)}" target="_blank" rel="noopener">Open in Canvas ${SH_IC.ext}</a>` : '')
     : `<a class="btn sm" href="../${f.path.split('/').map(encodeURIComponent).join('/')}" target="_blank" rel="noopener">Open</a>`;
   const row = (f, prompt) => `<div class="lec-row" style="flex-wrap:wrap"><span class="code">${f.lecture ? 'NEW' : 'FILE'}</span><div style="flex:1 1 180px;min-width:0"><b style="overflow-wrap:anywhere">${esc(f.name)}</b><div class="small muted">${esc(cname(f.course))} · on Canvas ${esc(day(f.canvas))}</div></div>
       <span class="row" style="gap:6px;flex-wrap:wrap">${openBtn(f)}${prompt ? `<button class="btn sm primary" data-action="cv-prompt" data-p="${esc(f.path)}" data-c="${esc(f.course)}">Copy prompt</button>` : ''}<button class="btn sm ghost" data-action="cv-hide" data-p="${esc(f.path)}" title="Hide this file here">Hide</button></span></div>`;
@@ -3392,7 +3402,7 @@ function viewCourse(r) {
       ${dd('progress', 'Progress details', progressBlock(lecs), true)}
       ${dd('grade', 'Your grade', `<div class="gcourse" style="--c:${esc(C.color)}"><div class="row"><span class="spacer"></span><a class="small" href="#/grades">All courses</a></div>${gradesBlock(C.id)}</div>`)}
       ${C.exam ? dd('prof', 'How the professor tests', `<div class="md">${mdBlock(C.exam)}</div>`, true) : ''}
-      ${dd('tools', 'Export & tools', `<div class="row">${exportMenu('c:' + C.id)}<button class="btn ghost" data-action="notes-md" data-id="${esc(C.id)}">⬇ Notes (.md)</button>${useBox ? '' : `<button class="btn sm" data-action="mid-edit">Set a custom midterm scope</button>`}${batchPick()}</div>`)}`;
+      ${dd('tools', 'Export & tools', `<div class="row">${exportMenu('c:' + C.id)}<button class="btn ghost" data-action="notes-md" data-id="${esc(C.id)}">${SH_IC.dl} Notes (.md)</button>${useBox ? '' : `<button class="btn sm" data-action="mid-edit">Set a custom midterm scope</button>`}${batchPick()}</div>`)}`;
   }
 
   main.innerHTML = `${courseHeaderHtml(r, C, tab, rv.length, openTasks)}${bodyHtml}`;
@@ -3538,7 +3548,7 @@ const cgInst = {};
 function renderCg(box, q0) { const inst = cgInst[q0.id]; $('.cg-text', box).innerHTML = inline(inst.text).replace(/\n/g, '<br>'); $('.cg-input', box).value = ''; $('.cg-out', box).innerHTML = ''; }
 const cpItem = (q, lab) => `<div class="cp-item card" data-qid="${esc(q.id)}" style="padding:14px 16px;margin:10px 0">${lab ? `<div class="small muted">${lab}</div>` : ''}<div style="margin:.2em 0 .6em">${inline(q.text).replace(/\n/g, '<br>')}</div>
       ${dataBox(q)}<textarea class="answer-input cp-input code-editor" rows="3" spellcheck="false" placeholder="Type the code…  (Tab indents, Ctrl/Cmd+Enter runs)" style="min-height:72px"></textarea>
-      <div class="row" style="margin-top:8px">${runnable(q) ? '<button class="btn sm" data-action="cp-run">▶ Run</button>' : ''}<button class="btn primary sm" data-action="cp-check">Submit</button><button class="btn sm" data-action="cp-show">Show answer</button></div><div class="cp-out" role="status"></div></div>`;
+      <div class="row" style="margin-top:8px">${runnable(q) ? `<button class="btn sm" data-action="cp-run">${SH_IC.play} Run</button>` : ''}<button class="btn primary sm" data-action="cp-check">Submit</button><button class="btn sm" data-action="cp-show">Show answer</button></div><div class="cp-out" role="status"></div></div>`;
 const cgItem = (q, lab) => { if (!cgInst[q.id]) cgInst[q.id] = instantiate(q); return `<div class="cg-item card" data-qid="${esc(q.id)}" style="padding:14px 16px;margin:10px 0">${lab ? `<div class="small muted">${lab}</div>` : ''}<div class="cg-text" style="margin:.2em 0 .6em">${inline(cgInst[q.id].text).replace(/\n/g, '<br>')}</div>
       <input class="answer-input cg-input" inputmode="decimal" placeholder="Your answer" style="max-width:260px">
       <div class="row" style="margin-top:8px"><button class="btn primary sm" data-action="cg-check">Check</button><button class="btn sm" data-action="cg-show">Show answer</button><button class="btn sm ghost" data-action="cg-new">New numbers</button></div><div class="cg-out" role="status"></div></div>`; };
@@ -3645,7 +3655,7 @@ function xBar(L, sec) {
   }
   const lbl = rec ? ({ got: 'Got it', partly: 'Partly', missed: 'Missed it' })[rec.r] : '';
   const due = rec && rec.due <= Date.now();
-  const editBtn = !sec.whole && canEditNotes(L) ? `<button class="btn sm ghost" data-action="note-edit" ${id} title="Edit this section">✎ Edit</button>` : '';
+  const editBtn = !sec.whole && canEditNotes(L) ? `<button class="btn sm ghost" data-action="note-edit" ${id} title="Edit this section">${SH_IC.edit} Edit</button>` : '';
   return `<div class="xbar"><button class="btn sm ${due ? 'primary' : ''}" data-action="x-hide" ${id}>${due ? 'Explain again (due)' : rec ? 'Explain again' : sec.whole ? 'Hide &amp; explain the whole lecture' : 'Hide &amp; explain'}</button>${rec ? `<span class="small muted">Last: <b class="x-${rec.r}">${lbl}</b> · ${new Date(rec.t).toLocaleDateString([], { day: 'numeric', month: 'short' })}${due ? '' : ' · next ' + new Date(rec.due).toLocaleDateString([], { day: 'numeric', month: 'short' })}</span>` : ''}${editBtn ? `<span class="spacer"></span>${editBtn}` : ''}</div>`;
 }
 /* "Try it yourself" under each notes section: the lecture's code exercises (and calculation generators) that are
@@ -4545,7 +4555,7 @@ function panelHtml(L) {
     h += `<p class="small muted" style="margin:0 0 10px">${xc.total ? `After each section press <b>Hide &amp; explain</b>, say it in your own words, then reveal and compare${Object.keys(sectionTries(L)).length ? ', and do the <b>Try it yourself</b> exercises' : ''}. <span id="x-count">${xc.done} of ${xc.total} sections explained</span>.` : ''}${sl ? ` Click <span class="pill" style="font-size:.7rem">slide N</span> to show that slide.` : ''}</p>` + `<div class="md">${body || '<p class="muted">No notes.</p>'}</div>` + (xc.total ? `<div class="xnav" id="xnav" data-l="${esc(L.id)}" aria-label="Section navigation"></div>` : '');
   }
   else h += (xCounts(L).total ? `<div class="xnav" id="xnav" data-l="${esc(L.id)}" data-mode="explained"></div>` : '') + `<div class="md">${L.explained ? mdBlock(L.explained) : '<p class="muted">No separate explanation written for this lecture yet. The Notes tab has the full summary; add a <code>## Explained</code> section to the lecture file (or ask Claude) to put a plain-language walkthrough here.</p>'}</div>`
-    + (L.explained && canEditNotes(L) ? `<div class="row" style="margin-top:8px"><button class="btn sm ghost" data-action="note-edit" data-l="${esc(L.id)}" data-k="__explained">✎ Edit this explanation</button></div>` : '')
+    + (L.explained && canEditNotes(L) ? `<div class="row" style="margin-top:8px"><button class="btn sm ghost" data-action="note-edit" data-l="${esc(L.id)}" data-k="__explained">${SH_IC.edit} Edit this explanation</button></div>` : '')
     + (L.examples ? `<h3>Worked examples</h3><div class="md">${mdBlock(L.examples)}</div>` : '');
   return h;
 }
@@ -4628,7 +4638,7 @@ function sectionMap(L, C) {
   const secs = noteSections(L).filter(x => x.heading); if (!secs.length) return '';
   const c = xCounts(L);
   return `<div class="secmap"><div class="small muted" style="margin:14px 0 6px"><b>Notes sections</b> · ${c.done}/${c.total} explained${c.due ? ` · ${c.due} due` : ''} - click one to open it</div>
-    <div class="secchips">${secs.map((x, i) => { const st = xStatus(L, x.key); return `<a class="secchip" href="${xLink(L, C, x.key)}" title="${esc(st.t)}"><i class="xdot ${st.cls}"></i>${x.whole ? '★' : i + 1}. ${esc(x.heading.replace(/\*\*/g, ''))}</a>`; }).join('')}</div></div>`;
+    <div class="secchips">${secs.map((x, i) => { const st = xStatus(L, x.key); return `<a class="secchip" href="${xLink(L, C, x.key)}" title="${esc(st.t)}"><i class="xdot ${st.cls}"></i>${x.whole ? '' : (i + 1) + '. '}${esc(x.heading.replace(/\*\*/g, ''))}</a>`; }).join('')}</div></div>`;
 }
 /* ===================================================================
    Homework and quiz pages: the questions as a worksheet you answer in place,
@@ -4721,7 +4731,7 @@ function viewAssessment(r) {
   main.innerHTML = `${courseCrumbs(r)}
     <div class="row" style="align-items:flex-start"><div style="flex:1;min-width:240px"><span class="pill" style="--c:${esc(C.color)}">${esc(C.name)}${L.code ? ' · ' + esc(L.code) : ''}</span><h1 style="margin:.35em 0 0;font-size:1.65rem">${esc(L.title)}</h1>
       <div class="muted small">${/^HW/i.test(L.code) ? 'Homework' : 'Quiz'} · ${pluralize(n, 'question')}${graded ? ` · graded <b>${esc(graded)}</b>` : ''} · ${s.qOk}/${n} right last time${cov.length ? ` · covers ${cov.map(x => `<a href="#/c/${esc(C.id)}/${esc(x.slug)}" title="${esc(x.title)}">${esc(x.code)}</a>`).join(', ')}` : ''}</div></div>
-      <div class="row"><button class="btn ghost" data-action="notes-md" ${id} title="Download the raw file">⬇ .md</button></div></div>
+      <div class="row"><button class="btn ghost" data-action="notes-md" ${id} title="Download the raw file">${SH_IC.dl} .md</button></div></div>
     ${L.warnings.length ? `<div class="warn-box small">${L.warnings.map(esc).join('<br>')}</div>` : ''}
     <p class="small muted">${s.qAns}/${n} questions tried · ${progressPct(progressStats([L]).coverage)} question coverage. Coverage counts questions only.</p>
     <div class="tabs" style="margin:14px 0 14px">${tabs.map(([k, t]) => `<a class="tab ${tab === k ? 'active' : ''}" href="${base}/${k}">${t}</a>`).join('')}</div>
@@ -4779,7 +4789,7 @@ function viewLecture(r) {
   main.innerHTML = `<div class="lec-top">${courseCrumbs(r)}
     <div class="row" style="align-items:flex-start"><div style="flex:1;min-width:240px"><span class="pill" style="--c:${esc(C.color)}">${esc(C.name)}${L.code ? ' · ' + esc(L.code) : ''}</span><h1 style="margin:.35em 0 0;font-size:1.65rem">${esc(L.title)}</h1>
       <div class="muted small">${pluralize(L.cards.length, 'card')} · ${pluralize(L.questions.length, 'question')} · <button class="mastery-pill" data-action="mastery-toggle" aria-expanded="${masteryOpen ? 'true' : 'false'}" title="Coverage, quiz accuracy and delayed recall">${progressPct(progressStats([L]).coverage)} practice covered ${masteryOpen ? '▴' : '▾'}</button></div></div>
-      <div class="row">${exportMenu(L.id)}<button class="btn ghost" data-action="notes-md" data-id="${esc(L.id)}" title="Download the raw lecture file">⬇ .md</button><a class="btn ghost" href="#/manage/${esc(C.id)}~${esc(L.slug)}" title="Upload a PDF or paste new notes to replace this lecture">Replace notes</a></div></div>
+      <div class="row">${exportMenu(L.id)}<button class="btn ghost" data-action="notes-md" data-id="${esc(L.id)}" title="Download the raw lecture file">${SH_IC.dl} .md</button><a class="btn ghost" href="#/manage/${esc(C.id)}~${esc(L.slug)}" title="Upload a PDF or paste new notes to replace this lecture">Replace notes</a></div></div>
     ${L.warnings.length ? `<div class="warn-box small">${L.warnings.map(esc).join('<br>')}</div>` : ''}
     ${masteryOpen ? masteryPanel(L) : ''}
     ${stepper(L, C, tab)}</div>
@@ -5081,15 +5091,15 @@ function viewManage(r) {
     <h2 style="margin-top:28px">Your added and replaced lectures</h2>
     <div class="card list-card">${mine.map(({ l, c }) => `<div class="lec-row"><span class="dot" style="width:10px;height:10px;border-radius:50%;background:${esc(c.color)}"></span><div style="flex:1"><b>${esc((l.raw.match(/^# (.+)$/m) || [, l.uid])[1])}</b><div class="meta">${esc(c.name)}${l.replaces ? ' · <span class="pill">replaces the built-in notes</span>' : ''}</div></div>
       <a class="btn sm" href="#/c/${esc(c.id)}/${esc(l.replaces || l.uid)}">Open</a><button class="btn sm" data-action="mg-edit" data-id="${esc(l.uid)}">Edit</button><button class="btn sm" data-action="mg-del" data-id="${esc(l.uid)}">${l.replaces ? 'Restore original' : 'Delete'}</button></div>`).join('') || '<div class="empty">Nothing added yet.</div>'}</div>
-    <div class="row" style="margin-top:14px"><button class="btn" data-action="mg-export" ${mine.length ? '' : 'disabled'}>⬇ Export my lectures (bundle .md)</button></div>
+    <div class="row" style="margin-top:14px"><button class="btn" data-action="mg-export" ${mine.length ? '' : 'disabled'}>${SH_IC.dl} Export my lectures (bundle .md)</button></div>
     <h2 style="margin-top:28px">Make them permanent / add from files</h2>
     <div class="card md small"><ol>
       <li>Drop a lecture file into <code>content/&lt;course&gt;/</code> (e.g. <code>content/supply-chain/24-new-topic.md</code>), then run <code>python3 build.py</code> and reload.</li>
       <li>Or export your lectures above and run <code>python3 build.py --import studyhub-my-lectures.md</code> - it unpacks them into <code>content/</code>.</li>
       <li>Or just give Claude the new slides/PDF and ask: “add this as a lecture to StudyHub” - it writes the file and rebuilds.</li></ol></div>
-    ${(() => { const n = allLectures().reduce((a, l) => a + l.questions.filter(q => q.fixed).length, 0); return n ? `<h2 style="margin-top:28px">Your answer-key fixes</h2><div class="card"><div class="row"><span>${pluralize(n, 'question')} with an answer you corrected.</span><span class="spacer"></span><button class="btn" data-action="fix-export">⬇ Download for Claude</button></div><p class="muted small" style="margin-bottom:0">They already work in the app. Give the file to Claude to fix the lecture files permanently (and for your classmate's copy).</p></div>` : ''; })()}
+    ${(() => { const n = allLectures().reduce((a, l) => a + l.questions.filter(q => q.fixed).length, 0); return n ? `<h2 style="margin-top:28px">Your answer-key fixes</h2><div class="card"><div class="row"><span>${pluralize(n, 'question')} with an answer you corrected.</span><span class="spacer"></span><button class="btn" data-action="fix-export">${SH_IC.dl} Download for Claude</button></div><p class="muted small" style="margin-bottom:0">They already work in the app. Give the file to Claude to fix the lecture files permanently (and for your classmate's copy).</p></div>` : ''; })()}
     <h2 style="margin-top:28px">Your progress</h2>
-    <div class="card"><div class="row"><button class="btn" data-action="prog-export">⬇ Export progress</button><label class="btn" style="cursor:pointer">⬆ Import progress<input type="file" id="prog-file" accept=".json" class="sr"></label><span class="spacer"></span><button class="btn bad sm" data-action="prog-reset">Reset all progress</button></div>
+    <div class="card"><div class="row"><button class="btn" data-action="prog-export">${SH_IC.dl} Export progress</button><label class="btn" style="cursor:pointer">${SH_IC.ul} Import progress<input type="file" id="prog-file" accept=".json" class="sr"></label><span class="spacer"></span><button class="btn bad sm" data-action="prog-reset">Reset all progress</button></div>
     <p class="muted small" style="margin-bottom:0">${SYNC.on ? `<b style="color:var(--good)">Syncing between your devices</b> through serve.py (last sync ${new Date(SYNC.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}). Progress and your own lectures are shared; uploaded PDFs stay on the device they were added on.` : 'Progress (Leitner boxes, quiz results, streak) is stored in this browser. Open StudyHub through <code>python3 serve.py</code> to sync it between your devices automatically, or export it here and import it on another device.'}</p></div>`;
   const g = $('#mg-grid'); if (window.innerWidth < 900) g.style.gridTemplateColumns = '1fr';
   const prev = () => {
@@ -5379,7 +5389,7 @@ function qBody(it, idx, locked, showFb) {
   } else if (q.type === 'calc') {
     h += `<div class="row"><input class="answer-input" id="ans" inputmode="decimal" autocomplete="off" placeholder="Your numeric answer" value="${it.resp !== null && it.resp !== undefined ? esc(it.resp) : ''}" ${locked ? 'disabled' : ''} style="max-width:260px">${locked || session.mode === 'exam' ? '' : '<button class="btn primary" data-action="check-calc">Check</button>'}</div>`;
   } else {
-    h += `<textarea class="answer-input${q.type === 'code' ? ' code-editor' : ''}" id="ans" spellcheck="false" placeholder="${q.type === 'code' ? 'Type the code (Tab indents, Ctrl/Cmd+Enter runs)' : 'Type your answer (optional) - then compare with the model answer'}" ${locked ? 'disabled' : ''}>${it.resp ? esc(it.resp) : ''}</textarea>${q.type === 'code' && !locked && session.mode !== 'exam' ? `<div class="row" style="margin-top:10px">${runnable(q) ? '<button class="btn" data-action="run-code">▶ Run</button>' : ''}<button class="btn primary" data-action="check-code">Submit</button></div>` : ''}${q.type === 'code' ? `<div id="code-out" role="status">${it.codeOut || ''}</div>${dataBox(q)}` : ''}`;
+    h += `<textarea class="answer-input${q.type === 'code' ? ' code-editor' : ''}" id="ans" spellcheck="false" placeholder="${q.type === 'code' ? 'Type the code (Tab indents, Ctrl/Cmd+Enter runs)' : 'Type your answer (optional) - then compare with the model answer'}" ${locked ? 'disabled' : ''}>${it.resp ? esc(it.resp) : ''}</textarea>${q.type === 'code' && !locked && session.mode !== 'exam' ? `<div class="row" style="margin-top:10px">${runnable(q) ? `<button class="btn" data-action="run-code">${SH_IC.play} Run</button>` : ''}<button class="btn primary" data-action="check-code">Submit</button></div>` : ''}${q.type === 'code' ? `<div id="code-out" role="status">${it.codeOut || ''}</div>${dataBox(q)}` : ''}`;
   }
   return h;
 }
@@ -5627,7 +5637,7 @@ function handleClick(ev) {
     case 'sb-full': { const box = el.closest('.sbox'), on = !box.classList.contains('full'); $$('.sbox.full').forEach(x => x.classList.remove('full')); box.classList.toggle('full', on); document.body.classList.toggle('sb-open', on); el.textContent = on ? '✕ Close' : '⤢ Full screen'; break; }
     case 'sb-play': { const box = el.closest('.sbox'); if (box._t) { sbStop(box); break; }
       if (+box.dataset.i >= +box.dataset.n - 1) sbShow(box, 0);
-      el.textContent = '❚❚ Pause';
+      el.innerHTML = SH_IC.pause + ' Pause';
       box._t = setInterval(() => { if (!document.body.contains(box)) { clearInterval(box._t); return; } const k = +box.dataset.i + 1; if (k >= +box.dataset.n) { sbStop(box); return; } sbShow(box, k); }, 3500);
       break; }
     case 'ptab': panelTab = d.k; { const sp = $('#sidepane'), Lc = parseRoute().lec; if (sp && Lc) sp.innerHTML = panelHtml(Lc); } xNavUpdate(); xAnchorWatch(); break;
@@ -6718,7 +6728,7 @@ function viewDocs(r) {
   }).catch(() => {});
   docsApi('list?dir=' + encodeURIComponent(dir)).then(j => {
     const el = $('#doc-list'); if (!el) return;
-    el.innerHTML = j.docs.length ? j.docs.sort((a, b) => b.mtime - a.mtime).map(d => `<div class="lec-row"><span class="code">📄</span><a style="flex:1" href="#/docs/${esc(C.id)}/${encodeURIComponent(d.name)}"><b>${esc(d.name)}</b></a>
+    el.innerHTML = j.docs.length ? j.docs.sort((a, b) => b.mtime - a.mtime).map(d => `<div class="lec-row"><span class="code">DOC</span><a style="flex:1" href="#/docs/${esc(C.id)}/${encodeURIComponent(d.name)}"><b>${esc(d.name)}</b></a>
       <span class="small muted">${new Date(d.mtime).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
       <button class="btn sm ghost" data-action="doc-del" data-c="${esc(C.id)}" data-n="${esc(d.name)}" title="Move to the Documents/.trash folder">Delete</button></div>`).join('')
       : '<div class="empty">No documents yet - press <b>New document</b> to start a report.</div>';
@@ -6728,13 +6738,13 @@ function viewDocs(r) {
     const deckHref = name => `#/docs/${esc(C.id)}/slides/${encodeURIComponent(name)}`;
     const editBtn = name => { const k = links.find(l => l.name === name);
       return (hasDeck(name) ? `<a class="btn sm primary" href="${deckHref(name)}">Edit slides</a>` : '')
-        + (k ? `<a class="btn sm${hasDeck(name) ? ' ghost' : ''}" href="${esc(k.url)}" target="_blank" rel="noopener" title="${esc(k.url)}">${/claude\.ai/.test(k.url) ? (hasDeck(name) ? 'Claude original' : 'Edit in Claude') : 'Edit'} ↗</a>` : ''); };
+        + (k ? `<a class="btn sm${hasDeck(name) ? ' ghost' : ''}" href="${esc(k.url)}" target="_blank" rel="noopener" title="${esc(k.url)}">${/claude\.ai/.test(k.url) ? (hasDeck(name) ? 'Claude original' : 'Edit in Claude') : 'Edit'} ${SH_IC.ext}</a>` : ''); };
     const sd = $('#slides-list'), lone = decks.filter(x => !pdfNames.has(x.name));
-    if (sd) sd.innerHTML = lone.length ? `<h3 style="margin:22px 0 4px">Slide decks</h3><div class="card list-card">${lone.map(x => `<div class="lec-row"><span class="code">▶</span><a style="flex:1" href="${deckHref(x.name)}"><b>${esc(x.name)}</b></a><a class="btn sm primary" href="${deckHref(x.name)}">Edit slides</a></div>`).join('')}</div>` : '';
+    if (sd) sd.innerHTML = lone.length ? `<h3 style="margin:22px 0 4px">Slide decks</h3><div class="card list-card">${lone.map(x => `<div class="lec-row"><span class="code">SLD</span><a style="flex:1" href="${deckHref(x.name)}"><b>${esc(x.name)}</b></a><a class="btn sm primary" href="${deckHref(x.name)}">Edit slides</a></div>`).join('')}</div>` : '';
     const other = links.filter(l => !pdfNames.has(l.name));
     if (pl && ((j.pdfs || []).length || other.length)) pl.innerHTML = ((j.pdfs || []).length ? `<h3 style="margin:22px 0 4px">PDFs to read</h3><p class="small muted" style="margin:0 0 8px">Papers and handouts in <code>${esc(dir)}/Documents</code> - drop a PDF there to add it. A web link with the same name (drag the address into the folder) adds an Edit button.</p>
       <div class="card list-card">${j.pdfs.sort((a, b) => a.name.localeCompare(b.name)).map(d => `<div class="lec-row"><span class="code">PDF</span><a style="flex:1" href="#/docs/${esc(C.id)}/pdf/${encodeURIComponent(d.name)}"><b>${esc(d.name)}</b></a>${editBtn(d.name)}<span class="small muted">${Math.max(1, Math.round(d.size / 1e6))} MB</span></div>`).join('')}</div>` : '')
-      + (other.length ? `<h3 style="margin:22px 0 4px">Links</h3><div class="card list-card">${other.map(l => `<div class="lec-row"><span class="code">↗</span><a style="flex:1" href="${esc(l.url)}" target="_blank" rel="noopener"><b>${esc(l.name)}</b> <span class="small muted">${esc(l.url.replace(/^https?:\/\//, '').slice(0, 60))}</span></a></div>`).join('')}</div>` : '');
+      + (other.length ? `<h3 style="margin:22px 0 4px">Links</h3><div class="card list-card">${other.map(l => `<div class="lec-row"><span class="code">URL</span><a style="flex:1" href="${esc(l.url)}" target="_blank" rel="noopener"><b>${esc(l.name)}</b> <span class="small muted">${esc(l.url.replace(/^https?:\/\//, '').slice(0, 60))}</span></a></div>`).join('')}</div>` : '');
   }).catch(e => { const el = $('#doc-list'); if (el) el.innerHTML = `<div class="empty small">Could not list the documents: ${esc(e.message)}. Restart Start StudyHub if it was running before this update.</div>`; });
 }
 async function docNew(cid) {
@@ -7051,13 +7061,13 @@ const pdfViewer = (src, label) => PDFJS_MODE ? `<div class="pdfjs" role="documen
 function docPdf(r, C, name) {
   const src = '/' + [courseDir(C), 'Documents', name + '.pdf'].map(encodeURIComponent).join('/');
   main.classList.add('wide');
-  main.innerHTML = `${courseCrumbs(r)}<div class="row tex-head" style="align-items:center;margin-bottom:10px"><button class="btn sm ghost mob-menu-btn" data-action="toggle-nav" aria-label="Open menu">☰</button><a class="btn sm" href="#/docs/${esc(C.id)}">← <span class="lib-lbl">Documents</span></a><h2 style="margin:.2em 0;flex:1;font-size:1.3rem">${esc(name)}</h2><a class="btn sm" href="${esc(src)}" target="_blank" rel="noopener">Open PDF</a></div>
+  main.innerHTML = `${courseCrumbs(r)}<div class="row tex-head" style="align-items:center;margin-bottom:10px"><button class="btn sm ghost mob-menu-btn" data-action="toggle-nav" aria-label="Open menu">${SH_IC.menu}</button><a class="btn sm" href="#/docs/${esc(C.id)}">← <span class="lib-lbl">Documents</span></a><h2 style="margin:.2em 0;flex:1;font-size:1.3rem">${esc(name)}</h2><a class="btn sm" href="${esc(src)}" target="_blank" rel="noopener">Open PDF</a></div>
     <div class="tex-pdf">${pdfViewer(src, name)}</div>`;
   $$('main .pdfjs:not([data-init])').forEach(mountPdfJs);
   docsApi('list?dir=' + encodeURIComponent(courseDir(C))).then(j => {
     const k = (j.links || []).find(l => l.name === name), deck = (j.slides || []).some(x => x.name === name), row = $('main .row'); if (!row) return;
     if (deck) row.insertAdjacentHTML('beforeend', `<a class="btn primary" href="#/docs/${esc(C.id)}/slides/${encodeURIComponent(name)}">Edit slides</a>`);
-    if (k) row.insertAdjacentHTML('beforeend', `<a class="btn${deck ? '' : ' primary'}" href="${esc(k.url)}" target="_blank" rel="noopener" title="${esc(k.url)}">${/claude\.ai/.test(k.url) ? (deck ? 'Claude original' : 'Edit in Claude') : 'Edit'} ↗</a>`);
+    if (k) row.insertAdjacentHTML('beforeend', `<a class="btn${deck ? '' : ' primary'}" href="${esc(k.url)}" target="_blank" rel="noopener" title="${esc(k.url)}">${/claude\.ai/.test(k.url) ? (deck ? 'Claude original' : 'Edit in Claude') : 'Edit'} ${SH_IC.ext}</a>`);
   }).catch(() => {});
 }
 /* Slide decks: <name>.slides.html in a course's Documents (made by engine/slides_from_claude.py). The deck is shown in
@@ -7074,7 +7084,7 @@ async function slidesOpen(r, C, name) {
   SLIDES.src = '/' + [dir, 'Documents', name + '.slides.html'].map(encodeURIComponent).join('/');
   main.classList.add('wide');
   main.innerHTML = `${courseCrumbs(r)}<div class="row" style="align-items:center;margin-bottom:8px"><h1 style="margin:.2em 0;font-size:1.4rem">${esc(name)}</h1><span id="sl-status" class="small muted">Loading…</span><span class="spacer"></span>
-    <a class="btn" href="#/docs/${esc(C.id)}">← Documents</a><button class="btn ghost" data-action="hist-open" data-k="slides" title="Earlier versions of these slides">History</button><a class="btn" href="${esc(SLIDES.src)}" target="_blank" rel="noopener" title="Opens the slides in a new tab: press Present (or P) for full screen, arrows to move">Present ↗</a><a class="btn" href="#/docs/${esc(C.id)}/present/${encodeURIComponent(name)}" title="Current and next slide, speaker notes and a timer here; the slides in a separate window for the projector">Presenter view</a><button class="btn primary" data-action="sl-pdf">Export PDF</button></div>
+    <a class="btn" href="#/docs/${esc(C.id)}">← Documents</a><button class="btn ghost" data-action="hist-open" data-k="slides" title="Earlier versions of these slides">History</button><a class="btn" href="${esc(SLIDES.src)}" target="_blank" rel="noopener" title="Opens the slides in a new tab: press Present (or P) for full screen, arrows to move">Present ${SH_IC.ext}</a><a class="btn" href="#/docs/${esc(C.id)}/present/${encodeURIComponent(name)}" title="Current and next slide, speaker notes and a timer here; the slides in a separate window for the projector">Presenter view</a><button class="btn primary" data-action="sl-pdf">Export PDF</button></div>
     <div id="sl-conflict" class="warn-box small" hidden>These slides were changed somewhere else since you opened them. <button class="btn sm" data-action="sl-reload">Load that version</button> <button class="btn sm ghost" data-action="sl-force">Keep mine</button></div>
     <div id="hist-box" hidden></div>
     <p class="small muted" style="margin:0 0 8px">Click any text on a slide to change it (⌘B bold, ⌘I italic). <b>Enter</b> adds a bullet or paragraph, ⌘Z / ⇧⌘Z undo and redo. Drag slides in the list to reorder them. Changes save by themselves; Export PDF updates <b>${esc(name)}.pdf</b>.</p>
@@ -7150,7 +7160,7 @@ function slRenderList() {
   const el = $('#sl-list'), secs = slSecs(); if (!el) return;
   el.innerHTML = secs.map((sec, i) => { const t = ((sec.querySelector('h1,h2') || sec.querySelector('p') || {}).textContent || 'Slide').trim(), over = slOverflows(sec);
     sec.classList.toggle('sh-over', over);
-    return `<div class="sl-item${i === SLIDES.cur ? ' cur' : ''}" draggable="true" data-action="sl-go" data-i="${i}"><b>${i + 1}</b>${esc(t.slice(0, 70))}${over ? '<span class="sl-warn" title="Something on this slide runs past its edge and will be cut off">⚠ too full</span>' : ''}${i === SLIDES.cur ? `<div class="row" style="gap:4px;margin-top:6px">
+    return `<div class="sl-item${i === SLIDES.cur ? ' cur' : ''}" draggable="true" data-action="sl-go" data-i="${i}"><b>${i + 1}</b>${esc(t.slice(0, 70))}${over ? '<span class="sl-warn" title="Something on this slide runs past its edge and will be cut off">too full</span>' : ''}${i === SLIDES.cur ? `<div class="row" style="gap:4px;margin-top:6px">
       <button class="btn sm ghost" data-action="sl-move" data-d="-1" title="Move up" ${i ? '' : 'disabled'}>↑</button><button class="btn sm ghost" data-action="sl-move" data-d="1" title="Move down" ${i < secs.length - 1 ? '' : 'disabled'}>↓</button>
       <button class="btn sm ghost" data-action="sl-dup" title="Duplicate this slide">⧉</button><button class="btn sm ghost" data-action="sl-del" title="Delete this slide">✕</button></div>` : ''}</div>`; }).join('');
 }
@@ -7323,7 +7333,7 @@ function slPresent(r, C, name) {
   Object.assign(PV, { i: 0, n: 0, t0: 0, src });
   main.classList.add('wide');
   main.innerHTML = `${courseCrumbs(r)}<div class="row" style="align-items:center;margin-bottom:8px"><h1 style="margin:.2em 0;font-size:1.3rem;flex:1">Presenter view · ${esc(name)}</h1>
-    <button class="btn primary" data-action="pv-audience">Open audience window ↗</button><a class="btn" href="#/docs/${esc(C.id)}/slides/${encodeURIComponent(name)}">← Edit slides</a></div>
+    <button class="btn primary" data-action="pv-audience">Open audience window ${SH_IC.ext}</button><a class="btn" href="#/docs/${esc(C.id)}/slides/${encodeURIComponent(name)}">← Edit slides</a></div>
     <p class="small muted" style="margin:0 0 10px">Open the audience window, drag it to the projector and press <span class="kbd">F</span> in it for full screen. <span class="kbd">→</span> <span class="kbd">Space</span> next, <span class="kbd">←</span> back, here or there (a clicker works too). The timer starts at the first slide change.</p>
     <div class="pv-wrap"><div><iframe id="pv-cur" class="pv-frame" title="Current slide"></iframe>
       <div class="row" style="margin-top:10px;align-items:center"><button class="btn" data-action="pv-go" data-d="-1">← Previous</button><button class="btn primary" data-action="pv-go" data-d="1">Next →</button><span class="spacer"></span><b id="pv-count"></b></div></div>
@@ -7499,7 +7509,7 @@ async function texOpen(C, path, reload) {
     texClearPdfUrl();
     main.classList.add('wide');
     main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › <a href="#/c/${esc(C.id)}">${esc(C.name)}</a> › <a href="#/docs/${esc(C.id)}">Documents</a> › ${esc(path)}</div>
-      <div class="row tex-head" style="align-items:center;margin-bottom:8px"><button class="btn sm ghost mob-menu-btn" data-action="toggle-nav" aria-label="Open menu">☰</button><a class="btn sm ghost mob-menu-btn" href="#/docs/${esc(C.id)}" aria-label="Back to Documents">←</a><h2 style="margin:0">${esc(path.split('/').pop())}</h2><span class="small muted" id="tex-status">Loading…</span><span class="spacer"></span>
+      <div class="row tex-head" style="align-items:center;margin-bottom:8px"><button class="btn sm ghost mob-menu-btn" data-action="toggle-nav" aria-label="Open menu">${SH_IC.menu}</button><a class="btn sm ghost mob-menu-btn" href="#/docs/${esc(C.id)}" aria-label="Back to Documents">←</a><h2 style="margin:0">${esc(path.split('/').pop())}</h2><span class="small muted" id="tex-status">Loading…</span><span class="spacer"></span>
         <span class="row" style="gap:2px" id="tex-view" title="Drag the bar between code and PDF to resize; drag it past the edge to hide one side"><button class="btn sm" data-action="tex-view" data-v="code">Code</button><button class="btn sm" data-action="tex-view" data-v="both">Both</button><button class="btn sm" data-action="tex-view" data-v="pdf">PDF</button></span>
         <button class="btn primary" id="tex-compile" data-action="tex-compile" title="Save and compile PDF (⌘S / Ctrl+S)">Compile PDF</button>
         ${gh ? `<button class="btn" data-action="tex-dl">Download .tex</button>` : ''}
@@ -8231,8 +8241,8 @@ async function viewReadOpen(id) {
     return;
   }
   const saved = libProgress(id), startPage = saved && saved.p ? saved.p : 1;
-  const rawBtn = !it.local && !it.gh && !String(src).startsWith('enc:') ? `<a class="btn sm ghost mob-hide" href="${esc(src)}" target="_blank" rel="noopener" title="Open raw PDF in a new tab">↗</a>` : '';
-  const rawMob = !it.local && !it.gh && !String(src).startsWith('enc:') ? `<a class="btn sm" href="${esc(src)}" target="_blank" rel="noopener" style="flex:1;justify-content:center">Open PDF ↗</a>` : '';
+  const rawBtn = !it.local && !it.gh && !String(src).startsWith('enc:') ? `<a class="btn sm ghost mob-hide" href="${esc(src)}" target="_blank" rel="noopener" title="Open raw PDF in a new tab" aria-label="Open raw PDF in a new tab">${SH_IC.ext}</a>` : '';
+  const rawMob = !it.local && !it.gh && !String(src).startsWith('enc:') ? `<a class="btn sm" href="${esc(src)}" target="_blank" rel="noopener" style="flex:1;justify-content:center">Open PDF ${SH_IC.ext}</a>` : '';
   const inv = libInvertOn(), zPct = Math.round((UI.libZoom || 1) * 100);
   main.innerHTML = `<div class="lib-bar">
       <a class="btn sm" href="#/read" title="Back to library" aria-label="Back to Reading">←<span class="lib-lbl"> Reading</span></a>
@@ -8246,7 +8256,7 @@ async function viewReadOpen(id) {
       </div>
       <button class="btn sm ghost mob-hide" data-action="lib-search-toggle" title="Search inside PDF (press /)" aria-label="Search PDF"><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg><span class="lib-lbl"> Search</span></button>
       <button class="btn sm ghost mob-hide" id="lib-ann-btn" data-action="lib-ann-toggle" title="Annotate with Apple Pencil or typed notes" aria-label="Annotate">${NB_IC.pencil}<span class="lib-lbl"> Annotate</span></button>
-      <button class="btn sm ghost mob-hide" id="lib-dict-btn" data-action="lib-dict-cycle" title="Toggle instant German / Chinese word lookup on PDF text (hover or click)" aria-label="Word lookup">📖<span class="lib-lbl" id="lib-dict-lbl"> Lookup</span></button>
+      <button class="btn sm ghost mob-hide" id="lib-dict-btn" data-action="lib-dict-cycle" title="Toggle instant German / Chinese word lookup on PDF text (hover or click)" aria-label="Word lookup"><svg class="lib-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg><span class="lib-lbl" id="lib-dict-lbl"> Lookup</span></button>
       <div class="lib-pgctl mob-hide">
         <button class="btn sm ghost" data-action="lib-zoom" data-z="-" title="Zoom out" aria-label="Zoom out">−</button>
         <span class="small muted" id="lib-z-lbl" style="min-width:38px;text-align:center">${zPct}%</span>
@@ -8283,7 +8293,7 @@ async function viewReadOpen(id) {
         </div>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
-        <button class="btn sm" data-action="toggle-nav" style="flex:1;justify-content:center">☰ Menu</button>
+        <button class="btn sm" data-action="toggle-nav" style="flex:1;justify-content:center">${SH_IC.menu} Menu</button>
         ${rawMob}
       </div>
     </div>
@@ -9950,7 +9960,7 @@ function nbMorePopHtml() {
     ${mob ? `<div>
       <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px">
         <input id="nb-title-mob" value="${esc(nb.title)}" aria-label="Notebook title" style="flex:1;min-width:0;padding:6px 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--text);font:inherit;font-weight:600">
-        <button class="btn sm" data-action="toggle-nav" aria-label="Open menu">☰ Menu</button>
+        <button class="btn sm" data-action="toggle-nav" aria-label="Open menu">${SH_IC.menu} Menu</button>
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:8px">
         <button class="btn sm ${NB.tool === 'pencil' ? 'primary' : ''}" data-action="nb-tool" data-t="pencil">${NB_IC.pencil}</button>

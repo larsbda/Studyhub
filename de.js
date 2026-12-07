@@ -16,6 +16,11 @@ const LS_DES = 'studyhub.desession.v1';
 let DS = null;                                       // running flashcard set
 const deHasHttp = () => /^https?:$/.test(location.protocol);
 const deServed = () => deHasHttp() && !window.STUDYHUB_STATIC;   // the phone copy has no server behind it
+const DE_IC = {
+  speak: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>',
+  flag: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>',
+  ext: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>'
+};
 
 /* ---------- offline German-English dictionary (FreeDict/Ding, vendor/de-dict.tsv) ---------- */
 const DE_G_ART = { m: 'der', f: 'die', n: 'das' };
@@ -475,7 +480,7 @@ function deRateHtml() {
 function deExBox(c, n = 3) {
   const ex = (c.ex || []).slice(0, n);
   if (!ex.length) return '';
-  return `<div class="zh-exbox de-exbox"><div class="zh-pos">Example${ex.length > 1 ? 's' : ''} <span class="zh-exnote">${/^(A1|A2|B1)$/.test(c.lv) ? 'Goethe-Institut' : 'written for this deck'}</span></div>${ex.map(e => `<div class="de-ex">${deMarkIn(e, c)} <button class="btn sm ghost" data-de="speak" data-w="${esc(e)}" title="Listen" aria-label="Listen">🔊</button></div>`).join('')}</div>`;
+  return `<div class="zh-exbox de-exbox"><div class="zh-pos">Example${ex.length > 1 ? 's' : ''} <span class="zh-exnote">${/^(A1|A2|B1)$/.test(c.lv) ? 'Goethe-Institut' : 'written for this deck'}</span></div>${ex.map(e => `<div class="de-ex">${deMarkIn(e, c)} <button class="btn sm ghost" data-de="speak" data-w="${esc(e)}" title="Listen" aria-label="Listen">${DE_IC.speak}</button></div>`).join('')}</div>`;
 }
 function deGrammar(c) {
   const bits = [];
@@ -497,10 +502,10 @@ function deBack(c) {
       <div class="de-hw">${deWordHtml(c.w)}</div>
       ${deGrammar(c)}
       <div class="de-mean"><b>${esc(c.no || '')}</b>${c.en ? `<div class="de-en">${esc(c.en)}</div>` : ''}</div>
-      <div class="zh-scoreline small muted"><button class="btn sm ghost" data-de="speak" data-w="${esc(deBare(c.w))}" title="Listen (S)" aria-label="Listen">🔊</button><span class="zh-lb wide"><i style="width:${Math.min(100, Math.round(100 * sc / at))}%"></i></span> ${deLearned(c) ? '<b class="zh-ok">learned</b>' : `score ${sc} / ${at}`}${leech}${capNote}${stats ? ' · ' + stats : ''}</div></div>
+      <div class="zh-scoreline small muted"><button class="btn sm ghost" data-de="speak" data-w="${esc(deBare(c.w))}" title="Listen (S)" aria-label="Listen">${DE_IC.speak}</button><span class="zh-lb wide"><i style="width:${Math.min(100, Math.round(100 * sc / at))}%"></i></span> ${deLearned(c) ? '<b class="zh-ok">learned</b>' : `score ${sc} / ${at}`}${leech}${capNote}${stats ? ' · ' + stats : ''}</div></div>
     ${deExBox(c)}
     <div class="zh-afoot small muted">
-      <button class="btn sm ${deFlagged(c) ? 'warnbtn' : 'ghost'}" data-de="flag-word" data-id="${esc(c.id)}" title="Flag this word as hard">⚑ ${deFlagged(c) ? 'Flagged' : 'Flag word'}</button>
+      <button class="btn sm ${deFlagged(c) ? 'warnbtn' : 'ghost'}" data-de="flag-word" data-id="${esc(c.id)}" title="Flag this word as hard">${DE_IC.flag} ${deFlagged(c) ? 'Flagged' : 'Flag word'}</button>
       <span>${esc(deCatsOf(c).slice(-1).map(x => x.split('/').slice(-2).join(' › ')).join(', '))}</span></div>`;
 }
 function dePlay(keep) {
@@ -516,7 +521,7 @@ function dePlay(keep) {
     : dir === 'type' ? `<div class="de-mean big"><b>${esc(c.no || c.en)}</b>${c.no && c.en ? `<div class="de-en">${esc(c.en)}</div>` : ''}</div><input id="de-type" class="zh-in zh-typein" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" lang="de" placeholder="${c.art ? 'der/die/das + word' : 'German word'}" aria-label="Type the German word">`
     : dir === 'forms' ? `<div class="de-hw">${deWordHtml(c.w)}</div><div class="de-mean"><b>${esc(c.no || c.en)}</b></div><input id="de-type" class="zh-in zh-typein" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" lang="de" placeholder="Perfekt (hat/ist …) or full forms" aria-label="Type the verb forms">`
     : dir === 'plural' ? `<div class="de-hw">${deWordHtml(c.w)}</div><div class="de-mean"><b>${esc(c.no || c.en)}</b></div><input id="de-type" class="zh-in zh-typein" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" lang="de" placeholder="die + plural" aria-label="Type the plural">`
-    : dir === 'listen' ? `<button class="btn primary zh-listen" data-de="speak" data-w="${esc(deBare(c.w))}">🔊 Listen again</button><div class="small muted" style="margin-top:10px">What does it mean?</div>`
+    : dir === 'listen' ? `<button class="btn primary zh-listen" data-de="speak" data-w="${esc(deBare(c.w))}">${DE_IC.speak} Listen again</button><div class="small muted" style="margin-top:10px">What does it mean?</div>`
     : dir === 'art' ? `<div class="de-hw"><span class="de-art q">___</span> ${esc(deBare(c.lemma))}</div><div class="small muted" style="margin-top:8px">der, die or das? (keys 1-3)</div>`
     : ex ? `<div class="de-exfront">${deMarkIn(ex, c)}</div><div class="small muted" style="margin-top:8px">What does the marked word mean?</div>`
     : `<div class="de-hw">${deWordHtml(c.w)}</div>${UI.deFormsFront ? deGrammar(c) : ''}`;
@@ -691,16 +696,16 @@ function deWordSheet(form, anchor) {
     ${!c && !g && !d.length && !cmp ? `<div class="muted" style="margin-top:6px">${DE.dict ? 'Not in your deck or the dictionary.' : 'Not in your deck (the offline dictionary loads once StudyHub runs over http/https).'}</div>` : ''}
     ${lk ? '<div class="small muted" style="margin-top:4px">Looked up while reading: it comes back in tomorrow\'s review.</div>' : ''}
     <div class="row" style="margin-top:10px">
-      <button class="btn sm ghost" data-de="speak" data-w="${esc(form)}">🔊 Listen</button>
-      ${c ? `<button class="btn sm ${deFlagged(c) ? 'warnbtn' : 'ghost'}" data-de="flag-word" data-id="${esc(c.id)}">⚑ ${deFlagged(c) ? 'Flagged' : 'Flag'}</button>`
+      <button class="btn sm ghost" data-de="speak" data-w="${esc(form)}">${DE_IC.speak} Listen</button>
+      ${c ? `<button class="btn sm ${deFlagged(c) ? 'warnbtn' : 'ghost'}" data-de="flag-word" data-id="${esc(c.id)}">${DE_IC.flag} ${deFlagged(c) ? 'Flagged' : 'Flag'}</button>`
         : (g || d0 || cmp) ? `<button class="btn sm ghost" data-de="add-word" data-w="${esc(addW)}" data-no="${esc(addNo)}" data-en="${esc(addEn)}">＋ Add to deck</button>` : ''}
       ${c && c.ex && c.ex.length ? `<details class="small" style="flex-basis:100%"><summary class="muted" style="cursor:pointer">Examples</summary>${c.ex.slice(0, 4).map(e => `<div style="margin-top:4px">${deMarkIn(e, c)}</div>`).join('')}</details>` : ''}</div>`, anchor);
 }
 function deCardSheet(id) {
   const c = DE.byId.get(id); if (!c) return;
   deSheet(`<div class="de-sbig">${deWordHtml(c.w)}</div>${deGrammar(c)}<div style="margin-top:6px"><b>${esc(c.no || '')}</b> <span class="muted">${esc(c.en || '')}</span></div>${deExBox(c, 2)}
-    <div class="row" style="margin-top:10px"><button class="btn sm ghost" data-de="speak" data-w="${esc(deBare(c.w))}">🔊 Listen</button>
-    <button class="btn sm ${deFlagged(c) ? 'warnbtn' : 'ghost'}" data-de="flag-word" data-id="${esc(c.id)}">⚑ ${deFlagged(c) ? 'Flagged' : 'Flag'}</button></div>`);
+    <div class="row" style="margin-top:10px"><button class="btn sm ghost" data-de="speak" data-w="${esc(deBare(c.w))}">${DE_IC.speak} Listen</button>
+    <button class="btn sm ${deFlagged(c) ? 'warnbtn' : 'ghost'}" data-de="flag-word" data-id="${esc(c.id)}">${DE_IC.flag} ${deFlagged(c) ? 'Flagged' : 'Flag'}</button></div>`);
 }
 
 /* ---------- statistics ---------- */
@@ -941,12 +946,12 @@ function deReadText(id) {
   const safeUrl = t.url && /^https?:\/\//i.test(t.url) ? t.url : '';
   main.innerHTML = `<div class="crumbs"><a href="#/de/read">← Reader</a></div>
     <div class="zh-read">
-      <h1 lang="de" style="margin-bottom:4px">${esc(t.title || 'Text')}</h1>${t.titleNo ? `<div class="muted">${esc(t.titleNo)}</div>` : ''}${safeUrl ? `<div class="small muted"><a href="${esc(safeUrl)}" target="_blank" rel="noopener">Original article ↗</a></div>` : ''}
+      <h1 lang="de" style="margin-bottom:4px">${esc(t.title || 'Text')}</h1>${t.titleNo ? `<div class="muted">${esc(t.titleNo)}</div>` : ''}${safeUrl ? `<div class="small muted"><a href="${esc(safeUrl)}" target="_blank" rel="noopener">Original article ${DE_IC.ext}</a></div>` : ''}
       <div class="row small" style="margin:12px 0">
         <label><input type="checkbox" data-dc="showtr" ${UI.deShowTr ? 'checked' : ''}> Norwegian translation</label>
         <label class="mob-hide" title="Show instant definition when hovering over words (click for full details &amp; audio)"><input type="checkbox" data-dc="hover" ${UI.deHover ? 'checked' : ''}> Hover lookup</label>
         ${tgtCards.length ? `<button class="btn sm primary" data-de="drill-text">Drill the ${tgtCards.length} target word${tgtCards.length === 1 ? '' : 's'}</button>` : ''}
-        <button class="btn sm ghost" data-de="speak" data-w="${esc(t.paragraphs.map(p => p.de).join(' '))}">🔊 Read aloud</button>
+        <button class="btn sm ghost" data-de="speak" data-w="${esc(t.paragraphs.map(p => p.de).join(' '))}">${DE_IC.speak} Read aloud</button>
         <button class="btn sm ghost" data-de="text-del" data-id="${esc(t.id)}">Delete text</button></div>
       ${tgtCards.length ? `<div class="small muted" style="margin-bottom:10px">Target words (highlighted): ${tgtCards.map(c => esc(deBare(c.w))).join(', ')}${missing.length ? ` · <span class="zh-bad">not found in the text: ${missing.map(c => esc(deBare(c.w))).join(', ')}</span>` : ''}</div>` : ''}
       <div class="card zh-text de-text">${body}</div>
@@ -1143,7 +1148,7 @@ function deAct(el, ev) {
     case 'sheet-close': deSheetClose(); break;
     case 'speak': ev.stopPropagation(); deSpeak(d.w); break;
     case 'flag-word': { ev.stopPropagation(); const c = DE.byId.get(d.id); if (!c) break; const on = !deFlagged(c); deP().hardW[d.id] = on ? { t: Date.now() } : { t: Date.now(), del: true }; saveP();
-      el.classList.toggle('warnbtn', on); el.classList.toggle('ghost', !on); el.textContent = on ? '⚑ Flagged' : '⚑ Flag' + (el.closest('.zh-card') ? ' word' : ''); toast(on ? 'Word flagged' : 'Flag removed'); break; }
+      el.classList.toggle('warnbtn', on); el.classList.toggle('ghost', !on); el.innerHTML = DE_IC.flag + (on ? ' Flagged' : ' Flag' + (el.closest('.zh-card') ? ' word' : '')); toast(on ? 'Word flagged' : 'Flag removed'); break; }
     case 'add-word': { const w = d.w, m = /^(der|die|das) (.+)$/.exec(w), id = 'reader:' + w; deP().added[id] = { w, lemma: m ? m[2] : w, art: m ? m[1] : '', no: d.no, en: d.en, t: Date.now() }; saveP(); deSetDeck(DE.deck); toast('Added to your deck (category "From reader")'); deSheetClose(); break; }
     case 'para-tr': { const p = $('#de-tr-' + d.i); if (p) { p.classList.toggle('on'); el.textContent = p.classList.contains('on') ? 'Hide' : 'Norsk'; } break; }
     case 'drill-text': { const t = DE.cur; if (t) deStart({ ids: (t.targets || []).filter(id => DE.byId.get(id)), order: 'weak', title: t.title, nouns: deDir() === 'art', verbs: deDir() === 'forms', plurals: deDir() === 'plural' }); break; }

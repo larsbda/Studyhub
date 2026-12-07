@@ -13,6 +13,11 @@ const LS_ZHS = 'studyhub.zhsession.v1';
 let ZS = null;                                       // running flashcard set (separate from the course `session`)
 const zhHasHttp = () => /^https?:$/.test(location.protocol);
 const zhServed = () => zhHasHttp() && !window.STUDYHUB_STATIC;
+const ZH_IC = {
+  speak: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>',
+  flag: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>',
+  ext: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>'
+};
 
 /* ---------- progress (synced, inside P) ---------- */
 function zhP() { const z = P.zh = P.zh || {}; for (const k of ['cards', 'hard', 'hardW', 'groups', 'texts', 'added', 'days', 'lq', 'unk']) z[k] = z[k] || {}; return z; }
@@ -502,7 +507,7 @@ function zhExBox(c) {
   const b = zhBestExample(c); if (!b) return '';
   const e = b.e, n = b.unk.length;
   return `<div class="zh-exbox"><div class="zh-pos">Example <span class="zh-exnote">${n ? `${n} word${n === 1 ? '' : 's'} not learned yet` : 'every word learned'}${e.gen ? ' · written for you' : ''}</span></div>
-    <div lang="zh" class="zh-exz">${zhExHtml(e.zh, c, b.unk)} <button class="btn sm ghost" data-zh="speak" data-w="${esc(e.zh)}" title="Listen" aria-label="Listen">🔊</button></div>${e.py ? `<div class="zh-exp">${esc(e.py)}</div>` : ''}${e.en ? `<div class="zh-exe">${esc(e.en)}</div>` : ''}</div>`;
+    <div lang="zh" class="zh-exz">${zhExHtml(e.zh, c, b.unk)} <button class="btn sm ghost" data-zh="speak" data-w="${esc(e.zh)}" title="Listen" aria-label="Listen">${ZH_IC.speak}</button></div>${e.py ? `<div class="zh-exp">${esc(e.py)}</div>` : ''}${e.en ? `<div class="zh-exe">${esc(e.en)}</div>` : ''}</div>`;
 }
 const zhPyFmt = py => esc(String(py || '')).replace(/\/\//g, ' <span class="zh-sep" title="Separable verb (can insert 了, 过, or an object between parts)">·</span> ');
 function zhLookAlikesHtml(c) {
@@ -535,14 +540,14 @@ function zhBack(c) {
   const sep = /\/\//.test(c.py || '') ? ' <span class="pill" title="Separable verb: can insert 了, 过, or an object between parts">separable</span>' : '';
   return `${typedBox}<div class="zh-ahead">
       <div class="zh-hw" lang="zh">${zhCharsHtml(head, true)}</div>
-      <div class="zh-py">${zhPyFmt(c.py)}${sep} <button class="btn sm ghost" data-zh="speak" data-w="${esc(c.s)}" title="Listen (S)" aria-label="Listen">🔊</button></div>
+      <div class="zh-py">${zhPyFmt(c.py)}${sep} <button class="btn sm ghost" data-zh="speak" data-w="${esc(c.s)}" title="Listen (S)" aria-label="Listen">${ZH_IC.speak}</button></div>
       <div class="zh-scoreline small muted"><span class="zh-lb wide"><i style="width:${Math.min(100, Math.round(100 * sc / at))}%"></i></span> ${zhLearned(c) ? '<b class="zh-ok">learned</b>' : `score ${sc} / ${at}`}${leech}${capNote}${stats ? ' · ' + stats : ''}</div></div>
     ${zhLookAlikesHtml(c)}
     ${zhExBox(c)}
     <div class="zh-defs">${zhIsPleco(c.def) ? zhDefHtml(c.def, c) : `<b class="zh-m">${esc(c.def).replace(/\n/g, '<br>')}</b>`}</div>
     ${gl ? `<div class="zh-gl"><div class="zh-pos">Characters</div>${gl}</div>` : ''}
     <div class="zh-afoot small muted">
-      <button class="btn sm ${zhHardW(c.id) ? 'warnbtn' : 'ghost'}" data-zh="flag-word" data-id="${esc(c.id)}" title="Flag this word as hard">⚑ ${zhHardW(c.id) ? 'Flagged' : 'Flag word'}</button>
+      <button class="btn sm ${zhHardW(c.id) ? 'warnbtn' : 'ghost'}" data-zh="flag-word" data-id="${esc(c.id)}" title="Flag this word as hard">${ZH_IC.flag} ${zhHardW(c.id) ? 'Flagged' : 'Flag word'}</button>
       <span>${esc(zhCatsOf(c).map(x => x.split('/').slice(-2).join(' › ')).join(', '))}</span>
       <span>Tap a character to flag it or group it with look-alikes</span></div>`;
 }
@@ -558,7 +563,7 @@ function zhPlay(keep) {
   const ex = dir === 'hz' && UI.zhExample ? zhExample(c) : null;
   const head = `<div class="zh-hw" lang="zh">${esc(zhHead(c))}</div>${UI.zhPinyin ? `<div class="zh-py">${esc(c.py)}</div>` : ''}`;
   const front = en ? `<div class="zh-def big"><b>${esc(zhShort(c.def, 3))}</b></div>`
-    : dir === 'listen' ? `<button class="btn primary zh-listen" data-zh="speak" data-w="${esc(c.s)}">🔊 Listen again</button><div class="small muted" style="margin-top:10px">What does it mean?</div>`
+    : dir === 'listen' ? `<button class="btn primary zh-listen" data-zh="speak" data-w="${esc(c.s)}">${ZH_IC.speak} Listen again</button><div class="small muted" style="margin-top:10px">What does it mean?</div>`
     : dir === 'type' ? `${head}<input id="zh-type" class="zh-in zh-typein" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="pinyin: ni3hao3 or nǐhǎo" aria-label="Type the pinyin">`
     : ex ? `<div class="zh-exfront" lang="zh">${zhExHtml(ex.zh, c, [])}</div><div class="small muted" style="margin-top:8px">What does the marked word mean?</div>`
     : head;
@@ -680,8 +685,8 @@ function zhCharSheet(ch, anchor, word) {
       <div style="flex:1;min-width:0">${info.length ? info.slice(0, 3).map(i => `<div><b>${esc(i.py)}</b> <span class="muted">${esc(i.def)}</span></div>`).join('') : '<div class="muted">No dictionary entry here</div>'}
         <div class="row" style="margin-top:8px">
           <button class="btn sm ${zhUnk(ch) ? 'primary' : ''}" data-zh="unk-toggle" data-c="${esc(ch)}" title="Collect it under Characters I don't understand">${zhUnk(ch) ? '✓ Understood now' : "? Don't understand"}</button>
-          <button class="btn sm ${zhHard(ch) ? 'warnbtn' : ''}" data-zh="flag-char" data-c="${esc(ch)}" title="A character you mix up with others (Look-alikes)">⚑ ${zhHard(ch) ? 'Flagged - unflag' : 'Flag as hard'}</button>
-          <button class="btn sm ghost" data-zh="speak" data-w="${esc(ch)}">🔊</button></div></div></div>
+          <button class="btn sm ${zhHard(ch) ? 'warnbtn' : ''}" data-zh="flag-char" data-c="${esc(ch)}" title="A character you mix up with others (Look-alikes)">${ZH_IC.flag} ${zhHard(ch) ? 'Flagged - unflag' : 'Flag as hard'}</button>
+          <button class="btn sm ghost" data-zh="speak" data-w="${esc(ch)}" title="Listen" aria-label="Listen">${ZH_IC.speak}</button></div></div></div>
     ${mine.length ? `<div class="small" style="margin-top:10px">In look-alike group${mine.length > 1 ? 's' : ''}: ${mine.map(([gid, g]) => `<a href="#/zh/compare" class="zh-chip" lang="zh">${esc(g.chars.join(' '))}</a>`).join(' ')}</div>` : ''}
     <div class="small" style="margin-top:10px"><b>Looks like…</b> ${other.length ? 'add to ' + other.slice(0, 8).map(([gid, g]) => `<button class="zh-chip" data-zh="group-add" data-g="${gid}" data-c="${esc(ch)}" lang="zh">${esc(g.chars.join(' '))} ＋</button>`).join(' ') + ' or ' : ''}
       <span class="zh-inline"><input id="zh-gnew" class="zh-in" lang="zh" placeholder="characters it looks like, e.g. 己巳" aria-label="Characters it looks like"><button class="btn sm" data-zh="group-new" data-c="${esc(ch)}">New group</button></span></div>
@@ -697,7 +702,7 @@ function zhWordSheet(w, anchor, cardId) {
   const py = allCards.length > 1 ? allCards.map(x => x.py).join(' / ') : ((c && c.py) || (g && g.py) || (d[0] && d[0].py) || '');
   const wk = c ? zhWeak(c) : null, tgt = ZH.cur && (ZH.cur.targets || []).includes(w);
   const cardLines = allCards.length > 1
-    ? allCards.map(x => `<div style="margin-top:4px"><span class="muted small">Card (<b>${zhPyFmt(x.py)}</b>):</span> ${esc(zhShort(x.def, 2))} <button class="btn sm ${zhHardW(x.id) ? 'warnbtn' : 'ghost'}" data-zh="flag-word" data-id="${esc(x.id)}" style="margin-left:4px">⚑</button></div>`).join('')
+    ? allCards.map(x => `<div style="margin-top:4px"><span class="muted small">Card (<b>${zhPyFmt(x.py)}</b>):</span> ${esc(zhShort(x.def, 2))} <button class="btn sm ${zhHardW(x.id) ? 'warnbtn' : 'ghost'}" data-zh="flag-word" data-id="${esc(x.id)}" style="margin-left:4px" title="Flag word" aria-label="Flag word">${ZH_IC.flag}</button></div>`).join('')
     : (c ? `<div><span class="muted small">Your card:</span> ${esc(zhShort(c.def, 3))}</div>` : '');
   const lines = [g && g.en ? `<div><span class="muted small">Here:</span> ${esc(g.en)}</div>` : '', cardLines,
     !c && !g && d[0] ? `<div>${esc(zhShort(d[0].def, 3))}</div>` : ''].join('');
@@ -709,8 +714,8 @@ function zhWordSheet(w, anchor, cardId) {
     ${lkKey ? '<div class="small muted" style="margin-top:4px">Looked up while reading: it comes back in tomorrow\'s review.</div>' : ''}
     <div class="row" style="margin-top:10px">
       <button class="btn sm" data-zh="full">Definition</button>
-      <button class="btn sm ghost" data-zh="speak" data-w="${esc(w)}">🔊 Listen</button>
-      ${c && allCards.length <= 1 ? `<button class="btn sm ${zhHardW(c.id) ? 'warnbtn' : 'ghost'}" data-zh="flag-word" data-id="${esc(c.id)}">⚑ ${zhHardW(c.id) ? 'Flagged' : 'Flag'}</button>`
+      <button class="btn sm ghost" data-zh="speak" data-w="${esc(w)}">${ZH_IC.speak} Listen</button>
+      ${c && allCards.length <= 1 ? `<button class="btn sm ${zhHardW(c.id) ? 'warnbtn' : 'ghost'}" data-zh="flag-word" data-id="${esc(c.id)}">${ZH_IC.flag} ${zhHardW(c.id) ? 'Flagged' : 'Flag'}</button>`
         : !c && chars.length ? `<button class="btn sm ghost" data-zh="add-word" data-w="${esc(w)}" data-py="${esc(py)}" data-def="${esc((g && g.en) || (d[0] ? zhShort(d[0].def, 3) : ''))}">＋ Add to deck</button>` : ''}</div>
     <div class="zh-full" hidden>${full}${chars.length > 1 ? `<div style="margin-top:10px" class="small"><b>Characters</b>${chars.map(ch => { const i = zhCharInfo(ch)[0]; return `<div><button class="zh-ch" data-zh="char" data-c="${esc(ch)}">${esc(ch)}</button> ${i ? esc(i.py) + ' · ' + esc(i.def) : ''}</div>`; }).join('')}</div>` : ''}</div>`, anchor);
 }
@@ -872,7 +877,7 @@ function zhCharsPage() {
         ${from ? `<div class="small muted" style="margin-top:6px">Flagged in <button class="zh-chip" data-zh="word" data-w="${esc(from.s)}"><span lang="zh">${zhMark(from.s, ch)}</span> <span>${esc(zhShort(from.def, 1))}</span></button></div>` : ''}
         ${words.length ? `<div class="small" style="margin-top:6px">${words.filter(c => !from || c.id !== from.id).slice(0, 5).map(c => `<button class="zh-chip" data-zh="word" data-w="${esc(c.s)}"><span lang="zh">${zhMark(c.s, ch)}</span> <span class="muted">${esc(zhShort(c.def, 1))}</span></button>`).join(' ')}</div>` : ''}
         <div class="row small" style="margin-top:8px"><button class="btn sm good" data-zh="unk-off" data-c="${esc(ch)}">✓ Understood</button>
-          <button class="btn sm ghost" data-zh="speak" data-w="${esc(ch)}">🔊</button>${q && q.ok + q.bad ? `<span class="muted">test ${q.ok}/${q.ok + q.bad}</span>` : ''}</div>
+          <button class="btn sm ghost" data-zh="speak" data-w="${esc(ch)}" title="Listen" aria-label="Listen">${ZH_IC.speak}</button>${q && q.ok + q.bad ? `<span class="muted">test ${q.ok}/${q.ok + q.bad}</span>` : ''}</div>
       </div></div>`;
   };
   main.innerHTML = `<div class="crumbs"><a href="#/zh">← Chinese</a></div><h1>Characters I don't understand</h1>
@@ -1139,7 +1144,7 @@ function langBookmarkletBlock(attr) {
   return `<details class="lang-bm-box"><summary class="small muted">1-click Bookmarklet for any news site (Mac &amp; iPad)</summary>
     <p class="small muted" style="margin:6px 0 8px">Drag this button to your bookmarks bar (or copy it on iPad). Click it on any Chinese or German news article — even paywalled ones — to open it straight in StudyHub's instant reader.</p>
     <div class="row" style="gap:8px;align-items:center">
-      <a class="btn sm primary" href="${esc(href)}" onclick="event.preventDefault();toast('Drag this button to your bookmarks bar, or click Copy bookmarklet')">📌 Read in StudyHub</a>
+      <a class="btn sm primary" href="${esc(href)}" onclick="event.preventDefault();toast('Drag this button to your bookmarks bar, or click Copy bookmarklet')">Read in StudyHub</a>
       <button class="btn sm ghost" ${attr}="copy-bm">Copy bookmarklet</button>
     </div></details>`;
 }
@@ -1206,7 +1211,7 @@ function zhReadText(id) {
   const safeUrl = t.url && /^https?:\/\//i.test(t.url) ? t.url : '';
   main.innerHTML = `<div class="crumbs"><a href="#/zh/read">← Reader</a></div>
     <div class="zh-read">
-      <h1 lang="zh" style="margin-bottom:4px">${esc(t.title || 'Text')}</h1>${t.titleEn ? `<div class="muted">${esc(t.titleEn)}</div>` : ''}${safeUrl ? `<div class="small muted"><a href="${esc(safeUrl)}" target="_blank" rel="noopener">Original article ↗</a></div>` : ''}
+      <h1 lang="zh" style="margin-bottom:4px">${esc(t.title || 'Text')}</h1>${t.titleEn ? `<div class="muted">${esc(t.titleEn)}</div>` : ''}${safeUrl ? `<div class="small muted"><a href="${esc(safeUrl)}" target="_blank" rel="noopener">Original article ${ZH_IC.ext}</a></div>` : ''}
       <div class="row small" style="margin:12px 0">
         <label><input type="checkbox" data-zc="ruby" ${UI.zhRuby ? 'checked' : ''}> Pinyin</label>
         <label><input type="checkbox" data-zc="showen" ${UI.zhShowEn ? 'checked' : ''}> English</label>
@@ -1448,7 +1453,7 @@ function zhAct(el, ev) {
     case 'speak': ev.stopPropagation(); zhSpeak(d.w); break;
     case 'full': { const f = $('#zh-sheet .zh-full'); if (f) { f.hidden = !f.hidden; el.textContent = f.hidden ? 'Definition' : 'Less'; } break; }
     case 'flag-word': { ev.stopPropagation(); const on = !zhHardW(d.id); zhP().hardW[d.id] = on ? { t: Date.now() } : { t: Date.now(), del: true }; saveP();
-      el.classList.toggle('warnbtn', on); el.classList.toggle('ghost', !on); el.textContent = on ? '⚑ Flagged' : '⚑ Flag' + (el.closest('.zh-card') ? ' word' : ''); toast(on ? 'Word flagged' : 'Flag removed'); break; }
+      el.classList.toggle('warnbtn', on); el.classList.toggle('ghost', !on); el.innerHTML = ZH_IC.flag + (on ? ' Flagged' : ' Flag' + (el.closest('.zh-card') ? ' word' : '')); toast(on ? 'Word flagged' : 'Flag removed'); break; }
     case 'flag-char': { const on = !zhHard(d.c); zhSetHard(d.c, on); $$(`.zh-ch[data-c="${CSS.escape(d.c)}"]`).forEach(b => b.classList.toggle('hard', on)); zhCharSheet(d.c); if (/compare/.test(location.hash)) zhRedraw(); break; }
     case 'group-new': { const extra = [...(($('#zh-gnew') || {}).value || '')].filter(x => ZH_HAN.test(x) && x !== d.c); zhGroupSave(zhNewGid(), [d.c, ...extra]); zhSetHard(d.c, true); toast(extra.length ? 'Look-alike group made - see Look-alikes' : 'Group made with one character - add the look-alikes on the Look-alikes page'); zhCharSheet(d.c); if (/compare/.test(location.hash)) zhRedraw(); break; }
     case 'group-add': { const g = zhP().groups[d.g]; zhGroupSave(d.g, g.chars.concat(d.c)); toast('Added to the group'); zhCharSheet(d.c); if (/compare/.test(location.hash)) zhRedraw(); break; }
