@@ -6763,7 +6763,7 @@ async function makeEditor(target, opts = {}) {
   }, opts));
   return eds[0];
 }
-const courseDir = C => { for (const L of C.lectures) for (const p of L.pdfs || []) if (p && !/^(slides\/|idb:)/.test(p) && p.includes('/')) return p.split('/')[0]; return C.name; };
+const courseDir = C => { const n = {}; for (const L of C.lectures) for (const p of L.pdfs || []) if (p && !/^(slides\/|idb:)/.test(p) && p.includes('/')) { const d = p.split('/')[0]; if (d !== 'Reading') n[d] = (n[d] || 0) + 1; } const best = Object.entries(n).sort((a, b) => b[1] - a[1])[0]; return best ? best[0] : C.name; };
 async function docsApi(path, method = 'GET', body) {
   const r = await fetch('/docs-api/' + path, method === 'GET' ? { cache: 'no-store' } : { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: JSON.stringify(body).length < 60000 });
   let j = {}; try { j = await r.json(); } catch (e) { /* not served by serve.py */ }
