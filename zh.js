@@ -67,6 +67,7 @@ const ZH_FONTS = { sans: ['Sans (PingFang)', '"PingFang SC","Hiragino Sans GB","
 const zhFontApply = () => document.documentElement.style.setProperty('--zhfont', (ZH_FONTS[UI.zhFont] || ZH_FONTS.sans)[1]);
 function zhInit() {
   zhFontApply();
+  if (typeof today === 'function') { ZH.day = today(); zhMidnightTick(); }
   if (ZH.deck) return;
   if (zhCompactAll()) saveP();
   const B = window.STUDYHUB_ZH || {};
@@ -312,14 +313,29 @@ function zhStartBox(c) {
   const d = zhPlecoDue(c); if (d === null) return 0;
   const iv = (d - c.pl.last) / DAY; let b = 1; while (b < ZH_INT.length - 1 && ZH_INT[b + 1] <= iv) b++; return b;
 }
-const zhTomorrow = () => { const d = new Date(); d.setHours(24, 0, 0, 0); return d.getTime(); };
+const zhDayStart = (n = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d.getTime(); };
+const zhTomorrow = () => zhDayStart(1);
+// Due cards roll over once a day at local midnight (so nothing trickles in during the day)
+const zhIsDue = (c, end = zhTomorrow()) => { const d = zhDue(c); return d !== null && d < end; };
+function zhMidnightTick() {
+  clearTimeout(ZH.midT);
+  ZH.midT = setTimeout(() => { zhOnDayChange(); zhMidnightTick(); }, Math.max(1000, zhTomorrow() - Date.now() + 250));
+}
+function zhOnDayChange() {
+  if (typeof today !== 'function') return;
+  const d = today();
+  if (ZH.day === d) return;
+  ZH.day = d;
+  const r = typeof parseRoute === 'function' ? parseRoute() : null;
+  if (r && r.name === 'zh' && (!r.sub || r.sub === 'stats')) { const y = scrollY; viewZh(r); window.scrollTo(0, y); }
+}
 function zhDay() { const d = zhP().days, k = today(); return d[k] = d[k] || { rev: 0, ok: 0, nw: 0, lrn: 0 }; }
 // level 0 don't know, 1 hard, 2 good, 3 easy; `again` = second showing in the same set (does not raise the box).
 // A card only becomes learned after right answers on two different days (a Pleco review on an earlier day counts as
 // one): until then it stops just below the line and comes back tomorrow, so one sitting cannot "learn" a word.
 function zhRate(c, lvl, again) {
-  const z = zhP(), now = Date.now(), day = today(), at = zhLearnAt();
-  const wasLearned = zhLearned(c), isNew = !zhRec(c) && !(c.pl && c.pl.n), due0 = zhDue(c), wasDue = due0 !== null && due0 <= now;
+  const z = zhP(), now = Date.now(), day = today(), at = zhLearnAt(), tom = zhTomorrow();
+  const wasLearned = zhLearned(c), isNew = !zhRec(c) && !(c.pl && c.pl.n), due0 = zhDue(c), wasDue = due0 !== null && due0 < tom;
   const r = Object.assign({ b: zhStartBox(c), n: 0, ok: 0, bad: 0, h: '' }, z.cards[c.id]); delete r.u;
   let sc = zhNewScore(zhScore(c), lvl, wasLearned);
   if (lvl >= 2 && r.ld !== day) { r.dd = (r.dd || 0) + 1; r.ld = day; }
@@ -329,12 +345,12 @@ function zhRate(c, lvl, again) {
   r.sc = sc; r.v = 2;
   if (lvl === 0) { r.b = 1; r.due = now; }
   else if (lvl === 1) {
-    if (wasLearned) { r.b = Math.max(2, (r.b || 2) - 1); r.due = now + Math.max(1, Math.round(ZH_INT[r.b] * 0.8)) * DAY; }
-    else { r.b = Math.max(1, Math.min(r.b, 2)); r.due = now + 0.5 * DAY; }
+    if (wasLearned) { r.b = Math.max(2, (r.b || 2) - 1); r.due = zhDayStart(Math.max(1, Math.round(ZH_INT[r.b] * 0.8))); }
+    else { r.b = Math.max(1, Math.min(r.b, 2)); r.due = tom; }
   }
-  else if (again) { r.b = Math.max(1, Math.min(r.b, 2)); r.due = now + DAY; }
-  else { r.b = Math.min(ZH_INT.length - 1, Math.max(1, r.b) + (lvl === 3 ? 2 : 1)); r.due = now + ZH_INT[r.b] * DAY; }
-  if (r.cap) r.due = Math.min(r.due, zhTomorrow());
+  else if (again) { r.b = Math.max(1, Math.min(r.b, 2)); r.due = tom; }
+  else { r.b = Math.min(ZH_INT.length - 1, Math.max(1, r.b) + (lvl === 3 ? 2 : 1)); r.due = zhDayStart(Math.max(1, Math.round(ZH_INT[r.b]))); }
+  if (r.cap) r.due = Math.min(r.due, tom);
   r.n++; if (lvl >= 2) r.ok = (r.ok || 0) + 1; else r.bad = (r.bad || 0) + 1;
   r.h = ((r.h || '') + (lvl >= 2 ? '1' : '0')).slice(-8); r.t = now;
   z.cards[c.id] = zhCompactRec(r);
@@ -369,7 +385,7 @@ function zhMatches(c, o, gc) {
   if (sel.length && !sel.some(p => zhCatsOf(c).some(x => x === p || x.startsWith(p + '/')))) return false;
   const f = o.filter || 'all';
   if (f === 'weak') { const w = zhWeak(c); return w !== null && w >= (o.weakMin == null ? ZH_WEAK : o.weakMin); }
-  if (f === 'due') { const d = zhDue(c); return d !== null && d <= Date.now(); }
+  if (f === 'due') return zhIsDue(c);
   if (f === 'new') return zhWeak(c) === null;
   if (f === 'learning') return !zhLearned(c);
   if (f === 'learned') return zhLearned(c);
@@ -413,14 +429,14 @@ const zhInCats = (c, sel = UI.zhCats || []) => !sel.length || sel.some(p => zhCa
    words of the day mixed in (one after every five reviews) in deck order: Level 1 Set 01 before Set 02 and so on.
    Uses the ticked categories, if any. */
 function zhToday() {
-  const now = Date.now(), D = zhP().days[today()] || {};
+  const end = zhTomorrow(), D = zhP().days[today()] || {};
   const order = new Map(ZH.cards.map((c, i) => [c.id, i])), firstCat = c => zhCatsOf(c)[0];
   const due = [];
   for (const c of ZH.cards) {
     if (!zhInCats(c)) continue;
-    const d = zhDue(c); if (d === null || d > now) continue;
+    const d = zhDue(c); if (d === null || d >= end) continue;
     const r = zhRec(c), iv = r ? Math.max(0.5, ZH_INT[r.b || 1] || 1) : Math.max(1, (zhPlecoDue(c) - c.pl.last) / DAY);
-    due.push([c, (now - d) / DAY / iv]);
+    due.push([c, (end - d) / DAY / iv]);
   }
   due.sort((a, b) => b[1] - a[1]);
   const doneRev = D.dueRev != null ? D.dueRev : Math.max(0, (D.rev || 0) - (D.nw || 0));
@@ -785,13 +801,13 @@ function zhBars(rows, unit, label) {
   </figure>`;
 }
 function zhStatsData() {
-  const z = zhP(), now = Date.now(), at = zhLearnAt(), cats = new Map();
+  const z = zhP(), now = Date.now(), end = zhTomorrow(), at = zhLearnAt(), cats = new Map();
   const T = { cards: 0, learned: 0, here: 0, pleco: 0, right: 0, all: 0, due: 0 }, hard = [];
   const add = (key, c, x) => { let o = cats.get(key); if (!o) cats.set(key, o = { cards: 0, learned: 0, here: 0, pleco: 0, right: 0, all: 0, due: 0 }); for (const k in x) o[k] += x[k]; };
   for (const c of ZH.cards) {
     const r = zhRec(c), pl = c.pl || {}, d = zhDue(c);
     const x = { cards: 1, learned: zhScore(c) >= at ? 1 : 0, here: r ? r.n || 0 : 0, pleco: pl.n || 0,
-      right: (r ? r.ok || 0 : 0) + (pl.ok || 0), all: (r ? (r.ok || 0) + (r.bad || 0) : 0) + (pl.ok || 0) + (pl.bad || 0), due: d !== null && d <= now ? 1 : 0 };
+      right: (r ? r.ok || 0 : 0) + (pl.ok || 0), all: (r ? (r.ok || 0) + (r.bad || 0) : 0) + (pl.ok || 0) + (pl.bad || 0), due: d !== null && d < end ? 1 : 0 };
     for (const k in x) T[k] += x[k];
     const paths = new Set();
     zhCatsOf(c).forEach(cat => { const p = cat.split('/'); for (let i = 1; i <= p.length; i++) paths.add(p.slice(0, i).join('/')); });
@@ -812,8 +828,13 @@ function zhStatsPage() {
   const revRows = d30.map(({ key, d }) => ({ label: fmt(key), v: d.rev || 0, now: key === today() }));
   const lrnRows = d30.map(({ key, d }) => ({ label: fmt(key), v: d.lrn || 0, now: key === today() }));
   // reviews coming up: cards whose review date falls on each of the next 14 days
-  const ahead = Array.from({ length: 14 }, (_, k) => ({ start: new Date(new Date().setHours(0, 0, 0, 0) + (k + 1) * DAY).getTime(), v: 0 }));
-  for (const c of ZH.cards) { const d = zhDue(c); if (d === null) continue; const k = Math.floor((d - ahead[0].start) / DAY); if (k >= 0 && k < 14) ahead[k].v++; }
+  const ahead = Array.from({ length: 14 }, (_, k) => ({ start: zhDayStart(k + 1), end: zhDayStart(k + 2), v: 0 }));
+  for (const c of ZH.cards) {
+    const d = zhDue(c); if (d === null || d < ahead[0].start || d >= ahead[13].end) continue;
+    let k = Math.min(13, Math.max(0, Math.floor((d - ahead[0].start) / DAY)));
+    if (d >= ahead[k].end) k++; else if (d < ahead[k].start) k--;
+    if (k >= 0 && k < 14) ahead[k].v++;
+  }
   const aheadRows = ahead.map(a => ({ label: new Date(a.start).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }), short: new Date(a.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), v: a.v }));
   const rev30 = revRows.reduce((n, r) => n + r.v, 0);
   const tile = (n, l, sub) => `<div class="zh-tile"><div class="zh-tile-n">${n}</div><div class="small muted">${l}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`;
@@ -832,12 +853,12 @@ function zhStatsPage() {
       ${tile(pct(T.right, T.all), 'right', `${T.right} of ${T.all} answers`)}
       ${tile(T.learned, 'learned', `of ${T.cards} cards (${pct(T.learned, T.cards)})`)}
       ${tile(streak, streak === 1 ? 'day in a row' : 'days in a row', `${rev30} reviews in 30 days`)}
-      ${tile(T.due, 'due now', '')}
+      ${tile(T.due, 'due today', '')}
     </div>
     <div class="zh-grid" style="margin-top:16px">
       <div class="card"><h3 style="margin-top:0">Reviews per day</h3><p class="small muted" style="margin-top:-6px">last 30 days, in StudyHub</p>${zhBars(revRows, 'reviews', 'Reviews per day, last 30 days')}</div>
       <div class="card"><h3 style="margin-top:0">Words learned per day</h3><p class="small muted" style="margin-top:-6px">last 30 days</p>${zhBars(lrnRows, 'learned', 'Words learned per day, last 30 days')}</div>
-      <div class="card"><h3 style="margin-top:0">Coming up</h3><p class="small muted" style="margin-top:-6px">reviews due on each of the next 14 days (${T.due} due now)</p>${zhBars(aheadRows, 'due', 'Reviews due on each of the next 14 days')}</div>
+      <div class="card"><h3 style="margin-top:0">Coming up</h3><p class="small muted" style="margin-top:-6px">reviews due on each of the next 14 days (${T.due} due today)</p>${zhBars(aheadRows, 'due', 'Reviews due on each of the next 14 days')}</div>
     </div>
     <div class="card" style="margin-top:16px"><h3 style="margin-top:0">By category</h3>
       <div class="zh-srow zh-shead small muted"><span>Category</span><span>Cards</span><span>Learned</span><span>Repetitions</span><span>Right</span><span>Due</span></div>
@@ -922,9 +943,9 @@ function viewZh(r) {
   });
 }
 function zhStats() {
-  const z = zhP(), now = Date.now(), gc = zhGroupChars();
+  const z = zhP(), end = zhTomorrow(), gc = zhGroupChars();
   let weak = 0, rev = 0, due = 0, fl = 0, learned = 0;
-  ZH.cards.forEach(c => { const w = zhWeak(c), r = zhRec(c), d = zhDue(c); if (w !== null && w >= ZH_WEAK) weak++; if (r) rev++; if (d !== null && d <= now) due++; if (zhFlagged(c, gc)) fl++; if (zhLearned(c)) learned++; });
+  ZH.cards.forEach(c => { const w = zhWeak(c), r = zhRec(c), d = zhDue(c); if (w !== null && w >= ZH_WEAK) weak++; if (r) rev++; if (d !== null && d < end) due++; if (zhFlagged(c, gc)) fl++; if (zhLearned(c)) learned++; });
   return { total: ZH.cards.length, weak, rev, due, fl, learned, groups: zhLive(z.groups).length };
 }
 // Pleco categories nest with "/" (HSK 3.0 (2026)/Level 4/Set 27): shown as folders. Ticking a folder includes everything in it.
@@ -1326,10 +1347,10 @@ ${big ? 'The glossary must list every word in the text that is NOT in my "Words 
 }
 // cards coming up (today's set, then the ones due within a week) that have no example where you know every other word
 function zhExNeed(n) {
-  const now = Date.now(), seen = new Set(), out = [];
+  const cut = zhDayStart(8), seen = new Set(), out = [];
   const add = c => { if (!seen.has(c.id) && out.length < n) { seen.add(c.id); const b = zhBestExample(c); if (!b || b.unk.length) out.push(c); } };
   zhToday().cards.forEach(add);
-  ZH.cards.map(c => [c, zhDue(c)]).filter(([, d]) => d !== null && d < now + 7 * DAY).sort((a, b) => a[1] - b[1]).forEach(([c]) => add(c));
+  ZH.cards.map(c => [c, zhDue(c)]).filter(([, d]) => d !== null && d < cut).sort((a, b) => a[1] - b[1]).forEach(([c]) => add(c));
   return out;
 }
 function zhExPrompt(n = 100) {
@@ -1551,6 +1572,7 @@ document.addEventListener('pointerout', ev => {
 });
 // on the Mac: pick up new reading texts soon after StudyHub opens, so they sync to the phone without visiting the Reader
 window.addEventListener('load', () => setTimeout(() => { if (zhServed() && !window.STUDYHUB_STATIC) { zhInit(); zhLoad(); } }, 4000));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ZH.deck) { zhOnDayChange(); zhMidnightTick(); } });
 
 /* ---------- styles ---------- */
 (() => {

@@ -176,6 +176,7 @@ function deSetDeck(deck) {
   DE.forms = F; DE.formsExact = FE; DE.known = null;
 }
 function deInit() {
+  if (typeof today === 'function') { DE.day = today(); deMidnightTick(); }
   if (DE.deck) return;
   if (window.speechSynthesis && window.speechSynthesis.getVoices) window.speechSynthesis.getVoices();
   if (deCompactAll()) saveP();
@@ -310,13 +311,28 @@ const deNewScore = (sc, lvl, wasLearned) => lvl === 0 ? Math.max(0, Math.min(Mat
 // a review record, or null (an undone first rating leaves { n: 0 }; "I know these" leaves { known })
 function deRec(c) { const r = deP().cards[c.id]; return r && (r.n || r.lk || r.known) ? r : null; }
 function deDue(c) { const r = deRec(c); return r ? (r.due || 0) : null; }      // null = new
-const deTomorrow = () => { const d = new Date(); d.setHours(24, 0, 0, 0); return d.getTime(); };
+const deDayStart = (n = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + n); return d.getTime(); };
+const deTomorrow = () => deDayStart(1);
+// Due cards roll over once a day at local midnight (so nothing trickles in during the day)
+const deIsDue = (c, end = deTomorrow()) => { const d = deDue(c); return d !== null && d < end; };
+function deMidnightTick() {
+  clearTimeout(DE.midT);
+  DE.midT = setTimeout(() => { deOnDayChange(); deMidnightTick(); }, Math.max(1000, deTomorrow() - Date.now() + 250));
+}
+function deOnDayChange() {
+  if (typeof today !== 'function') return;
+  const d = today();
+  if (DE.day === d) return;
+  DE.day = d;
+  const r = typeof parseRoute === 'function' ? parseRoute() : null;
+  if (r && r.name === 'de' && (!r.sub || r.sub === 'stats')) { const y = scrollY; viewDe(r); window.scrollTo(0, y); }
+}
 function deDay() { const d = deP().days, k = today(); return d[k] = d[k] || { rev: 0, ok: 0, nw: 0, lrn: 0 }; }
 // 0 don't know, 1 hard, 2 good, 3 easy. Learned only after right answers on two different days.
 function deRate(c, lvl, again) {
-  const z = deP(), now = Date.now(), day = today(), at = deLearnAt();
+  const z = deP(), now = Date.now(), day = today(), at = deLearnAt(), tom = deTomorrow();
   const wasLearned = deLearned(c), isNew = !deRec(c) || (z.cards[c.id] && z.cards[c.id].known && !z.cards[c.id].n);
-  const due0 = deDue(c), wasDue = due0 !== null && due0 <= now;
+  const due0 = deDue(c), wasDue = due0 !== null && due0 < tom;
   const r = Object.assign({ b: 0, n: 0, ok: 0, bad: 0, h: '' }, z.cards[c.id]); delete r.u;
   if (lvl < 2) delete r.known;
   let sc = deNewScore(deScore(c), lvl, wasLearned);
@@ -326,12 +342,12 @@ function deRate(c, lvl, again) {
   r.sc = sc;
   if (lvl === 0) { r.b = 1; r.due = now; }
   else if (lvl === 1) {
-    if (wasLearned) { r.b = Math.max(2, (r.b || 2) - 1); r.due = now + Math.max(1, Math.round(DE_INT[r.b] * 0.8)) * DAY; }
-    else { r.b = Math.max(1, Math.min(r.b, 2)); r.due = now + 0.5 * DAY; }
+    if (wasLearned) { r.b = Math.max(2, (r.b || 2) - 1); r.due = deDayStart(Math.max(1, Math.round(DE_INT[r.b] * 0.8))); }
+    else { r.b = Math.max(1, Math.min(r.b, 2)); r.due = tom; }
   }
-  else if (again) { r.b = Math.max(1, Math.min(r.b, 2)); r.due = now + DAY; }
-  else { r.b = Math.min(DE_INT.length - 1, Math.max(1, r.b) + (lvl === 3 ? 2 : 1)); r.due = now + DE_INT[r.b] * DAY; }
-  if (r.cap) r.due = Math.min(r.due, deTomorrow());
+  else if (again) { r.b = Math.max(1, Math.min(r.b, 2)); r.due = tom; }
+  else { r.b = Math.min(DE_INT.length - 1, Math.max(1, r.b) + (lvl === 3 ? 2 : 1)); r.due = deDayStart(Math.max(1, Math.round(DE_INT[r.b]))); }
+  if (r.cap) r.due = Math.min(r.due, tom);
   r.n++; if (lvl >= 2) r.ok = (r.ok || 0) + 1; else r.bad = (r.bad || 0) + 1;
   r.h = ((r.h || '') + (lvl >= 2 ? '1' : '0')).slice(-8); r.t = now;
   z.cards[c.id] = deCompactRec(r);
@@ -341,7 +357,7 @@ function deRate(c, lvl, again) {
 // "I know these": cards never reviewed get learned, with a check-up review spread over the next six weeks
 function deMarkKnown(cards) {
   const z = deP(), now = Date.now(), at = deLearnAt(); let n = 0;
-  cards.forEach(c => { if (deRec(c)) return; z.cards[c.id] = { b: 4, n: 0, sc: at, known: 1, due: now + (7 + Math.random() * 35) * DAY, t: now }; n++; });
+  cards.forEach(c => { if (deRec(c)) return; z.cards[c.id] = { b: 4, n: 0, sc: at, known: 1, due: deDayStart(7 + Math.floor(Math.random() * 36)), t: now }; n++; });
   if (n) saveP();
   return n;
 }
@@ -368,7 +384,7 @@ function deMatches(c, o) {
   if (o.plurals && !deHasPlural(c)) return false;
   const f = o.filter || 'all';
   if (f === 'weak') { const w = deWeak(c); return w !== null && w >= (o.weakMin == null ? DE_WEAK : o.weakMin); }
-  if (f === 'due') { const d = deDue(c); return d !== null && d <= Date.now(); }
+  if (f === 'due') return deIsDue(c);
   if (f === 'new') return !deRec(c);
   if (f === 'learning') return !deLearned(c);
   if (f === 'learned') return deLearned(c);
@@ -410,14 +426,14 @@ const deMaxRev = () => Math.max(10, Math.min(1000, Math.round(+UI.deMaxRev || 15
 // Today: due reviews (most overdue for their interval first) up to the daily maximum, with the day's new words mixed in
 // (one after every five reviews) in deck order: A1 Set 01 before Set 02 and so on. Uses the ticked categories, if any.
 function deToday() {
-  const now = Date.now(), D = deP().days[today()] || {};
+  const end = deTomorrow(), D = deP().days[today()] || {};
   const order = new Map(DE.cards.map((c, i) => [c.id, i])), firstCat = c => deCatsOf(c)[1] || deCatsOf(c)[0];
   const due = [];
   for (const c of DE.cards) {
     if (!deInCats(c)) continue;
-    const d = deDue(c); if (d === null || d > now) continue;
+    const d = deDue(c); if (d === null || d >= end) continue;
     const r = deRec(c), iv = Math.max(0.5, DE_INT[r.b || 1] || 1);
-    due.push([c, (now - d) / DAY / iv]);
+    due.push([c, (end - d) / DAY / iv]);
   }
   due.sort((a, b) => b[1] - a[1]);
   const doneRev = D.dueRev != null ? D.dueRev : Math.max(0, (D.rev || 0) - (D.nw || 0));
@@ -710,12 +726,12 @@ function deCardSheet(id) {
 
 /* ---------- statistics ---------- */
 function deStatsData() {
-  const z = deP(), now = Date.now(), at = deLearnAt(), cats = new Map();
+  const z = deP(), now = Date.now(), end = deTomorrow(), at = deLearnAt(), cats = new Map();
   const T = { cards: 0, learned: 0, here: 0, right: 0, all: 0, due: 0 }, hard = [];
   const add = (key, x) => { let o = cats.get(key); if (!o) cats.set(key, o = { cards: 0, learned: 0, here: 0, right: 0, all: 0, due: 0 }); for (const k in x) o[k] += x[k]; };
   for (const c of DE.cards) {
     const r = deRec(c), d = deDue(c);
-    const x = { cards: 1, learned: deScore(c) >= at ? 1 : 0, here: r ? r.n || 0 : 0, right: r ? r.ok || 0 : 0, all: r ? (r.ok || 0) + (r.bad || 0) : 0, due: d !== null && d <= now ? 1 : 0 };
+    const x = { cards: 1, learned: deScore(c) >= at ? 1 : 0, here: r ? r.n || 0 : 0, right: r ? r.ok || 0 : 0, all: r ? (r.ok || 0) + (r.bad || 0) : 0, due: d !== null && d < end ? 1 : 0 };
     for (const k in x) T[k] += x[k];
     const paths = new Set();
     deCatsOf(c).forEach(cat => { const p = cat.split('/'); for (let i = 1; i <= p.length; i++) paths.add(p.slice(0, i).join('/')); });
@@ -734,8 +750,13 @@ function deStatsPage() {
   const d30 = days(30), fmt = key => new Date(key + 'T12:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   const revRows = d30.map(({ key, d }) => ({ label: fmt(key), v: d.rev || 0, now: key === today() }));
   const lrnRows = d30.map(({ key, d }) => ({ label: fmt(key), v: d.lrn || 0, now: key === today() }));
-  const ahead = Array.from({ length: 14 }, (_, k) => ({ start: new Date(new Date().setHours(0, 0, 0, 0) + (k + 1) * DAY).getTime(), v: 0 }));
-  for (const c of DE.cards) { const d = deDue(c); if (d === null) continue; const k = Math.floor((d - ahead[0].start) / DAY); if (k >= 0 && k < 14) ahead[k].v++; }
+  const ahead = Array.from({ length: 14 }, (_, k) => ({ start: deDayStart(k + 1), end: deDayStart(k + 2), v: 0 }));
+  for (const c of DE.cards) {
+    const d = deDue(c); if (d === null || d < ahead[0].start || d >= ahead[13].end) continue;
+    let k = Math.min(13, Math.max(0, Math.floor((d - ahead[0].start) / DAY)));
+    if (d >= ahead[k].end) k++; else if (d < ahead[k].start) k--;
+    if (k >= 0 && k < 14) ahead[k].v++;
+  }
   const aheadRows = ahead.map(a => ({ label: new Date(a.start).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }), short: new Date(a.start).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), v: a.v }));
   const rev30 = revRows.reduce((n, r) => n + r.v, 0);
   const tile = (n, l, sub) => `<div class="zh-tile"><div class="zh-tile-n">${n}</div><div class="small muted">${l}</div>${sub ? `<div class="small muted">${sub}</div>` : ''}</div>`;
@@ -752,12 +773,12 @@ function deStatsPage() {
       ${tile(pct(T.right, T.all), 'right', `${T.right} of ${T.all} answers`)}
       ${tile(T.learned, 'learned', `of ${T.cards} cards (${pct(T.learned, T.cards)})`)}
       ${tile(streak, streak === 1 ? 'day in a row' : 'days in a row', `${rev30} reviews in 30 days`)}
-      ${tile(T.due, 'due now', '')}
+      ${tile(T.due, 'due today', '')}
     </div>
     <div class="zh-grid" style="margin-top:16px">
       <div class="card"><h3 style="margin-top:0">Reviews per day</h3><p class="small muted" style="margin-top:-6px">last 30 days</p>${zhBars(revRows, 'reviews', 'Reviews per day, last 30 days')}</div>
       <div class="card"><h3 style="margin-top:0">Words learned per day</h3><p class="small muted" style="margin-top:-6px">last 30 days</p>${zhBars(lrnRows, 'learned', 'Words learned per day, last 30 days')}</div>
-      <div class="card"><h3 style="margin-top:0">Coming up</h3><p class="small muted" style="margin-top:-6px">reviews due on each of the next 14 days (${T.due} due now)</p>${zhBars(aheadRows, 'due', 'Reviews due on each of the next 14 days')}</div>
+      <div class="card"><h3 style="margin-top:0">Coming up</h3><p class="small muted" style="margin-top:-6px">reviews due on each of the next 14 days (${T.due} due today)</p>${zhBars(aheadRows, 'due', 'Reviews due on each of the next 14 days')}</div>
     </div>
     <div class="card" style="margin-top:16px"><h3 style="margin-top:0">By level and set</h3>
       <div class="zh-srow zh-shead small muted"><span>Category</span><span>Cards</span><span>Learned</span><span>Repetitions</span><span>Right</span><span>Due</span></div>
@@ -769,8 +790,8 @@ function deStatsPage() {
 
 /* ---------- home ---------- */
 function deStats() {
-  const now = Date.now(); let weak = 0, rev = 0, due = 0, fl = 0, learned = 0;
-  DE.cards.forEach(c => { const w = deWeak(c), r = deRec(c), d = deDue(c); if (w !== null && w >= DE_WEAK) weak++; if (r) rev++; if (d !== null && d <= now) due++; if (deFlagged(c)) fl++; if (deLearned(c)) learned++; });
+  const end = deTomorrow(); let weak = 0, rev = 0, due = 0, fl = 0, learned = 0;
+  DE.cards.forEach(c => { const w = deWeak(c), r = deRec(c), d = deDue(c); if (w !== null && w >= DE_WEAK) weak++; if (r) rev++; if (d !== null && d < end) due++; if (deFlagged(c)) fl++; if (deLearned(c)) learned++; });
   return { total: DE.cards.length, weak, rev, due, fl, learned };
 }
 // categories nest with "/" (Goethe/B1/Set 07): folders; ticking a folder includes everything in it
@@ -1225,6 +1246,7 @@ document.addEventListener('pointerout', ev => {
   if (rel !== el) langHoverHide();
 });
 window.addEventListener('load', () => setTimeout(() => { if (deServed() && !window.STUDYHUB_STATIC && typeof P !== 'undefined') { deInit(); deLoad(); } }, 4500));
+document.addEventListener('visibilitychange', () => { if (!document.hidden && DE.deck) { deOnDayChange(); deMidnightTick(); } });
 
 /* ---------- styles (on top of zh.js's) ---------- */
 (() => {

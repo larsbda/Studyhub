@@ -390,8 +390,9 @@ body.top-hidden .sl-frame{height:calc(100vh - 272px)}body.top-hidden .sl-list{ma
 .pdfjs .pg{position:relative;margin:0 auto 8px;width:calc(100% - 16px);background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.4)}
 .pdfjs canvas{display:block;width:100%;height:auto}
 .pdfjs .pgno{position:absolute;right:6px;bottom:3px;font-size:11px;color:#94a3b8;z-index:4;pointer-events:none}
+.pdfjs,.pdfjs .pg,.pdfjs .pgno,.pdfjs .textLayer{-webkit-user-select:none;user-select:none}
 .pdfjs .textLayer{position:absolute;inset:0;overflow:hidden;line-height:1;text-align:initial;-webkit-text-size-adjust:none;text-size-adjust:none;forced-color-adjust:none;transform-origin:0 0;z-index:2}
-.pdfjs .textLayer :is(span,br){color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0% 0%}
+.pdfjs .textLayer :is(span,br){color:transparent;position:absolute;white-space:pre;cursor:text;transform-origin:0% 0%;-webkit-user-select:text;user-select:text}
 .pdfjs .textLayer span.markedContent{top:0;height:0}
 .pdfjs .textLayer ::selection{background:rgba(37,99,235,.35)}
 .pdfjs .pdflink{position:absolute;z-index:3;border-radius:2px}.pdfjs .pdflink:hover{background:rgba(37,99,235,.15);outline:1px solid rgba(37,99,235,.5)}
@@ -4388,7 +4389,7 @@ async function renderPdfPage(doc, d) {
 async function pdfLayers(doc, page, d) {
   if (d.dataset.tl) return; d.dataset.tl = '1';
   const base = page.getViewport({ scale: 1 }); d.dataset.bw = base.width;
-  const sc = (d.clientWidth || base.width) / base.width; d.style.setProperty('--scale-factor', sc);
+  const sc = (d.clientWidth || d._hintW || base.width) / base.width; d.style.setProperty('--scale-factor', sc);
   const tl = document.createElement('div'); tl.className = 'textLayer'; d.appendChild(tl);
   try { await window.pdfjsLib.renderTextLayer({ textContentSource: page.streamTextContent(), container: tl, viewport: page.getViewport({ scale: sc }), textDivs: [] }).promise; } catch (e) { /* no text layer: the page still shows */ }
   try {
@@ -4642,6 +4643,9 @@ function attachPdfZoom(box, opts) {
     box.style.setProperty('--pz', curZ);
     box.classList.toggle('zoomed', curZ > 1.001);
     opts.setLabel(curZ);
+    const pages = getPages();
+    const firstPg = pages && pages.firstElementChild;
+    if (firstPg && firstPg.clientWidth > 10) applyScaleVars(firstPg.clientWidth);
   };
 
   box.addEventListener('wheel', e => {
@@ -7875,6 +7879,9 @@ async function texSwapPdfJs(oldBox, src, prevTop, prevLeft, gen) {
     oldBox._pdfDoc = doc;
     const oldWrap = oldBox.querySelector('.pdf-pages');
     if (oldWrap) oldWrap.replaceWith(wrap); else { oldBox.innerHTML = ''; oldBox.appendChild(wrap); }
+    wrap.querySelectorAll('.pg[data-bw]').forEach(d => {
+      if (d.clientWidth > 10 && +d.dataset.bw > 0) d.style.setProperty('--scale-factor', d.clientWidth / +d.dataset.bw);
+    });
     oldBox.scrollTop = prevTop;
     oldBox.scrollLeft = prevLeft;
     const q = makePdfQueue(oldBox, d => renderPdfPage(doc, d));
@@ -8278,6 +8285,9 @@ const TEX_SKIP_ARG_CMDS = new Set([
   'vspace', 'hspace', 'vskip', 'hskip', 'setlength', 'addtolength', 'setcounter', 'renewcommand', 'newcommand',
   'chead', 'cfoot', 'lhead', 'rhead', 'lfoot', 'rfoot', 'fancypagestyle', 'hypersetup', 'definecolor'
 ]);
+const TEX_MATH_OPS = new Set([
+  'max', 'min', 'exp', 'ln', 'log', 'sin', 'cos', 'tan', 'lim', 'inf', 'sup', 'arg', 'det', 'dim', 'ker', 'gcd', 'deg', 'Pr'
+]);
 const TEX_LIGATURES = { '\ufb00': 'ff', '\ufb01': 'fi', '\ufb02': 'fl', '\ufb03': 'ffi', '\ufb04': 'ffl', '\u2013': '-', '\u2014': '-', '\u2212': '-', '\u00a0': ' ', '\u2018': "'", '\u2019': "'", '\u201c': '"', '\u201d': '"' };
 function texNormChar(ch) { return TEX_LIGATURES[ch] || ch; }
 function texNormQuery(s) {
@@ -8306,16 +8316,16 @@ function texBuildTextIndex(src) {
   if (TEX._idxSrc === src && TEX._idx) return TEX._idx;
   const docStart = src.indexOf('\\begin{document}');
   let i = docStart >= 0 ? docStart + '\\begin{document}'.length : 0;
-  const normChars = [], normMap = [], alnumChars = [], alnumMap = [];
+  const normChars = [], normMap = [], normToAlnum = [], alnumChars = [], alnumMap = [];
   let prevSpace = true;
   const pushChar = (ch, rawIdx) => {
     const mapped = texNormChar(ch);
     for (const c of mapped) {
       if (/\s/.test(c)) {
-        if (!prevSpace) { normChars.push(' '); normMap.push(rawIdx); prevSpace = true; }
+        if (!prevSpace) { normChars.push(' '); normMap.push(rawIdx); normToAlnum.push(alnumChars.length); prevSpace = true; }
       } else {
         const lc = c.toLowerCase();
-        normChars.push(lc); normMap.push(rawIdx); prevSpace = false;
+        normChars.push(lc); normMap.push(rawIdx); normToAlnum.push(alnumChars.length); prevSpace = false;
         if (/[a-z0-9]/.test(lc)) { alnumChars.push(lc); alnumMap.push(rawIdx); }
       }
     }
@@ -8333,7 +8343,7 @@ function texBuildTextIndex(src) {
       if (!/[A-Za-z]/.test(next)) {
         if (next === ',' || next === ' ' || next === ';' || next === ':' || next === '!' || next === '\\') pushChar(' ', i);
         else if (next === '"' || next === "'" || next === '`' || next === '^' || next === '~') { /* accent macro: let following letter emit */ }
-        else if ('%&_$#{}'.includes(next)) pushChar(next, i);
+        else if ('%&_$#{}'.includes(next)) pushChar(next, i + 1);
         i += 2;
         continue;
       }
@@ -8356,6 +8366,21 @@ function texBuildTextIndex(src) {
           }
         }
         pushChar(' ', i);
+        i = j;
+        continue;
+      }
+      if (cmd === 'vskip' || cmd === 'hskip') {
+        j = skipWs(j);
+        const dm = /^[+-]?\d*(?:\.\d+)?\s*(?:pt|pc|in|bp|cm|mm|dd|cc|sp|em|ex)\b/i.exec(src.slice(j, j + 24));
+        if (dm) j += dm[0].length;
+        pushChar(' ', i);
+        i = j;
+        continue;
+      }
+      if (TEX_MATH_OPS.has(cmd)) {
+        pushChar(' ', i);
+        for (let k = 0; k < cmd.length; k++) pushChar(cmd[k], k === 0 ? i : i + 1 + k);
+        pushChar(' ', j);
         i = j;
         continue;
       }
@@ -8415,81 +8440,146 @@ function texBuildTextIndex(src) {
     pushChar(c, i);
     i++;
   }
+  const bibPos = src.indexOf('\\bibliography{', Math.max(0, docStart));
   TEX._idxSrc = src;
   TEX._idx = {
     docStart: Math.max(0, docStart),
     docLen: Math.max(1, src.length - Math.max(0, docStart)),
+    bibPos,
     norm: normChars.join(''),
     normMap,
+    normToAlnum,
     alnum: alnumChars.join(''),
     alnumMap
   };
   return TEX._idx;
 }
-function texFindInIndex(idx, query, pageFrac, ctxAlnum) {
-  const pickBest = (hits, matchLen, mapArr) => {
-    if (!hits.length) return null;
-    const targetRaw = idx.docStart + pageFrac * idx.docLen;
-    let best = hits[0], bestScore = Infinity;
-    for (const pos of hits) {
-      const rawStart = mapArr[pos];
-      let score = Math.abs(rawStart - targetRaw) / idx.docLen;
-      if (ctxAlnum && ctxAlnum.length >= 8) {
-        const winStart = Math.max(0, pos - 90), winEnd = Math.min(idx.alnum.length, pos + matchLen + 90);
-        if (mapArr === idx.alnumMap) {
-          const around = idx.alnum.slice(winStart, winEnd);
-          if (around.includes(ctxAlnum)) score -= 2;
-        }
-      }
-      if (score < bestScore) { bestScore = score; best = pos; }
-    }
-    const rawStart = mapArr[best];
-    const rawEnd = mapArr[Math.min(mapArr.length - 1, best + matchLen - 1)] + 1;
-    return { rawStart, rawEnd };
+function texFindInIndex(idx, query, pageFrac, ctx) {
+  const ctxObj = (ctx && typeof ctx === 'object') ? ctx : { before: '', after: String(ctx || '') };
+  const baseBefore = texToAlnum(ctxObj.before || '').slice(-96);
+  const baseAfter = texToAlnum(ctxObj.after || '').slice(0, 96);
+  const makeShingles = (s, fromEnd) => {
+    const sub = fromEnd ? s.slice(-72) : s.slice(0, 72);
+    if (sub.length < 4) return [];
+    if (sub.length < 6) return [sub];
+    const out = [];
+    for (let k = 0; k <= sub.length - 6; k += 3) out.push(sub.slice(k, k + 6));
+    if (sub.length > 6 && (sub.length - 6) % 3 !== 0) out.push(sub.slice(-6));
+    return out;
   };
-  const findAll = (hay, needle) => {
+  const makeScorer = (bStr, aStr) => {
+    const bSh = makeShingles(bStr, true);
+    const aSh = makeShingles(aStr, false);
+    const totalSh = bSh.length + aSh.length;
+    return (aStart, aEnd) => {
+      if (!bStr && !aStr) return 0;
+      const srcB = idx.alnum.slice(Math.max(0, aStart - 120), aStart);
+      const srcA = idx.alnum.slice(aEnd, Math.min(idx.alnum.length, aEnd + 120));
+      let lb = 0;
+      while (lb < 32 && lb < bStr.length && lb < srcB.length && bStr[bStr.length - 1 - lb] === srcB[srcB.length - 1 - lb]) lb++;
+      let la = 0;
+      while (la < 32 && la < aStr.length && la < srcA.length && aStr[la] === srcA[la]) la++;
+      let shHit = 0;
+      for (const sh of bSh) if (srcB.includes(sh)) shHit++;
+      for (const sh of aSh) if (srcA.includes(sh)) shHit++;
+      const shFrac = totalSh ? shHit / totalSh : 0;
+      return (lb + la) / 14 + shFrac * 6.5;
+    };
+  };
+  const baseScoreCtx = makeScorer(baseBefore, baseAfter);
+  const targetRaw = idx.docStart + Math.max(0, Math.min(1, pageFrac || 0)) * idx.docLen;
+  const pickBest = (cands, scoreFn = baseScoreCtx) => {
+    if (!cands.length) return null;
+    let best = null, bestScore = -Infinity;
+    for (const c of cands) {
+      const ctxS = scoreFn(c.aStart, c.aEnd);
+      const posPen = (Math.abs(c.rawStart - targetRaw) / idx.docLen) * 0.65;
+      const sc = (c.bonus || 0) + ctxS - posPen;
+      if (sc > bestScore) { bestScore = sc; best = { rawStart: c.rawStart, rawEnd: c.rawEnd, ctxScore: ctxS, score: sc }; }
+    }
+    return best;
+  };
+  const findAll = (hay, needle, limit = 2000) => {
     if (!needle) return [];
     const hits = [];
     let p = hay.indexOf(needle);
-    while (p !== -1 && hits.length < 40) { hits.push(p); p = hay.indexOf(needle, p + 1); }
+    while (p !== -1 && hits.length < limit) { hits.push(p); p = hay.indexOf(needle, p + 1); }
     return hits;
   };
+  const normCands = (hits, matchLen, needle) => {
+    const startAl = /^[a-z0-9]/.test(needle), endAl = /[a-z0-9]$/.test(needle);
+    return hits.map(pos => {
+      const endPos = Math.min(idx.normMap.length - 1, pos + matchLen - 1);
+      const aStart = idx.normToAlnum[pos] || 0;
+      const aEnd = Math.min(idx.alnum.length, (idx.normToAlnum[endPos] || aStart) + (/[a-z0-9]/.test(idx.norm[endPos] || '') ? 1 : 0));
+      let bonus = 0;
+      if (startAl && (pos === 0 || !/[a-z0-9]/.test(idx.norm[pos - 1]))) bonus += 0.6;
+      if (endAl && (pos + matchLen >= idx.norm.length || !/[a-z0-9]/.test(idx.norm[pos + matchLen]))) bonus += 0.6;
+      return { rawStart: idx.normMap[pos], rawEnd: idx.normMap[endPos] + 1, aStart, aEnd, bonus };
+    });
+  };
+  const alnumCands = (hits, matchLen, bonus = 0) => hits.map(pos => {
+    const endPos = Math.min(idx.alnumMap.length - 1, pos + matchLen - 1);
+    return { rawStart: idx.alnumMap[pos], rawEnd: idx.alnumMap[endPos] + 1, aStart: pos, aEnd: pos + matchLen, bonus };
+  });
+
   const qNorm = texNormQuery(query);
   const qAlnum = texToAlnum(query);
-  // 1. Try full context-aware alphanumeric match first when user marked a short word
-  if (ctxAlnum && ctxAlnum.length > qAlnum.length && qAlnum.length >= 2) {
-    const ctxHits = findAll(idx.alnum, ctxAlnum);
-    if (ctxHits.length) {
-      const subOff = ctxAlnum.indexOf(qAlnum);
-      const res = pickBest(ctxHits.map(h => h + Math.max(0, subOff)), qAlnum.length, idx.alnumMap);
-      if (res) return res;
-    }
-  }
-  // 2. Exact normalized match
+
+  // 1. Exact normalized match (using full left+right context across all occurrences)
+  let bestExact = null;
   if (qNorm.length >= 2) {
     const hits = findAll(idx.norm, qNorm);
-    if (hits.length) return pickBest(hits, qNorm.length, idx.normMap);
+    if (hits.length) bestExact = pickBest(normCands(hits, qNorm.length, qNorm));
   }
-  // 3. Exact alphanumeric match (handles PDF line-wrap hyphens, spacing quirks, {,} thousands separators)
-  if (qAlnum.length >= 3) {
+  // 2. Exact alphanumeric match (handles PDF line-wrap hyphens, spacing quirks, small-caps, {,} separators)
+  if (qAlnum.length >= 3 && (!bestExact || bestExact.ctxScore < 1.2)) {
     const hits = findAll(idx.alnum, qAlnum);
-    if (hits.length) return pickBest(hits, qAlnum.length, idx.alnumMap);
+    if (hits.length) {
+      const alHit = pickBest(alnumCands(hits, qAlnum.length));
+      if (alHit && (!bestExact || alHit.ctxScore > bestExact.ctxScore + 0.5)) bestExact = alHit;
+    }
   }
-  // 4. Sliding-window word anchor fallback when selection crosses citations, equations, or columns
+  if (bestExact) return bestExact;
+
+  // 3. Sliding-window word anchor fallback when selection crosses citations, \ref, equations, or caption labels
   const words = qNorm.split(/\s+/).filter(w => w.replace(/[^a-z0-9]/g, '').length >= 2);
   for (let n = Math.min(words.length, 6); n >= 2; n--) {
+    let bestWin = null;
     for (let s = 0; s <= words.length - n; s++) {
       const chunk = words.slice(s, s + n).join('').replace(/[^a-z0-9]/g, '');
       if (chunk.length < 6) continue;
       const hits = findAll(idx.alnum, chunk);
-      if (hits.length) return pickBest(hits, chunk.length, idx.alnumMap);
+      if (!hits.length) continue;
+      const preQ = words.slice(0, s).join('').replace(/[^a-z0-9]/g, '');
+      const postQ = words.slice(s + n).join('').replace(/[^a-z0-9]/g, '');
+      const scorer = (preQ || postQ) ? makeScorer((baseBefore + preQ).slice(-96), (postQ + baseAfter).slice(0, 96)) : baseScoreCtx;
+      const cand = pickBest(alnumCands(hits, chunk.length, Math.min(1.5, chunk.length / 20)), scorer);
+      if (cand && (!bestWin || cand.score > bestWin.score)) bestWin = cand;
     }
+    if (bestWin) return bestWin;
   }
-  // 5. Fallback to longest single content word
-  const longest = words.map(w => w.replace(/[^a-z0-9]/g, '')).sort((a, b) => b.length - a.length)[0];
-  if (longest && longest.length >= 4) {
-    const hits = findAll(idx.alnum, longest);
-    if (hits.length) return pickBest(hits, longest.length, idx.alnumMap);
+
+  // 4. Content-word fallback scored with full surrounding context
+  const uniqWords = [...new Set(words.map(w => w.replace(/[^a-z0-9]/g, '')).filter(w => w.length >= 4))]
+    .sort((a, b) => b.length - a.length)
+    .slice(0, 5);
+  let bestWord = null;
+  for (const w of uniqWords) {
+    const hits = findAll(idx.alnum, w);
+    if (!hits.length) continue;
+    const cand = pickBest(alnumCands(hits, w.length, Math.min(1.2, w.length / 12)));
+    if (cand && (!bestWord || cand.score > bestWord.score)) bestWord = cand;
+  }
+  if (bestWord) {
+    // References rendered from .bib are not inline in .tex; jump to \bibliography{...} instead of a random earlier word
+    if (bestWord.ctxScore < 0.45 && idx.bibPos >= 0 && (pageFrac || 0) > 0.72) {
+      return { rawStart: idx.bibPos, rawEnd: idx.bibPos + '\\bibliography'.length };
+    }
+    return bestWord;
+  }
+  if (idx.bibPos >= 0 && (pageFrac || 0) > 0.75) {
+    return { rawStart: idx.bibPos, rawEnd: idx.bibPos + '\\bibliography'.length };
   }
   return null;
 }
@@ -8501,18 +8591,21 @@ function texClearSyncFlash() {
     TEX._syncLine = null;
   }
 }
-function texJumpFromPdf(rawText, pgEl, ctxText) {
+function texJumpFromPdf(rawText, pgEl, ctx) {
   if (!TEX.cm || !rawText || !rawText.trim()) return false;
   const src = TEX.cm.getValue();
   const idx = texBuildTextIndex(src);
   const allPgs = $$('#tex-pdf .pdfjs .pg');
   const pNum = pgEl ? (+pgEl.dataset.p || 1) : 1;
   const totalP = Math.max(1, allPgs.length);
-  const pageFrac = totalP > 1 ? (pNum - 1) / (totalP - 1) : 0;
-  const hit = texFindInIndex(idx, rawText, pageFrac, ctxText ? texToAlnum(ctxText) : '');
+  const spanFrac = (ctx && typeof ctx === 'object' && typeof ctx.spanFrac === 'number') ? ctx.spanFrac : 0.5;
+  const pageFrac = (pNum - 1 + spanFrac) / totalP;
+  const hit = texFindInIndex(idx, rawText, pageFrac, ctx);
   if (!hit) return false;
-  if ((UI.texSplit === undefined ? 0.5 : UI.texSplit) <= 0) texApplyView(0.5);
+  const wasHidden = (UI.texSplit === undefined ? 0.5 : UI.texSplit) <= 0;
+  if (wasHidden) texApplyView(0.5);
   const cm = TEX.cm;
+  if (wasHidden) cm.refresh();
   const from = cm.posFromIndex(hit.rawStart);
   const to = cm.posFromIndex(Math.max(hit.rawStart + 1, hit.rawEnd));
   texClearSyncFlash();
@@ -8532,31 +8625,89 @@ function texJumpFromPdf(rawText, pgEl, ctxText) {
   }, 1800);
   return true;
 }
-function texPdfContext(node, pgEl) {
-  if (!pgEl) return '';
-  const spans = [...pgEl.querySelectorAll('.textLayer span')];
-  const el = node && (node.nodeType === 1 ? node : node.parentElement);
-  const span = el && el.closest ? el.closest('.textLayer span') : null;
-  const i = span ? spans.indexOf(span) : -1;
-  if (i < 0) return '';
-  return spans.slice(Math.max(0, i - 3), Math.min(spans.length, i + 4)).map(s => s.textContent).join(' ');
+function texPdfSpanForPoint(container, offset, isEnd) {
+  if (!container) return null;
+  const el = container.nodeType === 1 ? container : container.parentElement;
+  if (!el) return null;
+  const direct = el.closest && el.closest('.textLayer span');
+  if (direct) return direct;
+  const tl = el.closest && el.closest('.textLayer');
+  if (!tl) return null;
+  const kids = tl.childNodes;
+  if (!kids.length) return null;
+  let k = Math.max(0, Math.min(kids.length - 1, isEnd ? offset - 1 : offset));
+  for (let step = 0; step < kids.length; step++) {
+    const idx = isEnd ? k - step : k + step;
+    if (idx < 0 || idx >= kids.length) break;
+    const node = kids[idx];
+    if (node && node.nodeType === 1 && node.tagName === 'SPAN' && node.textContent) return node;
+  }
+  return null;
+}
+function texPdfSelectionInfo(rng, fallbackPg, fallbackNode) {
+  const startSpan = rng ? texPdfSpanForPoint(rng.startContainer, rng.startOffset, false) : texPdfSpanForPoint(fallbackNode, 0, false);
+  const endSpan = rng ? (texPdfSpanForPoint(rng.endContainer, rng.endOffset, true) || startSpan) : startSpan;
+  const startPg = (startSpan && startSpan.closest('.pg')) || fallbackPg;
+  const endPg = (endSpan && endSpan.closest('.pg')) || startPg;
+  if (!startPg) return { pgEl: null, before: '', after: '', spanFrac: 0.5 };
+  const startSpans = [...startPg.querySelectorAll('.textLayer span')];
+  const si = startSpan ? startSpans.indexOf(startSpan) : -1;
+  let before = '';
+  if (si >= 0) {
+    const preSpans = startSpans.slice(Math.max(0, si - 8), si).map(s => s.textContent).join(' ');
+    let inStart = '';
+    if (rng && startSpan.contains(rng.startContainer)) {
+      try {
+        const r = document.createRange();
+        r.setStart(startSpan, 0);
+        r.setEnd(rng.startContainer, rng.startOffset);
+        inStart = r.toString();
+      } catch (e) {}
+    }
+    before = (preSpans + ' ' + inStart).slice(-220);
+  }
+  const endSpans = endPg === startPg ? startSpans : (endPg ? [...endPg.querySelectorAll('.textLayer span')] : []);
+  const ei = endSpan ? endSpans.indexOf(endSpan) : si;
+  let after = '';
+  if (ei >= 0 && endSpan) {
+    let inEnd = '';
+    if (rng && endSpan.contains(rng.endContainer)) {
+      try {
+        const r = document.createRange();
+        r.setStart(rng.endContainer, rng.endOffset);
+        r.setEnd(endSpan, endSpan.childNodes.length);
+        inEnd = r.toString();
+      } catch (e) {}
+    }
+    const postSpans = endSpans.slice(ei + 1, Math.min(endSpans.length, ei + 9)).map(s => s.textContent).join(' ');
+    after = (inEnd + ' ' + postSpans).slice(0, 220);
+  }
+  const spanFrac = startSpans.length > 1 && si >= 0 ? si / (startSpans.length - 1) : 0.5;
+  return { pgEl: startPg, before, after, spanFrac };
 }
 let texPdfSelTimer = 0;
+let texPdfMouseDown = false;
+document.addEventListener('mousedown', ev => {
+  texPdfMouseDown = !!(ev.button === 0 && TEX.cm && ev.target && ev.target.closest && ev.target.closest('#tex-pdf .pdfjs') && !ev.target.closest('.pdfzoom, .pdflink, button, a'));
+});
 document.addEventListener('mouseup', ev => {
-  const pdfBox = ev.target && ev.target.closest && ev.target.closest('#tex-pdf .pdfjs');
-  if (!pdfBox || !TEX.cm || ev.button !== 0) return;
-  if (ev.target.closest('.pdfzoom, .pdflink, button, a')) return;
+  const startedInPdf = texPdfMouseDown;
+  texPdfMouseDown = false;
+  if (!startedInPdf || !TEX.cm || ev.button !== 0) return;
+  const pdfBox = $('#tex-pdf .pdfjs');
+  if (!pdfBox) return;
+  if (ev.target && ev.target.closest && ev.target.closest('.pdfzoom, .pdflink, button, a')) return;
   clearTimeout(texPdfSelTimer);
-  const pgEl = ev.target.closest('.pg');
+  const fallbackPg = ev.target && ev.target.closest ? ev.target.closest('.pg') : null;
   texPdfSelTimer = setTimeout(() => {
     const sel = window.getSelection && window.getSelection();
     if (!sel || sel.isCollapsed || !sel.rangeCount) return;
     const rng = sel.getRangeAt(0);
-    if (!pdfBox.contains(rng.commonAncestorContainer)) return;
+    if (!pdfBox.contains(rng.startContainer) && !pdfBox.contains(rng.commonAncestorContainer)) return;
     const text = sel.toString().trim();
     if (text.length < 2) return;
-    const ctx = text.length < 28 ? texPdfContext(rng.startContainer, pgEl) : '';
-    texJumpFromPdf(text, pgEl, ctx);
+    const info = texPdfSelectionInfo(rng, fallbackPg, rng.startContainer);
+    texJumpFromPdf(text, info.pgEl, info);
   }, 40);
 });
 document.addEventListener('dblclick', ev => {
@@ -8564,12 +8715,13 @@ document.addEventListener('dblclick', ev => {
   if (!pdfBox || !TEX.cm) return;
   if (ev.target.closest('.pdfzoom, .pdflink, button, a')) return;
   clearTimeout(texPdfSelTimer);
-  const pgEl = ev.target.closest('.pg');
+  const fallbackPg = ev.target.closest('.pg');
   const sel = window.getSelection && window.getSelection();
-  const text = (sel && !sel.isCollapsed ? sel.toString().trim() : '') || (ev.target.textContent || '').trim();
+  const rng = sel && !sel.isCollapsed && sel.rangeCount && pdfBox.contains(sel.getRangeAt(0).startContainer) ? sel.getRangeAt(0) : null;
+  const text = (rng ? sel.toString().trim() : '') || (ev.target.textContent || '').trim();
   if (!text) return;
-  const ctx = texPdfContext(ev.target, pgEl);
-  texJumpFromPdf(text, pgEl, ctx);
+  const info = texPdfSelectionInfo(rng, fallbackPg, ev.target);
+  texJumpFromPdf(text, info.pgEl, info);
 });
 
 /* Toggle % line comments on current line or selection (Cmd/Ctrl+/) */
