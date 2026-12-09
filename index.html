@@ -122,17 +122,49 @@ body.no-docs .doc-only-tab{display:none!important}
 .doc-title:hover,.doc-title:focus{border-color:var(--border);background:var(--surface)}
 .doc-wrap{max-width:980px;margin:0 auto}
 .doc-wrap .tox-tinymce{border-radius:12px}
-.tex-split{display:grid;grid-template-columns:minmax(0,var(--tl,1fr)) 16px minmax(0,var(--tr,1fr));gap:0;align-items:start}
+.tex-crumbs{margin:0 0 3px;font-size:.76rem;line-height:1.25}
+.tex-head{display:flex;align-items:center;gap:6px;margin-bottom:6px;flex-wrap:nowrap;min-height:28px}
+.tex-head h2{margin:0;font-size:.98rem;font-weight:700;white-space:nowrap;flex:none}
+.tex-head #tex-status{font-size:.76rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1 1 60px}
+.tex-seg{display:inline-flex;align-items:center;background:var(--surface2);border:1px solid var(--border);border-radius:8px;padding:2px;gap:1px;flex:none}
+.tex-seg button{border:0;background:transparent;color:var(--muted);padding:2px 8px;border-radius:6px;font-size:.76rem;font-weight:600;line-height:1.2;height:22px;cursor:pointer;transition:background .12s,color .12s}
+.tex-seg button:hover{color:var(--text)}
+.tex-seg button.primary{background:var(--accent);color:#fff}
+.tex-head .tex-act{padding:3px 9px;font-size:.77rem;height:26px;min-height:26px;line-height:1.15;border-radius:7px;white-space:nowrap;flex:none}
+.tex-split{display:grid;grid-template-columns:minmax(0,var(--tl,1fr)) 14px minmax(0,var(--tr,1fr));gap:0;align-items:start}
 .tex-src{grid-column:1;min-width:0;position:relative}.tex-right{grid-column:3;min-width:0}
-.tex-handle{grid-column:2;position:sticky;top:64px;height:calc(100vh - 210px);min-height:420px;cursor:col-resize;display:flex;justify-content:center;touch-action:none;border-radius:6px}
+.tex-src.pic-drop-over .CodeMirror{outline:2px dashed var(--accent);outline-offset:-3px}
+.tex-handle{grid-column:2;position:sticky;top:64px;height:calc(100vh - 156px);min-height:420px;cursor:col-resize;display:flex;justify-content:center;touch-action:none;border-radius:6px}
 .tex-handle::before{content:"";width:4px;height:100%;border-radius:2px;background:var(--border);transition:background .15s}
 .tex-handle:hover::before,.tex-handle:focus-visible::before,body.resizing .tex-handle::before{background:var(--accent)}.tex-handle:focus{outline:none}
 .tex-split.hide-src .tex-src,.tex-split.hide-pdf .tex-right{visibility:hidden;overflow:hidden}
 body.resizing .tex-src{user-select:none}
-.tex-bar{display:flex;align-items:center;gap:4px;padding:4px 8px;border:1px solid var(--border);border-bottom:0;border-radius:12px 12px 0 0;background:var(--surface2);flex-wrap:wrap}
-.tex-bar .btn.sm{padding:2px 7px;font-size:.78rem;min-height:24px}
-.tex-outline{max-width:210px;padding:2px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:.78rem;height:24px}
-.tex-wc{margin-left:auto;font-size:.75rem;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.tex-bar{display:flex;align-items:center;gap:4px;padding:3px 7px;border:1px solid var(--border);border-bottom:0;border-radius:10px 10px 0 0;background:var(--surface2);flex-wrap:wrap}
+.tex-bar .btn.sm{padding:2px 7px;font-size:.77rem;min-height:24px}
+.tex-bar .btn.sm.on{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+.tex-outline{max-width:190px;padding:2px 6px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:.77rem;height:24px}
+.tex-wc{margin-left:auto;font-size:.74rem;color:var(--muted);white-space:nowrap;font-variant-numeric:tabular-nums}
+.tex-pics{border-left:1px solid var(--border);border-right:1px solid var(--border);border-bottom:1px solid var(--border);background:var(--surface);padding:7px 8px;display:flex;flex-direction:column;gap:7px}
+.tex-pics[hidden]{display:none}
+.tex-pics.over{background:var(--accent-soft);outline:2px dashed var(--accent);outline-offset:-3px}
+.tex-pics-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.tex-pics-top .btn.sm{padding:3px 9px;font-size:.76rem;min-height:24px;height:26px}
+.tex-pics-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:7px;max-height:220px;overflow-y:auto;padding:1px}
+.tex-pic-card{display:flex;flex-direction:column;gap:4px;padding:5px;border:1px solid var(--border);border-radius:8px;background:var(--bg);transition:border-color .15s,background .15s;min-width:0;overflow:hidden}
+.tex-pic-card.over{border-color:var(--accent);background:var(--accent-soft)}
+.tex-pic-thumb{position:relative;height:56px;border-radius:6px;background:var(--surface2);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.tex-pic-thumb img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+.tex-pic-badge{font-size:.7rem;font-weight:700;letter-spacing:.04em;color:var(--muted);text-transform:uppercase;padding:2px 6px;border-radius:5px;background:var(--surface);border:1px solid var(--border)}
+.tex-pic-drop-hint{position:absolute;inset:0;background:rgba(37,99,235,.86);color:#fff;font-size:.73rem;font-weight:600;display:none;align-items:center;justify-content:center;text-align:center;padding:4px}
+.tex-pic-card.over .tex-pic-drop-hint{display:flex}
+.tex-pic-head{display:flex;align-items:center;gap:2px;min-width:0}
+.tex-pic-name{flex:1;min-width:0;font-size:.75rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:text}
+.tex-pic-ico{border:0;background:transparent;color:var(--muted);padding:1px 3px;border-radius:4px;font-size:.72rem;line-height:1;cursor:pointer;flex:none}
+.tex-pic-ico:hover{background:var(--surface2);color:var(--text)}
+.tex-pic-meta{display:flex;align-items:center;gap:4px;font-size:.69rem;color:var(--muted);min-height:16px}
+.tex-pic-use{border:0;background:var(--accent-soft);color:var(--accent);padding:0 5px;border-radius:4px;font-size:.69rem;font-weight:600;cursor:pointer}
+.tex-pic-acts{display:flex;gap:4px;flex-wrap:nowrap}
+.tex-pic-acts .btn.sm{padding:2px 4px;font-size:.71rem;min-height:22px;height:22px;flex:1;min-width:0;justify-content:center}
 .tex-find{display:flex;flex-direction:column;gap:4px;padding:6px 8px;border-left:1px solid var(--border);border-right:1px solid var(--border);background:var(--surface);border-bottom:1px solid var(--border)}
 .tex-find[hidden]{display:none}
 .tex-find-row{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
@@ -140,8 +172,8 @@ body.resizing .tex-src{user-select:none}
 .tex-find-cnt{font-size:.74rem;color:var(--muted);min-width:44px;text-align:center;font-variant-numeric:tabular-nums}
 .tex-find-hit{background:rgba(250,204,21,.34);border-radius:2px}
 .tex-find-cur{background:rgba(249,115,22,.48);border-radius:2px;outline:1px solid rgba(249,115,22,.85)}
-.tex-src .CodeMirror{height:calc(100vh - 244px);min-height:388px;border:1px solid var(--border);border-radius:0 0 12px 12px;font-size:13.5px}
-.tex-pdf .pdfframe,.tex-pdf .pdfjs{height:calc(100vh - 210px)}
+.tex-src .CodeMirror{height:calc(100vh - 190px);min-height:388px;border:1px solid var(--border);border-radius:0 0 10px 10px;font-size:13.5px}
+.tex-pdf .pdfframe,.tex-pdf .pdfjs{height:calc(100vh - 156px)}
 .tex-src .CodeMirror-scroll{overscroll-behavior:contain}
 .tex-sync-flash{background:rgba(245,158,11,.36);border-radius:3px}
 .tex-sync-line{background:rgba(245,158,11,.13)!important}
@@ -162,10 +194,13 @@ html.dark .tex-pdf .pdfjs .pg{background:#141414}
 .lib-drop{border:2px dashed var(--border);border-radius:var(--radius);padding:18px 16px;text-align:center;background:var(--surface);transition:border-color .15s,background .15s;margin-bottom:16px}
 .lib-drop.over{border-color:var(--accent);background:var(--accent-soft)}
 .lib-shelves{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0 14px}
-.lib-shelf{border:1px solid var(--border);background:var(--surface);color:var(--text);padding:5px 12px;border-radius:99px;font-size:.86rem;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.lib-shelf{border:1px solid var(--border);background:var(--surface);color:var(--text);padding:5px 12px;border-radius:99px;font-size:.86rem;cursor:pointer;display:inline-flex;align-items:center;gap:6px;transition:border-color .12s,background .12s,transform .12s,box-shadow .12s}
 .lib-shelf:hover{background:var(--surface2)}
 .lib-shelf.active{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
 .lib-shelf .cnt{font-size:.75rem;opacity:.75}
+.lib-shelves.lib-dragging .lib-shelf[data-drop-folder]{border-style:dashed;border-color:var(--accent);background:var(--accent-soft);color:var(--accent)}
+.lib-shelves.lib-dragging .lib-shelf.active[data-drop-folder]{color:var(--accent)}
+.lib-shelves.lib-dragging .lib-shelf.drop-over{border-style:solid;background:var(--accent);color:#fff;transform:scale(1.05);box-shadow:0 3px 12px rgba(37,99,235,.28)}
 .lib-cont{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin:8px 0 18px}
 .lib-card{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border:1px solid var(--border);border-radius:12px;background:var(--surface);color:var(--text);text-decoration:none;transition:border-color .15s,transform .12s}
 .lib-card:hover{border-color:var(--accent);text-decoration:none;transform:translateY(-1px)}
@@ -173,13 +208,28 @@ html.dark .tex-pdf .pdfjs .pg{background:#141414}
 .lib-prog{height:5px;border-radius:4px;background:var(--border);overflow:hidden;width:100%}
 .lib-prog i{display:block;height:100%;background:var(--accent);border-radius:4px}
 .lib-prog.done i{background:var(--good)}
-.lib-row{display:flex;align-items:center;gap:10px;padding:10px 14px;border-top:1px solid var(--border);flex-wrap:wrap}
+.lib-row{display:flex;align-items:center;gap:9px;padding:9px 14px;border-top:1px solid var(--border);flex-wrap:wrap;transition:opacity .12s,background .12s}
 .lib-row:first-child{border-top:0}
-.lib-row .lib-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:.8rem;color:var(--muted)}
+.lib-row.dragging{opacity:.42;background:var(--surface2)}
+.lib-grip{color:var(--muted);opacity:.45;cursor:grab;user-select:none;touch-action:none;font-size:.92rem;line-height:1;padding:2px 3px;border-radius:4px;letter-spacing:-1px;flex:none}
+.lib-row:hover .lib-grip,.lib-grip:active{opacity:.95;color:var(--accent)}
+.lib-grip:active{cursor:grabbing}
+.lib-title{flex:1;min-width:170px}
+.lib-rename-in{flex:1;min-width:170px;font:inherit;font-weight:700;padding:3px 8px;border:1.5px solid var(--accent);border-radius:7px;background:var(--bg);color:var(--text);outline:none}
+.lib-row .lib-meta{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:.8rem;color:var(--muted)}
 .lib-row .lib-pmini{width:64px;height:5px;border-radius:3px;background:var(--border);overflow:hidden;flex:none}
 .lib-row .lib-pmini i{display:block;height:100%;background:var(--accent)}
 .lib-row .lib-pmini.done i{background:var(--good)}
 .lib-badge{font-size:.72rem;padding:1px 7px;border-radius:99px;background:var(--surface2);color:var(--muted);border:1px solid var(--border);white-space:nowrap}
+button.lib-folder-btn{cursor:pointer;font-family:inherit;transition:border-color .12s,color .12s,background .12s}
+button.lib-folder-btn:hover{border-color:var(--accent);color:var(--accent);background:var(--accent-soft)}
+button.lib-folder-btn.empty-folder{opacity:.65;border-style:dashed}
+button.lib-folder-btn.empty-folder:hover{opacity:1}
+.lib-folder-menu{position:fixed;z-index:90;min-width:165px;max-width:260px;max-height:260px;overflow-y:auto;background:var(--surface);border:1px solid var(--border);border-radius:10px;box-shadow:0 10px 28px rgba(0,0,0,.2);padding:4px;display:flex;flex-direction:column;gap:2px}
+.lib-folder-menu button{border:0;background:transparent;color:var(--text);text-align:left;padding:6px 9px;border-radius:7px;font-size:.82rem;cursor:pointer;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.lib-folder-menu button:hover{background:var(--accent-soft);color:var(--accent)}
+.lib-folder-menu button.cur{font-weight:700;color:var(--accent)}
+.lib-drag-ghost{position:fixed;z-index:100;pointer-events:none;background:var(--accent);color:#fff;padding:6px 12px;border-radius:99px;font-size:.82rem;font-weight:600;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:240px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;transform:translate(-50%,-115%)}
 .lib-bar{position:relative;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px 11px;background:var(--surface);border:1px solid var(--border);border-radius:12px;margin-bottom:8px;overflow:hidden}
 .lib-bar-title{font-weight:600;font-size:.96rem;min-width:0;flex:1 1 160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .lib-pbar{position:absolute;left:0;right:0;bottom:0;height:3px;background:var(--border)}
@@ -846,13 +896,14 @@ blockquote.note p{margin:.3em 0}
   .nb-pop,.ann-list-pop,.lib-more-pop{position:fixed!important;left:10px!important;right:10px!important;top:auto!important;bottom:calc(12px + env(safe-area-inset-bottom))!important;width:auto!important;max-width:none!important;max-height:70dvh;overflow-y:auto;z-index:65;box-shadow:0 -4px 28px rgba(0,0,0,.28)}
   /* Compact LaTeX & Document PDF headers on phone */
   body.viewer-mode .crumbs{display:none}
-  .tex-head{flex-wrap:nowrap!important;justify-content:space-between;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:4px!important;margin-bottom:4px!important;padding:2px 2px}
+  .tex-head{flex-wrap:nowrap!important;justify-content:flex-start;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;gap:4px!important;margin-bottom:4px!important;padding:1px 0;min-height:26px}
   .tex-head>*{flex:none}
   .tex-head h2,.tex-head #tex-status{display:none}
-  .tex-head .btn{padding:4px 8px;font-size:.82rem}
+  .tex-head .tex-act,.tex-head .btn{padding:2px 8px;font-size:.77rem;height:26px;min-height:26px}
   .tex-head .spacer{display:none}
-  .tex-pdf .pdfframe,.tex-pdf .pdfjs,body.top-hidden .tex-pdf .pdfframe,body.top-hidden .tex-pdf .pdfjs{height:calc(100vh - 52px);height:calc(100dvh - 52px);min-height:0;border-radius:8px}
-  .tex-src .CodeMirror,body.top-hidden .tex-src .CodeMirror{height:calc(100vh - 58px);height:calc(100dvh - 58px)}
+  .tex-seg{margin-left:auto}
+  .tex-pdf .pdfframe,.tex-pdf .pdfjs,body.top-hidden .tex-pdf .pdfframe,body.top-hidden .tex-pdf .pdfjs{height:calc(100vh - 46px);height:calc(100dvh - 46px);min-height:0;border-radius:8px}
+  .tex-src .CodeMirror,body.top-hidden .tex-src .CodeMirror{height:calc(100vh - 82px);height:calc(100dvh - 82px)}
   /* Compact lecture slides bar on phone */
   .slide-top{flex-wrap:nowrap;gap:4px;margin-bottom:4px}
   .pdfpane .pdfjs,body.top-hidden .pdfpane .pdfjs{height:78vh;height:78dvh;min-height:300px;border-radius:8px}
@@ -6077,6 +6128,12 @@ function handleClick(ev) {
     case 'tex-find-close': texFindClose(); break;
     case 'tex-to-pdf': texJumpToPdf(); break;
     case 'tex-ac-pick': texAcApply(+d.i); break;
+    case 'tex-pics-toggle': texPicsToggle(); break;
+    case 'tex-pic-add': { const f = $('#tex-pic-file'); if (f) f.click(); break; }
+    case 'tex-pic-insert': texPicInsert(d.name); break;
+    case 'tex-pic-replace': texPicPickReplace(d.name); break;
+    case 'tex-pic-rename': texPicRename(d.name); break;
+    case 'tex-pic-del': texPicDelete(d.name); break;
     case 'sl-go': slPick(+d.i, true); break;
     case 'sl-move': slOp('move', +d.d); break;
     case 'sl-dup': slOp('dup'); break;
@@ -6274,7 +6331,10 @@ function handleClick(ev) {
     case 'lib-sync': libGhPull(true); break;
     case 'lib-folder-new': libNewFolder(); break;
     case 'lib-shelf': LIB.shelf = d.k || 'all'; renderLibList(); break;
-    case 'lib-move': libMoveItem(d.id); break;
+    case 'lib-move': libStartRename(d.id); break;
+    case 'lib-rename': libStartRename(d.id); break;
+    case 'lib-folder-pick': libOpenFolderMenu(d.id, el); break;
+    case 'lib-folder-set': libPickFolderChoice(d.id, d.f); break;
     case 'lib-del': libDeleteItem(d.id); break;
     case 'lib-local-del': libDeleteLocal(d.id); break;
     case 'lib-toc': libToggleMore(false); libToggleToc(); break;
@@ -7025,6 +7085,7 @@ async function docsSyncNow(manual = false) {
           if (rec && !rec.del && rec.slug) {
             if (rec.blob) nextTree.push({ path: 'tex/' + rec.slug + '.enc', mode: '100644', type: 'blob', sha: rec.blob });
             if (rec.pdfBlob) nextTree.push({ path: 'texpdf/' + rec.slug + '.enc', mode: '100644', type: 'blob', sha: rec.pdfBlob });
+            if (rec.assetsBlob) nextTree.push({ path: 'texassets/' + rec.slug + '.enc', mode: '100644', type: 'blob', sha: rec.assetsBlob });
           }
         }
         const idxB64 = await nbPack({ v: 2, docs: nextDocs, tex: nextTex });
@@ -7439,7 +7500,7 @@ function texEnsureCm() {
   })().catch(e => { CM_PROM = null; throw e; });
   return CM_PROM;
 }
-const TEX = { cid: '', dir: '', path: '', cm: null, mtime: 0, ver: '', pdfMtime: 0, pdfUrl: '', dirty: false, timer: 0, saving: false, conflict: false, compiling: false, _previewGen: 0, _localDownUntil: 0, _bgSyncing: false, _bgNext: null };
+const TEX = { cid: '', dir: '', path: '', cm: null, mtime: 0, ver: '', pdfMtime: 0, pdfUrl: '', dirty: false, timer: 0, saving: false, conflict: false, compiling: false, _previewGen: 0, _localDownUntil: 0, _bgSyncing: false, _bgNext: null, pics: [], picsOpen: false, picReplaceTarget: '', ghAssets: null, ghAssetsKey: '' };
 function texClearPdfUrl() {
   if (TEX.pdfUrl) {
     try { delete pdfDocs[TEX.pdfUrl]; } catch (e) { /* ignore */ }
@@ -7964,16 +8025,23 @@ function texRenderErrors(errs, log, partial) {
   er.innerHTML = `<div class="warn-box small"><b>${partial ? 'Compiled with problems' : 'LaTeX errors'}</b>${errs.map(e => `<div class="tex-err">${e.line ? `<button class="btn sm ghost" data-action="tex-line" data-l="${e.line}">line ${e.line}</button> ` : ''}${esc(e.msg)}</div>`).join('')}${log ? `<details><summary class="small">Full log</summary><pre class="console" style="max-height:240px;overflow:auto">${esc(log)}</pre></details>` : ''}</div>`;
 }
 async function texGetAssets(k, rec) {
-  if (!rec || !rec.assetsBlob) return {};
+  if (TEX.ghAssetsKey === k && TEX.ghAssets && typeof TEX.ghAssets === 'object') return TEX.ghAssets;
+  if (!rec || !rec.assetsBlob) {
+    try {
+      const cached = await idb.get('texassets:' + k);
+      if (cached && cached.assets && typeof cached.assets === 'object') return cached.assets;
+    } catch (e) {}
+    return {};
+  }
   try {
     const cached = await idb.get('texassets:' + k);
-    if (cached && cached.blob === rec.assetsBlob && cached.assets) return cached.assets;
+    if (cached && cached.assets && (cached.blob === rec.assetsBlob || (cached.mtime && cached.mtime > (rec.assetsMtime || 0)))) return cached.assets;
   } catch (e) {}
   try {
     const b = await ghApi('git/blobs/' + rec.assetsBlob);
     const payload = await nbUnpack(b.content);
     const assets = (payload && payload.assets && typeof payload.assets === 'object') ? payload.assets : {};
-    await idb.put('texassets:' + k, { blob: rec.assetsBlob, assets }).catch(() => {});
+    await idb.put('texassets:' + k, { blob: rec.assetsBlob, mtime: rec.assetsMtime || Date.now(), assets }).catch(() => {});
     return assets;
   } catch (e) { return {}; }
 }
@@ -9210,6 +9278,7 @@ function texAcUpdate(cm, manual) {
   const cmCite = /\\(?:cite[a-zA-Z]*|yrcite|nocite)(?:\[[^\]]*\])*\{([^}]*)$/.exec(before);
   const cmRef = /\\(?:eq|page|auto|c|C)?ref\{([^}]*)$/.exec(before);
   const cmEnv = /\\(?:begin|end)\{([^}]*)$/.exec(before);
+  const cmImg = /\\includegraphics(?:\[[^\]]*\])?\{([^}]*)$/.exec(before);
   if (cmCite) {
     kind = 'cite';
     const rawArg = cmCite[1];
@@ -9221,6 +9290,8 @@ function texAcUpdate(cm, manual) {
     kind = 'ref'; prefix = cmRef[1]; startCh = cur.ch - prefix.length;
   } else if (cmEnv) {
     kind = 'env'; prefix = cmEnv[1]; startCh = cur.ch - prefix.length;
+  } else if (cmImg) {
+    kind = 'img'; prefix = cmImg[1]; startCh = cur.ch - prefix.length;
   } else {
     texAcClose(); return;
   }
@@ -9228,6 +9299,7 @@ function texAcUpdate(cm, manual) {
   let pool = [];
   if (kind === 'cite') pool = TEX.bibEntries || [];
   else if (kind === 'ref') pool = texCollectLabels(src);
+  else if (kind === 'img') pool = (TEX.pics || []).map(p => ({ key: p.name, meta: p.size ? libSize(p.size) : 'picture' }));
   else {
     const used = new Set(TEX_ENVS);
     let em; const ere = /\\begin\{([A-Za-z0-9*]+)\}/g;
@@ -9275,17 +9347,425 @@ document.addEventListener('keydown', ev => {
   }
 });
 
+const TEX_PIC_EXT_RE = /\.(png|jpe?g|pdf|svg|eps)$/i;
+function texPicMime(ext) {
+  const e = String(ext || '').toLowerCase();
+  if (e === '.png') return 'image/png';
+  if (e === '.jpg' || e === '.jpeg') return 'image/jpeg';
+  if (e === '.svg') return 'image/svg+xml';
+  if (e === '.pdf') return 'application/pdf';
+  return 'application/octet-stream';
+}
+function texPicCleanName(raw, fallbackExt = '.png') {
+  const parts = String(raw || '').trim().split(/[\\/]+/).map(s => s.trim()).filter(Boolean).slice(0, 3);
+  if (!parts.length) return '';
+  const out = [];
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p === '.' || p === '..' || p.startsWith('.')) return '';
+    if (i === parts.length - 1) {
+      const m = /^(.*?)(\.[A-Za-z0-9]+)$/.exec(p);
+      let stem = m ? m[1] : p;
+      let ext = (m ? m[2] : fallbackExt).toLowerCase();
+      if (ext === '.webp') ext = '.png';
+      if (!TEX_PIC_EXT_RE.test('a' + ext)) ext = fallbackExt;
+      stem = stem.replace(/[^A-Za-z0-9._ -]+/g, '_').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 100);
+      if (!stem) return '';
+      out.push(stem + ext);
+    } else {
+      const d = p.replace(/[^A-Za-z0-9._ -]+/g, '_').replace(/^[.\s]+|[.\s]+$/g, '').slice(0, 60);
+      if (!d) return '';
+      out.push(d);
+    }
+  }
+  return out.join('/');
+}
+function texOwnPdfName() {
+  const base = (TEX.path || '').split('/').pop() || '';
+  return base.replace(/\.tex$/i, '') + '.pdf';
+}
+async function texPicReadFile(file, preferredName) {
+  const maxBytes = docsGhMode() ? 5 * 1024 * 1024 : 8 * 1024 * 1024;
+  const origName = preferredName || file.name || ('figure-' + Date.now().toString(36) + '.png');
+  const isWebp = /\.webp$/i.test(origName) || file.type === 'image/webp';
+  let bytes, ext;
+  if (isWebp) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image(); img.src = url; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+      c.getContext('2d').drawImage(img, 0, 0);
+      const blob = await new Promise((res, rej) => c.toBlob(b => b ? res(b) : rej(new Error('Could not convert WebP')), 'image/png'));
+      bytes = new Uint8Array(await blob.arrayBuffer());
+      ext = '.png';
+    } finally { URL.revokeObjectURL(url); }
+  } else {
+    bytes = new Uint8Array(await file.arrayBuffer());
+    const m = /(\.[A-Za-z0-9]+)$/.exec(origName);
+    ext = m ? m[1].toLowerCase() : (file.type === 'image/jpeg' ? '.jpg' : file.type === 'image/svg+xml' ? '.svg' : file.type === 'application/pdf' ? '.pdf' : '.png');
+  }
+  if (!bytes.length) throw new Error('File is empty');
+  if (bytes.length > maxBytes) throw new Error(`Picture is too large (max ${Math.round(maxBytes / (1024 * 1024))} MB)`);
+  if (!TEX_PIC_EXT_RE.test('a' + ext)) throw new Error('Use PNG, JPG, PDF, SVG, or WebP');
+  const stemPart = origName.replace(/\.[A-Za-z0-9]+$/, '');
+  const name = texPicCleanName(stemPart + ext, ext);
+  if (!name) throw new Error('Invalid picture filename');
+  return { name, ext, b64: ghB64(bytes), size: bytes.length };
+}
+function texPicUsages(src) {
+  const map = {};
+  const lines = String(src || '').split('\n');
+  const re = /\\includegraphics(?:\[[^\]]*\])?\{([^}]+)\}/g;
+  for (let i = 0; i < lines.length; i++) {
+    const ln = lines[i].replace(/(^|[^\\])%.*$/, '$1');
+    let m;
+    re.lastIndex = 0;
+    while ((m = re.exec(ln))) {
+      const ref = m[1].trim();
+      if (!ref) continue;
+      (map[ref] = map[ref] || []).push(i + 1);
+      const noExt = ref.replace(TEX_PIC_EXT_RE, '');
+      if (noExt && noExt !== ref) (map[noExt] = map[noExt] || []).push(i + 1);
+    }
+  }
+  return map;
+}
+function texPicsFromGhAssets(assets) {
+  const ownPdf = texOwnPdfName();
+  const out = [];
+  for (const [name, b64] of Object.entries(assets || {})) {
+    if (!name || !b64 || name === ownPdf || !TEX_PIC_EXT_RE.test(name)) continue;
+    const ext = /(\.[A-Za-z0-9]+)$/.exec(name)[1].toLowerCase();
+    const size = Math.floor(b64.length * 0.75);
+    const dataUrl = (ext === '.png' || ext === '.jpg' || ext === '.jpeg' || ext === '.svg') ? `data:${texPicMime(ext)};base64,${b64}` : '';
+    out.push({ name, ext, size, mtime: Date.now(), url: dataUrl });
+  }
+  out.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
+  return out;
+}
+async function texSaveGhAssets(assets) {
+  const k = texKey(TEX.cid, TEX.path), slug = await texSlug(k), now = Date.now();
+  TEX.ghAssets = Object.assign({}, assets);
+  TEX.ghAssetsKey = k;
+  TEX.pics = texPicsFromGhAssets(TEX.ghAssets);
+  texPicsRender();
+  const keys = Object.keys(TEX.ghAssets).sort();
+  const hashBuf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(keys.map(x => x + ':' + TEX.ghAssets[x].length + ':' + TEX.ghAssets[x].slice(0, 64)).join('\n')));
+  const assetsHash = [...new Uint8Array(hashBuf)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 16);
+  await idb.put('texassets:' + k, { blob: '', hash: assetsHash, mtime: now, assets: TEX.ghAssets }).catch(() => {});
+  const ab64 = await nbPack({ assets: TEX.ghAssets });
+  const ablob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: ab64, encoding: 'base64' }) });
+  await docGhCommit(async st => {
+    const existing = st.tex[k] || { cid: TEX.cid, path: TEX.path, slug, mtime: TEX.mtime || now };
+    st.tex[k] = Object.assign({}, existing, { assetsBlob: ablob.sha, assetsHash, assetsMtime: now });
+  });
+  await idb.put('texassets:' + k, { blob: ablob.sha, hash: assetsHash, mtime: now, assets: TEX.ghAssets }).catch(() => {});
+}
+async function texPicsLoad(ghRec) {
+  if (!TEX.cid || !TEX.path) return;
+  try {
+    if (docsGhMode()) {
+      const k = texKey(TEX.cid, TEX.path);
+      const rec = ghRec || (DOCGH.tex || {})[k] || null;
+      const assets = await texGetAssets(k, rec);
+      if (texKey(TEX.cid, TEX.path) !== k) return;
+      TEX.ghAssets = Object.assign({}, assets);
+      TEX.ghAssetsKey = k;
+      TEX.pics = texPicsFromGhAssets(TEX.ghAssets);
+      texLoadBibFromAssets(TEX.ghAssets);
+      texPicsRender();
+    } else {
+      const j = await texApi(`assets?dir=${encodeURIComponent(TEX.dir)}&path=${encodeURIComponent(TEX.path)}`);
+      TEX.pics = j.assets || [];
+      texPicsRender();
+    }
+  } catch (e) { /* keep current list */ }
+}
+function texPicsToggle(force) {
+  TEX.picsOpen = force === undefined ? !TEX.picsOpen : !!force;
+  const box = $('#tex-pics'), btn = $('#tex-pics-btn');
+  if (box) box.hidden = !TEX.picsOpen;
+  if (btn) btn.classList.toggle('on', TEX.picsOpen);
+  if (TEX.picsOpen) texPicsRender();
+}
+function texPicsRender() {
+  const cnt = $('#tex-pics-cnt'), grid = $('#tex-pics-grid'), btn = $('#tex-pics-btn');
+  const pics = TEX.pics || [];
+  if (cnt) cnt.textContent = pics.length ? ` (${pics.length})` : '';
+  if (btn) btn.classList.toggle('on', !!TEX.picsOpen);
+  if (!grid) return;
+  const usages = TEX.cm ? texPicUsages(TEX.cm.getValue()) : {};
+  if (!pics.length) {
+    grid.innerHTML = `<div class="small muted" style="grid-column:1/-1;padding:10px 4px;text-align:center">No pictures yet — click <b>+ Add picture</b>, or drag &amp; drop / paste an image into the editor.</div>`;
+    return;
+  }
+  grid.innerHTML = pics.map(p => {
+    const stem = p.name.replace(TEX_PIC_EXT_RE, '');
+    const lines = usages[p.name] || usages[stem] || [];
+    const ext = (p.ext || (/(\.[A-Za-z0-9]+)$/.exec(p.name) || ['', ''])[1]).toLowerCase();
+    const isImg = ext === '.png' || ext === '.jpg' || ext === '.jpeg' || ext === '.svg';
+    const src = p.url ? (p.url.startsWith('data:') ? p.url : (p.url + '?t=' + (p.mtime || 0))) : '';
+    const thumb = isImg && src
+      ? `<img src="${esc(src)}" alt="${esc(p.name)}" loading="lazy">`
+      : `<span class="tex-pic-badge">${esc(ext.replace('.', '') || 'FIG')} figure</span>`;
+    const useHtml = lines.length
+      ? `<button type="button" class="tex-pic-use" data-action="tex-line" data-l="${lines[0]}" title="Jump to \\includegraphics on line ${lines[0]}">L${lines[0]}${lines.length > 1 ? '+' : ''}</button>`
+      : `<span>unused</span>`;
+    return `<div class="tex-pic-card" data-pic="${esc(p.name)}">
+      <div class="tex-pic-thumb">${thumb}<div class="tex-pic-drop-hint">Drop to replace</div></div>
+      <div class="tex-pic-head">
+        <span class="tex-pic-name" title="${esc(p.name)} (double-click to rename)" data-pic-name="${esc(p.name)}">${esc(p.name)}</span>
+        <button type="button" class="tex-pic-ico" data-action="tex-pic-rename" data-name="${esc(p.name)}" title="Rename picture and update references">✎</button>
+        <button type="button" class="tex-pic-ico" data-action="tex-pic-del" data-name="${esc(p.name)}" title="Remove picture">✕</button>
+      </div>
+      <div class="tex-pic-meta">${useHtml}<span style="margin-left:auto">${libSize(p.size)}</span></div>
+      <div class="tex-pic-acts">
+        <button type="button" class="btn sm" data-action="tex-pic-insert" data-name="${esc(p.name)}" title="Insert at cursor (or swap filename if cursor is inside \\includegraphics)">Insert</button>
+        <button type="button" class="btn sm ghost" data-action="tex-pic-replace" data-name="${esc(p.name)}" title="Replace this picture file with a new image">Replace</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+function texRewriteImageRef(oldName, newName) {
+  if (!TEX.cm || !oldName || !newName || oldName === newName) return 0;
+  const cm = TEX.cm, src = cm.getValue();
+  const oldStem = oldName.replace(TEX_PIC_EXT_RE, '');
+  let count = 0;
+  const next = src.replace(/(\\includegraphics(?:\[[^\]]*\])?\{)([^}]+)(\})/g, (full, pre, arg, suf) => {
+    const trimmed = arg.trim();
+    if (trimmed === oldName || (oldStem && trimmed === oldStem)) {
+      count++;
+      return pre + newName + suf;
+    }
+    return full;
+  });
+  if (count > 0 && next !== src) {
+    const cur = cm.getCursor();
+    const scroll = cm.getScrollInfo();
+    cm.operation(() => {
+      cm.replaceRange(next, { line: 0, ch: 0 }, { line: cm.lastLine(), ch: cm.getLine(cm.lastLine()).length });
+      cm.setCursor(cur);
+    });
+    cm.scrollTo(scroll.left, scroll.top);
+  }
+  return count;
+}
+function texPicInsert(name) {
+  if (!TEX.cm || !name) return;
+  const cm = TEX.cm, cur = cm.getCursor(), line = cm.getLine(cur.line);
+  // If cursor is inside an existing \includegraphics[...]{...}, swap just the filename!
+  const re = /\\includegraphics(?:\[[^\]]*\])?\{([^}]*)\}/g;
+  let m;
+  while ((m = re.exec(line))) {
+    const start = m.index, end = m.index + m[0].length;
+    if (cur.ch >= start && cur.ch <= end) {
+      const argStart = m.index + m[0].lastIndexOf('{') + 1;
+      const argEnd = end - 1;
+      cm.replaceRange(name, { line: cur.line, ch: argStart }, { line: cur.line, ch: argEnd });
+      cm.setCursor({ line: cur.line, ch: argStart + name.length });
+      cm.focus();
+      texPicsRender();
+      toast(`Swapped picture to ${name}`);
+      return;
+    }
+  }
+  const stem = name.replace(/^.*\//, '').replace(TEX_PIC_EXT_RE, '').replace(/[^A-Za-z0-9_-]+/g, '-').toLowerCase() || 'figure';
+  const captionPlaceholder = 'Caption describing ' + stem.replace(/[-_]+/g, ' ');
+  const prefix = line.slice(0, cur.ch).trim() ? '\n' : '';
+  const snippet = `${prefix}\\begin{figure}[t]\n  \\centering\n  \\includegraphics[width=\\linewidth]{${name}}\n  \\caption{${captionPlaceholder}}\n  \\label{fig:${stem}}\n\\end{figure}\n`;
+  cm.replaceRange(snippet, cur);
+  const capLine = cur.line + (prefix ? 4 : 3);
+  const capText = cm.getLine(capLine) || '';
+  const capIdx = capText.indexOf(captionPlaceholder);
+  if (capIdx >= 0) cm.setSelection({ line: capLine, ch: capIdx }, { line: capLine, ch: capIdx + captionPlaceholder.length });
+  cm.focus();
+  texPicsRender();
+  const hasGraphicx = /\\usepackage(?:\[[^\]]*\])?\{[^}]*graphicx/.test(cm.getValue());
+  toast(hasGraphicx ? `Inserted ${name}` : `Inserted ${name} (make sure \\usepackage{graphicx} is in your preamble)`);
+}
+async function texPicUploadFiles(files, insertAtCursor = false) {
+  const list = [...(files || [])];
+  if (!list.length) return;
+  let lastSaved = '', okCount = 0;
+  texStatus('Uploading picture…');
+  for (const file of list) {
+    try {
+      const payload = await texPicReadFile(file);
+      if (docsGhMode()) {
+        const assets = Object.assign({}, TEX.ghAssets || {});
+        let finalName = payload.name;
+        if (assets[finalName] && !insertAtCursor) {
+          const stem = finalName.replace(TEX_PIC_EXT_RE, '');
+          const ext = /(\.[A-Za-z0-9]+)$/.exec(finalName)[1];
+          for (let k = 2; k < 1000; k++) {
+            const cand = `${stem}-${k}${ext}`;
+            if (!assets[cand]) { finalName = cand; break; }
+          }
+        } else if (assets[finalName] && insertAtCursor) {
+          const stem = finalName.replace(TEX_PIC_EXT_RE, '');
+          const ext = /(\.[A-Za-z0-9]+)$/.exec(finalName)[1];
+          for (let k = 2; k < 1000; k++) {
+            const cand = `${stem}-${k}${ext}`;
+            if (!assets[cand]) { finalName = cand; break; }
+          }
+        }
+        assets[finalName] = payload.b64;
+        await texSaveGhAssets(assets);
+        lastSaved = finalName;
+        okCount++;
+      } else {
+        const j = await texApi('asset', 'POST', { dir: TEX.dir, path: TEX.path, name: payload.name, data: payload.b64, overwrite: false });
+        TEX.pics = j.assets || TEX.pics;
+        lastSaved = (j.asset && j.asset.name) || payload.name;
+        okCount++;
+      }
+    } catch (e) {
+      toast(`Could not add "${file.name || 'picture'}": ` + e.message);
+    }
+  }
+  texPicsRender();
+  if (okCount) {
+    if (insertAtCursor && lastSaved) texPicInsert(lastSaved);
+    texStatus(`Added ${okCount === 1 ? lastSaved : okCount + ' pictures'} · press Compile (⌘S)`);
+    toast(okCount === 1 ? `Added ${lastSaved}` : `Added ${okCount} pictures`);
+  } else {
+    texStatus('');
+  }
+}
+function texPicPickReplace(targetName) {
+  if (!targetName) return;
+  TEX.picReplaceTarget = targetName;
+  const f = $('#tex-pic-replace-file');
+  if (f) f.click();
+}
+async function texPicReplaceFile(targetName, file) {
+  if (!targetName || !file) return;
+  try {
+    texStatus(`Replacing ${targetName}…`);
+    const payload = await texPicReadFile(file);
+    const targetExt = (/(\.[A-Za-z0-9]+)$/.exec(targetName) || ['', '.png'])[1].toLowerCase();
+    const targetStem = targetName.replace(TEX_PIC_EXT_RE, '');
+    const newName = payload.ext === targetExt ? targetName : (targetStem + payload.ext);
+    if (docsGhMode()) {
+      const assets = Object.assign({}, TEX.ghAssets || {});
+      assets[newName] = payload.b64;
+      if (newName !== targetName) delete assets[targetName];
+      await texSaveGhAssets(assets);
+    } else {
+      const j = await texApi('asset', 'POST', { dir: TEX.dir, path: TEX.path, name: newName, data: payload.b64, overwrite: true });
+      TEX.pics = j.assets || TEX.pics;
+      if (newName !== targetName) {
+        const dj = await texApi('asset-delete', 'POST', { dir: TEX.dir, path: TEX.path, name: targetName }).catch(() => null);
+        if (dj && dj.assets) TEX.pics = dj.assets;
+      }
+    }
+    const updated = newName !== targetName ? texRewriteImageRef(targetName, newName) : 0;
+    texPicsRender();
+    const msg = newName !== targetName
+      ? `Replaced ${targetName} → ${newName}${updated ? ` (updated ${updated} reference${updated === 1 ? '' : 's'})` : ''}`
+      : `Replaced ${targetName}`;
+    texStatus(msg + ' · press Compile (⌘S)');
+    toast(msg);
+  } catch (e) {
+    toast('Could not replace picture: ' + e.message);
+    texStatus('Replace failed');
+  }
+}
+async function texPicRename(oldName) {
+  if (!oldName) return;
+  const raw = prompt('Rename picture (updates \\includegraphics references):', oldName);
+  if (raw === null) return;
+  const oldExt = (/(\.[A-Za-z0-9]+)$/.exec(oldName) || ['', '.png'])[1].toLowerCase();
+  const nextName = texPicCleanName(raw, oldExt);
+  if (!nextName || nextName === oldName) return;
+  if (nextName === texOwnPdfName()) { toast('Cannot use the compiled PDF filename'); return; }
+  try {
+    if (docsGhMode()) {
+      const assets = Object.assign({}, TEX.ghAssets || {});
+      if (!assets[oldName]) throw new Error('Picture not found');
+      if (assets[nextName]) throw new Error('A picture with that name already exists');
+      assets[nextName] = assets[oldName];
+      delete assets[oldName];
+      await texSaveGhAssets(assets);
+    } else {
+      const j = await texApi('asset-rename', 'POST', { dir: TEX.dir, path: TEX.path, from: oldName, to: nextName });
+      TEX.pics = j.assets || TEX.pics;
+    }
+    const updated = texRewriteImageRef(oldName, nextName);
+    texPicsRender();
+    toast(`Renamed to ${nextName}${updated ? ` (${updated} ref${updated === 1 ? '' : 's'} updated)` : ''}`);
+  } catch (e) {
+    toast('Could not rename picture: ' + e.message);
+  }
+}
+async function texPicDelete(name) {
+  if (!name) return;
+  const msg = docsGhMode() ? `Remove "${name}" from this LaTeX document's pictures?` : `Delete "${name}"? It will be moved to .trash.`;
+  if (!confirm(msg)) return;
+  try {
+    if (docsGhMode()) {
+      const assets = Object.assign({}, TEX.ghAssets || {});
+      delete assets[name];
+      await texSaveGhAssets(assets);
+    } else {
+      const j = await texApi('asset-delete', 'POST', { dir: TEX.dir, path: TEX.path, name });
+      TEX.pics = j.assets || TEX.pics;
+      texPicsRender();
+    }
+    toast(`Removed ${name}`);
+  } catch (e) {
+    toast('Could not delete picture: ' + e.message);
+  }
+}
+function texAttachPicDropAndPaste(cm) {
+  if (!cm) return;
+  const wrap = cm.getWrapperElement();
+  const srcBox = wrap.closest('.tex-src');
+  wrap.addEventListener('paste', ev => {
+    const files = [...((ev.clipboardData && ev.clipboardData.files) || [])].filter(f => /^image\//.test(f.type));
+    if (!files.length) return;
+    ev.preventDefault();
+    const renamed = files.map((f, i) => {
+      if (f.name && f.name !== 'image.png' && f.name !== 'image.jpg') return f;
+      const ext = f.type === 'image/jpeg' ? '.jpg' : '.png';
+      const num = (TEX.pics || []).length + 1 + i;
+      return new File([f], `figure-${num}${ext}`, { type: f.type });
+    });
+    texPicUploadFiles(renamed, true);
+  });
+  wrap.addEventListener('dragover', ev => {
+    const hasFiles = ev.dataTransfer && [...(ev.dataTransfer.items || [])].some(it => it.kind === 'file');
+    if (!hasFiles) return;
+    ev.preventDefault();
+    if (srcBox) srcBox.classList.add('pic-drop-over');
+  });
+  wrap.addEventListener('dragleave', ev => {
+    if (srcBox && !wrap.contains(ev.relatedTarget)) srcBox.classList.remove('pic-drop-over');
+  });
+  wrap.addEventListener('drop', ev => {
+    if (srcBox) srcBox.classList.remove('pic-drop-over');
+    const files = [...((ev.dataTransfer && ev.dataTransfer.files) || [])].filter(f => /^image\//.test(f.type) || TEX_PIC_EXT_RE.test(f.name || '') || /\.webp$/i.test(f.name || ''));
+    if (!files.length) return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    const pos = cm.coordsChar({ left: ev.clientX, top: ev.clientY });
+    if (pos) cm.setCursor(pos);
+    texPicUploadFiles(files, true);
+  }, true);
+}
+
 async function texOpen(C, path, reload) {
   const dir = courseDir(C), gh = docsGhMode();
   if (!reload) {
     texClearPdfUrl();
+    TEX.pics = []; TEX.picsOpen = false; TEX.picReplaceTarget = ''; TEX.ghAssets = null; TEX.ghAssetsKey = '';
     main.classList.add('wide');
-    main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › <a href="#/c/${esc(C.id)}">${esc(C.name)}</a> › <a href="#/docs/${esc(C.id)}">Documents</a> › ${esc(path)}</div>
-      <div class="row tex-head" style="align-items:center;margin-bottom:8px"><button class="btn sm ghost mob-menu-btn" data-action="toggle-nav" aria-label="Open menu">${SH_IC.menu}</button><a class="btn sm ghost mob-menu-btn" href="#/docs/${esc(C.id)}" aria-label="Back to Documents">←</a><h2 style="margin:0">${esc(path.split('/').pop())}</h2><span class="small muted" id="tex-status">Loading…</span><span class="spacer"></span>
-        <span class="row" style="gap:2px" id="tex-view" title="Drag the bar between code and PDF to resize; drag it past the edge to hide one side"><button class="btn sm" data-action="tex-view" data-v="code">Code</button><button class="btn sm" data-action="tex-view" data-v="both">Both</button><button class="btn sm" data-action="tex-view" data-v="pdf">PDF</button></span>
-        <button class="btn primary" id="tex-compile" data-action="tex-compile" title="Save and compile PDF (⌘S / Ctrl+S)">Compile PDF</button>
-        ${gh ? `<button class="btn" data-action="tex-dl">Download .tex</button>` : ''}
-        <a class="btn" id="tex-open" target="_blank" rel="noopener" href="#" hidden>Open PDF</a></div>
+    main.innerHTML = `<div class="crumbs tex-crumbs"><a href="#/">Dashboard</a> › <a href="#/c/${esc(C.id)}">${esc(C.name)}</a> › <a href="#/docs/${esc(C.id)}">Documents</a> › ${esc(path)}</div>
+      <div class="tex-head"><button class="btn sm ghost mob-menu-btn" data-action="toggle-nav" aria-label="Open menu">${SH_IC.menu}</button><a class="btn sm ghost mob-menu-btn" href="#/docs/${esc(C.id)}" aria-label="Back to Documents">←</a><h2>${esc(path.split('/').pop())}</h2><span class="muted" id="tex-status">Loading…</span>
+        <span class="tex-seg" id="tex-view" title="Drag the bar between code and PDF to resize; drag it past the edge to hide one side"><button type="button" data-action="tex-view" data-v="code">Code</button><button type="button" data-action="tex-view" data-v="both">Both</button><button type="button" data-action="tex-view" data-v="pdf">PDF</button></span>
+        <button class="btn sm primary tex-act" id="tex-compile" data-action="tex-compile" title="Save and compile PDF (⌘S / Ctrl+S)">Compile</button>
+        ${gh ? `<button class="btn sm tex-act" data-action="tex-dl" title="Download .tex source">↓ .tex</button>` : ''}
+        <a class="btn sm tex-act" id="tex-open" target="_blank" rel="noopener" href="#" title="Open compiled PDF in a new tab" hidden>PDF ↗</a></div>
       <div class="warn-box small" id="tex-conflict" hidden>This file was changed outside StudyHub (another device, VS Code or git) after you opened it. <button class="btn sm" data-action="tex-reload">Load that version</button> <button class="btn sm" data-action="tex-force">Keep mine (overwrite)</button></div>
       <div class="tex-split"><div class="tex-src">
         <div class="tex-bar">
@@ -9294,8 +9774,19 @@ async function texOpen(C, path, reload) {
           <button type="button" class="btn sm ghost" data-action="tex-italic" title="Italic (⌘I / Ctrl+I)"><i>I</i></button>
           <button type="button" class="btn sm ghost" data-action="tex-comment" title="Toggle comment (⌘/ / Ctrl+/)">%</button>
           <button type="button" class="btn sm ghost" data-action="tex-find" title="Find and replace (⌘F / Ctrl+F)">Find</button>
+          <button type="button" class="btn sm ghost" id="tex-pics-btn" data-action="tex-pics-toggle" title="Add, replace, or insert pictures">Pictures<span id="tex-pics-cnt"></span></button>
           <button type="button" class="btn sm ghost" data-action="tex-to-pdf" title="Jump to PDF at cursor (⌘⇧J / Ctrl+Shift+J)">→ PDF</button>
           <span class="tex-wc" id="tex-wc"></span>
+        </div>
+        <div class="tex-pics" id="tex-pics" hidden>
+          <div class="tex-pics-top">
+            <button type="button" class="btn sm primary" data-action="tex-pic-add">+ Add picture</button>
+            <span class="small muted" style="flex:1;min-width:140px">Drop or paste images into the editor, or drop onto a card to replace it.</span>
+            <button type="button" class="btn sm ghost" data-action="tex-pics-toggle" aria-label="Close pictures">✕</button>
+          </div>
+          <div class="tex-pics-grid" id="tex-pics-grid"></div>
+          <input type="file" id="tex-pic-file" accept=".png,.jpg,.jpeg,.pdf,.svg,.eps,.webp,image/png,image/jpeg,image/svg+xml,image/webp,application/pdf" multiple hidden>
+          <input type="file" id="tex-pic-replace-file" accept=".png,.jpg,.jpeg,.pdf,.svg,.eps,.webp,image/png,image/jpeg,image/svg+xml,image/webp,application/pdf" hidden>
         </div>
         <div class="tex-find" id="tex-find" hidden>
           <div class="tex-find-row">
@@ -9316,6 +9807,40 @@ async function texOpen(C, path, reload) {
         <textarea id="tex-src"></textarea>
       </div><div class="tex-handle" role="separator" aria-orientation="vertical" aria-label="Resize code and PDF" tabindex="0" title="Drag to resize; drag to the edge to hide one side (double-click to reset)"></div><div class="tex-right"><div id="tex-errors"></div><div id="tex-pdf" class="tex-pdf"></div></div></div>`;
     texApplyView();
+    const pAdd = $('#tex-pic-file'), pRep = $('#tex-pic-replace-file'), pDrawer = $('#tex-pics');
+    if (pAdd) pAdd.addEventListener('change', ev => { const fs = [...(ev.target.files || [])]; ev.target.value = ''; if (fs.length) texPicUploadFiles(fs, false); });
+    if (pRep) pRep.addEventListener('change', ev => { const f = ev.target.files && ev.target.files[0]; ev.target.value = ''; const tgt = TEX.picReplaceTarget; TEX.picReplaceTarget = ''; if (f && tgt) texPicReplaceFile(tgt, f); });
+    if (pDrawer) {
+      pDrawer.addEventListener('dblclick', ev => {
+        const nm = ev.target.closest && ev.target.closest('[data-pic-name]');
+        if (nm) texPicRename(nm.dataset.picName);
+      });
+      pDrawer.addEventListener('dragover', ev => {
+        const hasFiles = ev.dataTransfer && [...(ev.dataTransfer.items || [])].some(it => it.kind === 'file');
+        if (!hasFiles) return;
+        ev.preventDefault();
+        const card = ev.target.closest && ev.target.closest('.tex-pic-card');
+        $$('#tex-pics .tex-pic-card.over').forEach(x => { if (x !== card) x.classList.remove('over'); });
+        if (card) { card.classList.add('over'); pDrawer.classList.remove('over'); }
+        else pDrawer.classList.add('over');
+      });
+      pDrawer.addEventListener('dragleave', ev => {
+        if (!pDrawer.contains(ev.relatedTarget)) {
+          pDrawer.classList.remove('over');
+          $$('#tex-pics .tex-pic-card.over').forEach(x => x.classList.remove('over'));
+        }
+      });
+      pDrawer.addEventListener('drop', ev => {
+        ev.preventDefault();
+        pDrawer.classList.remove('over');
+        const card = ev.target.closest && ev.target.closest('.tex-pic-card');
+        $$('#tex-pics .tex-pic-card.over').forEach(x => x.classList.remove('over'));
+        const files = [...((ev.dataTransfer && ev.dataTransfer.files) || [])];
+        if (!files.length) return;
+        if (card && card.dataset.pic) texPicReplaceFile(card.dataset.pic, files[0]);
+        else texPicUploadFiles(files, false);
+      });
+    }
   }
   const cmP = reload && TEX.cm ? Promise.resolve() : texEnsureCm();
   const stillHere = () => parseRoute().tex === path && TEX.cid === C.id && TEX.path === path;
@@ -9352,6 +9877,7 @@ async function texOpen(C, path, reload) {
     TEX._applying = true; cm.setValue(src); cm.clearHistory(); TEX._applying = false;
     TEX.cm = cm;
     texAttachAutoPairs(cm);
+    texAttachPicDropAndPaste(cm);
     texApplyView();   // the pane may have been created hidden or at another width
     texRefreshOutline();
     texUpdateWordCount();
@@ -9361,7 +9887,7 @@ async function texOpen(C, path, reload) {
       TEX.dirty = true; texStatus('Editing…');
       clearTimeout(TEX.timer); TEX.timer = setTimeout(texSave, docsGhMode() ? 4500 : 1500);
       clearTimeout(TEX._metaTimer);
-      TEX._metaTimer = setTimeout(() => { texRefreshOutline(); texUpdateWordCount(); if (TEX_FIND.open) texFindUpdate(false); }, 220);
+      TEX._metaTimer = setTimeout(() => { texRefreshOutline(); texUpdateWordCount(); if (TEX.picsOpen) texPicsRender(); if (TEX_FIND.open) texFindUpdate(false); }, 220);
       if (chg && chg.origin && chg.origin !== 'setValue') texAcUpdate(inst, false);
     });
     cm.on('cursorActivity', () => {
@@ -9406,6 +9932,7 @@ async function texOpen(C, path, reload) {
         Object.assign(TEX, { cid: C.id, dir, path, mtime: cached.mtime || 0, ver: '', pdfMtime: (pdfCache && pdfCache.pdfMtime) || 0, dirty: false, conflict: false });
         const cb = $('#tex-conflict'); if (cb) cb.hidden = true;
         mountCm(cached.src);
+        texPicsLoad((DOCGH.tex || {})[k] || null);
         let shownPdf = false;
         if (hasCachedPdf) shownPdf = showPdfBytes(new Uint8Array(pdfCache.bytes));
         else { const pb = $('#tex-pdf'); if (pb) pb.innerHTML = '<div class="empty small">Loading compiled PDF…</div>'; }
@@ -9415,7 +9942,7 @@ async function texOpen(C, path, reload) {
           if (!ok && !rec) { texStatus('Offline · showing cached copy'); return; }
           const needTex = !!(rec && !rec.del && rec.blob && ((cached.blob && cached.blob !== rec.blob) || (rec.mtime || 0) > (cached.mtime || 0)));
           const needPdf = !!(rec && rec.pdfBlob && (!pdfCache || !hasCachedPdf || (pdfCache.pdfBlob !== rec.pdfBlob && (rec.pdfMtime || 0) >= (pdfCache.pdfMtime || 0))));
-          if (rec && rec.assetsBlob) texGetAssets(k, rec).then(texLoadBibFromAssets).catch(() => {});
+          if (rec) texPicsLoad(rec);
           const [texRes, pdfBytes] = await Promise.all([
             needTex ? ghApi('git/blobs/' + rec.blob).then(b => nbUnpack(b.content)).catch(() => null) : Promise.resolve(null),
             needPdf ? fetchPdfBlob(rec.pdfBlob, rec.pdfMtime || 0) : Promise.resolve(null)
@@ -9448,7 +9975,6 @@ async function texOpen(C, path, reload) {
       // Cold / reload path: fetch .tex and .pdf in parallel with CodeMirror, and show editor as soon as .tex is ready
       const { rec } = await stateP;
       if (!rec && !cached) throw new Error('LaTeX file not found in synced documents');
-      if (rec && rec.assetsBlob) texGetAssets(k, rec).then(texLoadBibFromAssets).catch(() => {});
       const needTex = !!(rec && !rec.del && rec.blob && (!cached || reload || (cached.blob && cached.blob !== rec.blob) || (rec.mtime || 0) > (cached.mtime || 0)));
       const srcP = needTex
         ? ghApi('git/blobs/' + rec.blob).then(async b => {
@@ -9469,6 +9995,7 @@ async function texOpen(C, path, reload) {
       Object.assign(TEX, { cid: C.id, dir, path, mtime: srcRes.mtime, ver: '', pdfMtime, dirty: false, conflict: false });
       const b = $('#tex-conflict'); if (b) b.hidden = true;
       mountCm(srcRes.src);
+      texPicsLoad(rec || null);
 
       if (rec && rec.pdfBlob && !(pdfCache && pdfCache.pdfBlob === rec.pdfBlob && hasCachedPdf)) {
         const pb = $('#tex-pdf'); if (pb) pb.innerHTML = '<div class="empty small">Loading compiled PDF…</div>';
@@ -9490,6 +10017,7 @@ async function texOpen(C, path, reload) {
     Object.assign(TEX, { cid: C.id, dir, path, mtime: j.mtime, ver: j.ver || '', pdfMtime: j.pdfMtime || 0, dirty: false, conflict: false, bibEntries: texParseBib(j.bib || '') });
     const b = $('#tex-conflict'); if (b) b.hidden = true;
     mountCm(j.src);
+    texPicsLoad();
     texPreview(j.pdf);
     texStatus(reload
       ? 'Loaded the latest version'
@@ -9564,7 +10092,7 @@ async function noteEdit(lid, key) {
    =================================================================== */
 const LS_LIBLOCAL = 'studyhub.liblocal.v1', LS_LIBGH = 'studyhub.libgh.v1';
 const LIB_GH_MAX = 45 * 1024 * 1024;
-const LIB = { items: [], folders: [], ghItems: [], ghFolders: [], path: '', loaded: false, serverOk: false, serverErr: '', ghSyncing: false, ghAt: 0, ghErr: '', shelf: 'all', q: '' };
+const LIB = { items: [], folders: [], ghItems: [], ghFolders: [], ghOverrides: {}, path: '', loaded: false, serverOk: false, serverErr: '', ghSyncing: false, ghSaving: false, ghAt: 0, ghErr: '', ghGen: 0, ghQueue: Promise.resolve(), shelf: 'all', q: '', dragId: '', editingId: '', _tap: null };
 const LR = { id: '', doc: null, box: null, page: 1, numPages: 0, saveT: 0, dirty: false, toc: null, hits: [], hitIdx: -1, searching: false, io: null, ro: null, gen: 0, dict: '' };
 
 const libHref = id => '#/read/' + String(id).split('/').map(encodeURIComponent).join('/');
@@ -9586,9 +10114,17 @@ function libProgress(id) {
   return r && !r.del && r.p ? r : null;
 }
 function libAllItems() {
+  const ovs = LIB.ghOverrides || {};
+  const base = (LIB.items || []).reduce((acc, x) => {
+    const ov = ovs[x.id];
+    if (ov && ov.del) return acc;
+    if (ov) acc.push(Object.assign({}, x, { name: ov.name || x.name, folder: ov.folder !== undefined ? ov.folder : x.folder, overridden: true }));
+    else acc.push(x);
+    return acc;
+  }, []);
   const local = libLocalList().map(x => Object.assign({ local: true }, x));
   const gh = (LIB.ghItems || []).map(x => Object.assign({ gh: true }, x));
-  return [...LIB.items, ...gh, ...local];
+  return [...base, ...gh, ...local];
 }
 function libAllFolders() {
   const s = new Set([...(LIB.folders || []), ...(LIB.ghFolders || [])]);
@@ -9614,10 +10150,11 @@ function libLoadGhCache() {
   if (c && typeof c === 'object') {
     LIB.ghItems = Array.isArray(c.items) ? c.items : [];
     LIB.ghFolders = Array.isArray(c.folders) ? c.folders : [];
+    LIB.ghOverrides = c.overrides && typeof c.overrides === 'object' ? c.overrides : {};
   }
 }
 function libSaveGhCache(sha) {
-  ls.set(LS_LIBGH, { items: LIB.ghItems, folders: LIB.ghFolders, sha: sha || null });
+  ls.set(LS_LIBGH, { items: LIB.ghItems, folders: LIB.ghFolders, overrides: LIB.ghOverrides || {}, sha: sha || null });
 }
 async function libGhFetchState() {
   try {
@@ -9632,74 +10169,111 @@ async function libGhFetchState() {
       if (e.path === 'index.enc') idxSha = e.sha;
       else if (e.path.startsWith('pdf/') && e.path.endsWith('.enc')) blobs[e.path.slice(4, -4)] = e.sha;
     }
-    let index = { v: 1, folders: [], items: {} };
+    let index = { v: 1, folders: [], items: {}, overrides: {} };
     if (idxSha) {
       try {
         const parsed = await nbUnpack((await ghApi('git/blobs/' + idxSha)).content);
-        if (parsed && typeof parsed === 'object') index = { v: 1, folders: Array.isArray(parsed.folders) ? parsed.folders : [], items: parsed.items && typeof parsed.items === 'object' ? parsed.items : {} };
+        if (parsed && typeof parsed === 'object') {
+          index = {
+            v: 1,
+            folders: Array.isArray(parsed.folders) ? parsed.folders : [],
+            items: parsed.items && typeof parsed.items === 'object' ? parsed.items : {},
+            overrides: parsed.overrides && typeof parsed.overrides === 'object' ? parsed.overrides : {}
+          };
+        }
       } catch (e) { /* different key */ }
     }
     return { exists: true, sha, index, blobs };
   } catch (e) {
-    if (e.status === 404) return { exists: false, sha: null, index: { v: 1, folders: [], items: {} }, blobs: {} };
+    if (e.status === 404) return { exists: false, sha: null, index: { v: 1, folders: [], items: {}, overrides: {} }, blobs: {} };
     throw e;
   }
 }
 function libGhSyncLabel() {
   if (!libGhEnabled()) return '';
+  if (LIB.ghSaving) return 'Saving…';
   if (LIB.ghSyncing) return 'Syncing…';
   if (LIB.ghErr) return 'Sync error: ' + LIB.ghErr;
   if (!LIB.ghAt) return '';
   const m = Math.round((Date.now() - LIB.ghAt) / 60000);
   return 'Synced ' + (m < 1 ? 'just now' : m === 1 ? '1 min ago' : m + ' min ago');
 }
+function libUpdateSyncMsg() {
+  const sm = $('#lib-sync-msg'); if (sm) sm.textContent = libGhSyncLabel();
+}
 async function libGhPull(manual = false) {
   if (!libGhEnabled() || LIB.ghSyncing) return;
+  const gen = LIB.ghGen;
   LIB.ghSyncing = true;
-  const sm = $('#lib-sync-msg'); if (sm) sm.textContent = libGhSyncLabel();
+  libUpdateSyncMsg();
   try {
     const st = await libGhFetchState();
+    // Never let an in-flight pull overwrite a newer local edit/commit
+    if (LIB.ghGen !== gen) return;
     LIB.ghItems = Object.values(st.index.items || {}).filter(x => x && x.id && x.blob).map(x => Object.assign({ gh: true }, x));
     LIB.ghFolders = st.index.folders || [];
+    LIB.ghOverrides = st.index.overrides || {};
     LIB.ghAt = Date.now(); LIB.ghErr = '';
     libSaveGhCache(st.sha);
-    if (parseRoute().name === 'read' && !parseRoute().item) renderLibList();
+    if (parseRoute().name === 'read' && !parseRoute().item && !LIB.editingId) renderLibList();
     if (manual) toast('Reading library synced');
   } catch (e) {
     LIB.ghErr = e.message || String(e);
     if (manual) toast('Sync failed: ' + LIB.ghErr);
   } finally {
     LIB.ghSyncing = false;
-    const sm2 = $('#lib-sync-msg'); if (sm2) sm2.textContent = libGhSyncLabel();
+    libUpdateSyncMsg();
   }
 }
-async function libGhCommit(mutator) {
-  const st = await libGhFetchState();
-  await mutator(st);
-  const nextTree = [];
-  const cleanItems = {};
-  for (const [id, it] of Object.entries(st.index.items || {})) {
-    if (!it || !it.blob) continue;
-    const uid = id.startsWith('gh:') ? id.slice(3) : id;
-    cleanItems[id] = it;
-    nextTree.push({ path: 'pdf/' + uid + '.enc', mode: '100644', type: 'blob', sha: it.blob });
-  }
-  st.index.items = cleanItems;
-  st.index.folders = [...new Set((st.index.folders || []).map(libCleanFolderName).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
-  const idxB64 = await nbPack(st.index);
-  const idxBlob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: idxB64, encoding: 'base64' }) });
-  nextTree.unshift({ path: 'index.enc', mode: '100644', type: 'blob', sha: idxBlob.sha });
-  const tree = await ghApi('git/trees', { method: 'POST', body: JSON.stringify({ tree: nextTree }) });
-  const commit = await ghApi('git/commits', { method: 'POST', body: JSON.stringify({ message: 'StudyHub reading', tree: tree.sha, parents: [] }) });
-  if (st.exists) {
-    await ghApi('git/refs/heads/reading', { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: true }) });
-  } else {
-    await ghApi('git/refs', { method: 'POST', body: JSON.stringify({ ref: 'refs/heads/reading', sha: commit.sha }) });
-  }
-  LIB.ghItems = Object.values(cleanItems).map(x => Object.assign({ gh: true }, x));
-  LIB.ghFolders = st.index.folders;
-  LIB.ghAt = Date.now(); LIB.ghErr = '';
-  libSaveGhCache(commit.sha);
+function libGhCommit(mutator) {
+  // Increment synchronously so any in-flight libGhPull cannot clobber optimistic edits;
+  // serialize commits so rapid renames / drags never race or overwrite each other.
+  const myGen = ++LIB.ghGen;
+  const run = async () => {
+    LIB.ghSaving = true;
+    libUpdateSyncMsg();
+    try {
+      const st = await libGhFetchState();
+      st.index.overrides = st.index.overrides && typeof st.index.overrides === 'object' ? st.index.overrides : {};
+      await mutator(st);
+      const nextTree = [];
+      const cleanItems = {};
+      for (const [id, it] of Object.entries(st.index.items || {})) {
+        if (!it || !it.blob) continue;
+        const uid = id.startsWith('gh:') ? id.slice(3) : id;
+        cleanItems[id] = it;
+        nextTree.push({ path: 'pdf/' + uid + '.enc', mode: '100644', type: 'blob', sha: it.blob });
+      }
+      st.index.items = cleanItems;
+      st.index.folders = [...new Set((st.index.folders || []).map(libCleanFolderName).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+      const idxB64 = await nbPack(st.index);
+      const idxBlob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: idxB64, encoding: 'base64' }) });
+      nextTree.unshift({ path: 'index.enc', mode: '100644', type: 'blob', sha: idxBlob.sha });
+      const tree = await ghApi('git/trees', { method: 'POST', body: JSON.stringify({ tree: nextTree }) });
+      const commit = await ghApi('git/commits', { method: 'POST', body: JSON.stringify({ message: 'StudyHub reading', tree: tree.sha, parents: [] }) });
+      if (st.exists) {
+        await ghApi('git/refs/heads/reading', { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: true }) });
+      } else {
+        await ghApi('git/refs', { method: 'POST', body: JSON.stringify({ ref: 'refs/heads/reading', sha: commit.sha }) });
+      }
+      if (LIB.ghGen === myGen) {
+        LIB.ghItems = Object.values(cleanItems).map(x => Object.assign({ gh: true }, x));
+        LIB.ghFolders = st.index.folders;
+        LIB.ghOverrides = st.index.overrides || {};
+        LIB.ghAt = Date.now(); LIB.ghErr = '';
+        libSaveGhCache(commit.sha);
+      }
+    } catch (e) {
+      LIB.ghErr = e.message || String(e);
+      throw e;
+    } finally {
+      if (LIB.ghGen === myGen) LIB.ghSaving = false;
+      libUpdateSyncMsg();
+    }
+  };
+  const p = LIB.ghQueue.then(run, run);
+  LIB.ghQueue = p.catch(() => {});
+  return p;
 }
 async function libRefresh() {
   libLoadGhCache();
@@ -9758,8 +10332,14 @@ function libFlushPos() {
   if (LR.dirty) { LR.dirty = false; saveP(); }
   if (typeof libAnnFlush === 'function') libAnnFlush();
 }
+function libCloseFolderMenu() {
+  const m = $('#lib-folder-menu'); if (m) m.remove();
+}
 function libLeave() {
   libFlushPos();
+  libCloseFolderMenu();
+  if (LIB._tap) { clearTimeout(LIB._tap.timer); LIB._tap = null; }
+  LIB.editingId = ''; LIB.dragId = '';
   if (typeof libAnnReset === 'function') libAnnReset();
   if (typeof langHoverHide === 'function') langHoverHide();
   if (typeof zhSheetClose === 'function') zhSheetClose();
@@ -9772,6 +10352,8 @@ function libLeave() {
 
 function viewRead(r) {
   if (r.item) return viewReadOpen(r.item);
+  libCloseFolderMenu();
+  LIB.editingId = ''; LIB.dragId = '';
   main.innerHTML = `<div class="row" style="align-items:center;margin-bottom:6px">
       <h1 style="margin:.1em 0;flex:1">Reading</h1>
       <button class="btn primary" data-action="lib-upload">+ Upload PDF</button>
@@ -9791,17 +10373,19 @@ function viewRead(r) {
       <span class="small muted" id="lib-sync-msg">${esc(libGhSyncLabel())}</span>
       <input type="search" id="lib-q" value="${esc(LIB.q)}" placeholder="Filter library…" aria-label="Filter library" style="padding:6px 10px;border:1px solid var(--border);border-radius:9px;background:var(--surface);min-width:170px">
     </div>
-    <div class="card list-card" id="lib-list"><div class="empty small">Loading…</div></div>`;
+    <div class="card list-card" id="lib-list"><div class="empty small">Loading…</div></div>
+    <p class="small muted" id="lib-org-tip" style="margin:6px 2px 0;font-size:.76rem" hidden>Tip: drag any PDF onto a folder above to move it, click its folder pill to pick a folder, or double-tap its title to rename.</p>`;
   const fi = $('#lib-file');
   if (fi) fi.addEventListener('change', ev => { const fs = [...(ev.target.files || [])]; ev.target.value = ''; if (fs.length) libUploadFiles(fs); });
   const qi = $('#lib-q');
   if (qi) qi.addEventListener('input', ev => { LIB.q = ev.target.value; renderLibList(); });
   const dz = $('#lib-drop');
   if (dz) {
-    ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.add('over'); }));
-    ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { e.preventDefault(); dz.classList.remove('over'); }));
-    dz.addEventListener('drop', e => { const fs = [...(e.dataTransfer && e.dataTransfer.files || [])]; if (fs.length) libUploadFiles(fs); });
+    ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, e => { if (LIB.dragId) return; e.preventDefault(); dz.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, e => { if (LIB.dragId) return; e.preventDefault(); dz.classList.remove('over'); }));
+    dz.addEventListener('drop', e => { if (LIB.dragId) return; const fs = [...(e.dataTransfer && e.dataTransfer.files || [])]; if (fs.length) libUploadFiles(fs); });
   }
+  libBindListInteractions();
   libRefresh().then(() => {
     if (parseRoute().name !== 'read' || parseRoute().item) return;
     renderLibList();
@@ -9809,8 +10393,129 @@ function viewRead(r) {
   });
 }
 
+function libBindListInteractions() {
+  const list = $('#lib-list'), shelves = $('#lib-shelves');
+  if (!list || !shelves) return;
+
+  // Single-tap opens PDF (with brief double-tap window), double-tap / double-click renames inline!
+  list.addEventListener('click', ev => {
+    const a = ev.target.closest && ev.target.closest('a.lib-title[data-editable="1"]');
+    if (!a || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey || ev.button > 0) return;
+    ev.preventDefault();
+    const id = a.dataset.id, href = a.getAttribute('href'), now = Date.now();
+    if (LIB._tap && LIB._tap.id === id && now - LIB._tap.t < 320) {
+      clearTimeout(LIB._tap.timer);
+      LIB._tap = null;
+      libStartRename(id);
+      return;
+    }
+    if (LIB._tap) clearTimeout(LIB._tap.timer);
+    const timer = setTimeout(() => { LIB._tap = null; location.hash = href; }, 230);
+    LIB._tap = { id, t: now, timer };
+  });
+  list.addEventListener('dblclick', ev => {
+    const t = ev.target.closest && ev.target.closest('.lib-title[data-editable="1"]');
+    if (!t) return;
+    ev.preventDefault();
+    if (LIB._tap) { clearTimeout(LIB._tap.timer); LIB._tap = null; }
+    libStartRename(t.dataset.id);
+  });
+
+  // Desktop HTML5 drag & drop from PDF rows onto folder pills
+  list.addEventListener('dragstart', ev => {
+    const row = ev.target.closest && ev.target.closest('.lib-row[draggable="true"]');
+    if (!row || LIB.editingId) { ev.preventDefault(); return; }
+    libCloseFolderMenu();
+    LIB.dragId = row.dataset.id;
+    row.classList.add('dragging');
+    shelves.classList.add('lib-dragging');
+    try { ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/studyhub-lib', LIB.dragId); } catch (e) {}
+  });
+  list.addEventListener('dragend', () => {
+    LIB.dragId = '';
+    $$('#lib-list .lib-row.dragging').forEach(x => x.classList.remove('dragging'));
+    shelves.classList.remove('lib-dragging');
+    $$('#lib-shelves .lib-shelf.drop-over').forEach(x => x.classList.remove('drop-over'));
+  });
+  shelves.addEventListener('dragover', ev => {
+    if (!LIB.dragId) return;
+    const pill = ev.target.closest && ev.target.closest('.lib-shelf[data-drop-folder]');
+    if (!pill) return;
+    ev.preventDefault();
+    try { ev.dataTransfer.dropEffect = 'move'; } catch (e) {}
+    $$('#lib-shelves .lib-shelf.drop-over').forEach(x => { if (x !== pill) x.classList.remove('drop-over'); });
+    pill.classList.add('drop-over');
+  });
+  shelves.addEventListener('dragleave', ev => {
+    const pill = ev.target.closest && ev.target.closest('.lib-shelf[data-drop-folder]');
+    if (pill && !pill.contains(ev.relatedTarget)) pill.classList.remove('drop-over');
+  });
+  shelves.addEventListener('drop', ev => {
+    if (!LIB.dragId) return;
+    const pill = ev.target.closest && ev.target.closest('.lib-shelf[data-drop-folder]');
+    if (!pill) return;
+    ev.preventDefault();
+    const id = LIB.dragId, folder = pill.dataset.dropFolder || '';
+    LIB.dragId = '';
+    $$('#lib-list .lib-row.dragging').forEach(x => x.classList.remove('dragging'));
+    shelves.classList.remove('lib-dragging');
+    $$('#lib-shelves .lib-shelf.drop-over').forEach(x => x.classList.remove('drop-over'));
+    libUpdateItem(id, { folder });
+  });
+
+  // Touch / Apple Pencil drag from the ⋮⋮ grip handle onto folder pills
+  list.addEventListener('pointerdown', ev => {
+    if (ev.pointerType === 'mouse' || ev.button > 0) return;
+    const grip = ev.target.closest && ev.target.closest('.lib-grip');
+    const row = grip && grip.closest('.lib-row');
+    if (!row || LIB.editingId) return;
+    ev.preventDefault();
+    libCloseFolderMenu();
+    const id = row.dataset.id;
+    const it = libAllItems().find(x => x.id === id);
+    if (!it) return;
+    LIB.dragId = id;
+    row.classList.add('dragging');
+    shelves.classList.add('lib-dragging');
+    const ghost = document.createElement('div');
+    ghost.className = 'lib-drag-ghost';
+    ghost.textContent = it.name;
+    ghost.style.left = ev.clientX + 'px';
+    ghost.style.top = ev.clientY + 'px';
+    document.body.appendChild(ghost);
+    let overPill = null;
+    try { grip.setPointerCapture(ev.pointerId); } catch (e) {}
+    const move = e => {
+      ghost.style.left = e.clientX + 'px';
+      ghost.style.top = e.clientY + 'px';
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const pill = el && el.closest && el.closest('#lib-shelves .lib-shelf[data-drop-folder]');
+      if (overPill !== pill) {
+        if (overPill) overPill.classList.remove('drop-over');
+        overPill = pill || null;
+        if (overPill) overPill.classList.add('drop-over');
+      }
+    };
+    const end = () => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', end);
+      grip.removeEventListener('pointercancel', end);
+      ghost.remove();
+      const targetFolder = overPill ? (overPill.dataset.dropFolder || '') : null;
+      if (overPill) overPill.classList.remove('drop-over');
+      row.classList.remove('dragging');
+      shelves.classList.remove('lib-dragging');
+      LIB.dragId = '';
+      if (targetFolder !== null) libUpdateItem(id, { folder: targetFolder });
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', end);
+    grip.addEventListener('pointercancel', end);
+  });
+}
+
 function renderLibList() {
-  const sub = $('#lib-sub'), nf = $('#lib-newfolder-btn'), hint = $('#lib-drop-hint'), shelves = $('#lib-shelves'), cont = $('#lib-cont'), list = $('#lib-list'), sm = $('#lib-sync-msg');
+  const sub = $('#lib-sub'), nf = $('#lib-newfolder-btn'), hint = $('#lib-drop-hint'), shelves = $('#lib-shelves'), cont = $('#lib-cont'), list = $('#lib-list'), sm = $('#lib-sync-msg'), tip = $('#lib-org-tip');
   if (!list) return;
   if (nf) nf.hidden = !(LIB.serverOk || libGhEnabled());
   if (sm) sm.textContent = libGhSyncLabel();
@@ -9829,6 +10534,7 @@ function renderLibList() {
     else if (libGhMode()) hint.textContent = `Uploading encrypted to ${dest} (syncs to all your devices; files over 45 MB stay on this device)`;
     else hint.textContent = 'Stored locally in this browser (private to this device)';
   }
+  if (tip) tip.hidden = !(all.length && (LIB.serverOk || libGhEnabled() || all.some(x => x.local)));
   // Continue reading strip (items with saved progress, most recently read first)
   if (cont) {
     const recent = all.map(it => ({ it, pr: libProgress(it.id) })).filter(x => x.pr && x.pr.p > 0)
@@ -9843,14 +10549,14 @@ function renderLibList() {
         </a>`;
       }).join('')}</div>` : '';
   }
-  // Shelf filter pills
+  // Shelf filter pills (also drag-and-drop targets!)
   if (shelves) {
     const counts = { all: all.length, __root: all.filter(x => !x.folder).length };
     folders.forEach(f => { counts[f] = all.filter(x => x.folder === f || x.folder.startsWith(f + '/')).length; });
-    const pill = (k, label, n) => `<button class="lib-shelf ${LIB.shelf === k ? 'active' : ''}" data-action="lib-shelf" data-k="${esc(k)}">${esc(label)} <span class="cnt">${n}</span></button>`;
+    const pill = (k, label, n, dropFolder) => `<button class="lib-shelf ${LIB.shelf === k ? 'active' : ''}" data-action="lib-shelf" data-k="${esc(k)}"${dropFolder !== undefined ? ` data-drop-folder="${esc(dropFolder)}" title="Click to filter, or drop a PDF here to move it"` : ''}>${esc(label)} <span class="cnt">${n}</span></button>`;
     shelves.innerHTML = pill('all', 'All', counts.all)
-      + folders.map(f => pill(f, f, counts[f] || 0)).join('')
-      + (counts.__root > 0 ? pill('__root', 'Unfiled', counts.__root) : '');
+      + folders.map(f => pill(f, f, counts[f] || 0, f)).join('')
+      + (all.length > 0 ? pill('__root', 'Unfiled', counts.__root, '') : '');
   }
   // Filtered PDF list
   const q = (LIB.q || '').trim().toLowerCase();
@@ -9873,25 +10579,55 @@ function renderLibList() {
   list.innerHTML = shown.map(it => {
     const pr = libProgress(it.id), pct = pr && pr.n ? Math.min(100, Math.round(100 * pr.p / pr.n)) : 0, done = pr && pr.n && pr.p >= pr.n;
     const unavail = !it.local && !it.gh && window.STUDYHUB_PDFMAP && !STUDYHUB_PDFMAP[it.rel];
-    const titleHtml = unavail
-      ? `<span style="flex:1;min-width:180px"><b>${esc(it.name)}</b> <span class="small muted">(over 95 MB — available on Mac / Tailscale)</span></span>`
-      : `<a style="flex:1;min-width:180px" href="${libHref(it.id)}"><b>${esc(it.name)}</b></a>`;
+    const canManage = it.local || LIB.serverOk || libGhEnabled();
+    const canDelete = it.local || (it.gh ? libGhEnabled() : LIB.serverOk);
+    const editing = LIB.editingId === it.id;
+    const titleHtml = editing
+      ? `<input type="text" class="lib-rename-in" id="lib-rename-in" data-id="${esc(it.id)}" value="${esc(it.name)}" aria-label="Rename PDF">`
+      : (unavail
+        ? `<span class="lib-title" data-id="${esc(it.id)}" data-editable="${canManage ? '1' : '0'}"><b>${esc(it.name)}</b> <span class="small muted">(over 95 MB — available on Mac / Tailscale)</span></span>`
+        : `<a class="lib-title" href="${libHref(it.id)}" data-id="${esc(it.id)}" data-editable="${canManage ? '1' : '0'}" title="${canManage ? 'Click to open · double-tap to rename' : esc(it.name)}"><b>${esc(it.name)}</b></a>`);
     const progHtml = pr ? `<span class="lib-pmini${done ? ' done' : ''}" title="${pct}% read"><i style="width:${pct}%"></i></span><span class="small muted">p. ${pr.p}${pr.n ? '/' + pr.n : ''}</span>` : '';
-    const canManage = it.gh ? libGhEnabled() : LIB.serverOk;
+    const folderBtn = canManage
+      ? `<button type="button" class="lib-badge lib-folder-btn${it.folder ? '' : ' empty-folder'}" data-action="lib-folder-pick" data-id="${esc(it.id)}" title="Click to change folder (or drag row onto a folder pill)">${it.folder ? esc(it.folder) : '+ Folder'}</button>`
+      : (it.folder ? `<span class="lib-badge">${esc(it.folder)}</span>` : '');
     const acts = it.local
-      ? `<span class="lib-badge" title="Saved in this browser only">This device</span><button class="btn sm ghost" data-action="lib-local-del" data-id="${esc(it.id)}">Remove</button>`
-      : (canManage ? `<button class="btn sm ghost" data-action="lib-move" data-id="${esc(it.id)}" title="Rename or move to another folder">Move / Rename</button><button class="btn sm ghost" data-action="lib-del" data-id="${esc(it.id)}" title="${it.gh ? 'Remove from synced library' : 'Move to Reading/.trash'}">Delete</button>` : '');
-    return `<div class="lib-row">
+      ? `<span class="lib-badge" title="Saved in this browser only">This device</span><button class="btn sm ghost" data-action="lib-rename" data-id="${esc(it.id)}" title="Rename">✎</button><button class="btn sm ghost" data-action="lib-local-del" data-id="${esc(it.id)}">Remove</button>`
+      : `${canManage ? `<button class="btn sm ghost" data-action="lib-rename" data-id="${esc(it.id)}" title="Rename (or double-tap title)">✎</button>` : ''}${canDelete ? `<button class="btn sm ghost" data-action="lib-del" data-id="${esc(it.id)}" title="${it.gh ? 'Remove from synced library' : 'Move to Reading/.trash'}">Delete</button>` : ''}`;
+    return `<div class="lib-row" data-id="${esc(it.id)}"${canManage && !editing ? ' draggable="true"' : ''}>
+      ${canManage ? `<span class="lib-grip" title="Drag onto a folder above to move">⋮⋮</span>` : ''}
       <span class="code">PDF</span>
       ${titleHtml}
       <div class="lib-meta">
-        ${it.folder ? `<span class="lib-badge">${esc(it.folder)}</span>` : ''}
+        ${folderBtn}
         ${progHtml}
         <span>${libSize(it.size)}</span>
         ${acts}
       </div>
     </div>`;
   }).join('');
+  if (LIB.editingId) {
+    const inp = $('#lib-rename-in');
+    if (inp) {
+      inp.focus();
+      inp.select();
+      let done = false;
+      const finish = save => {
+        if (done) return;
+        done = true;
+        const val = inp.value;
+        const targetId = inp.dataset.id;
+        LIB.editingId = '';
+        if (save) libUpdateItem(targetId, { name: val });
+        else renderLibList();
+      };
+      inp.addEventListener('keydown', ev => {
+        if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+        else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+      });
+      inp.addEventListener('blur', () => finish(true));
+    }
+  }
 }
 
 async function libUploadFiles(files) {
@@ -9982,39 +10718,159 @@ async function libNewFolder() {
   } catch (e) { toast('Could not create folder: ' + e.message); }
 }
 
-async function libMoveItem(id) {
+function libStartRename(id) {
   const it = libAllItems().find(x => x.id === id);
   if (!it) return;
-  const newName = prompt('PDF title:', it.name);
-  if (newName === null) return;
+  libCloseFolderMenu();
+  LIB.editingId = id;
+  renderLibList();
+}
+
+function libOpenFolderMenu(id, anchor) {
+  const existing = $('#lib-folder-menu');
+  if (existing && existing.dataset.id === id) { existing.remove(); return; }
+  libCloseFolderMenu();
+  const it = libAllItems().find(x => x.id === id);
+  if (!it || !anchor) return;
   const folders = libAllFolders();
-  const hint = folders.length ? ` (existing: ${folders.join(', ')}; leave blank for Unfiled)` : ' (leave blank for Unfiled)';
-  const newFolder = prompt('Folder' + hint + ':', it.folder || '');
-  if (newFolder === null) return;
-  const cleanTitle = newName.trim() || it.name;
-  const cleanFolder = libCleanFolderName(newFolder);
-  try {
-    if (it.gh) {
+  const cur = it.folder || '';
+  const m = document.createElement('div');
+  m.id = 'lib-folder-menu';
+  m.className = 'lib-folder-menu';
+  m.dataset.id = id;
+  const rowBtn = (f, label) => `<button type="button" class="${cur === f ? 'cur' : ''}" data-action="lib-folder-set" data-id="${esc(id)}" data-f="${esc(f)}"><span>${esc(label)}</span>${cur === f ? '<span>✓</span>' : ''}</button>`;
+  m.innerHTML = rowBtn('', 'Unfiled')
+    + folders.map(f => rowBtn(f, f)).join('')
+    + `<button type="button" data-action="lib-folder-set" data-id="${esc(id)}" data-f="__new__" style="border-top:1px solid var(--border);margin-top:2px;padding-top:7px;color:var(--accent)">+ New folder…</button>`;
+  document.body.appendChild(m);
+  const r = anchor.getBoundingClientRect();
+  const mw = Math.max(170, m.offsetWidth || 180);
+  const left = Math.max(8, Math.min(window.innerWidth - mw - 8, r.right - mw));
+  const spaceBelow = window.innerHeight - r.bottom - 10;
+  m.style.left = left + 'px';
+  if (spaceBelow >= 140) m.style.top = (r.bottom + 4) + 'px';
+  else m.style.bottom = (window.innerHeight - r.top + 4) + 'px';
+}
+
+function libPickFolderChoice(id, choice) {
+  libCloseFolderMenu();
+  if (choice === '__new__') {
+    const raw = prompt('New folder name (e.g. "Books", "Papers", or "Papers/ML"):');
+    const clean = libCleanFolderName(raw || '');
+    if (!clean) return;
+    libUpdateItem(id, { folder: clean });
+    return;
+  }
+  libUpdateItem(id, { folder: choice || '' });
+}
+
+document.addEventListener('mousedown', ev => {
+  const m = $('#lib-folder-menu');
+  if (m && !m.contains(ev.target) && !(ev.target.closest && ev.target.closest('[data-action="lib-folder-pick"]'))) m.remove();
+});
+document.addEventListener('keydown', ev => {
+  if (ev.key === 'Escape') libCloseFolderMenu();
+});
+
+async function libUpdateItem(id, patch) {
+  const it = libAllItems().find(x => x.id === id);
+  if (!it) { renderLibList(); return; }
+  const hasName = patch && Object.prototype.hasOwnProperty.call(patch, 'name');
+  const hasFolder = patch && Object.prototype.hasOwnProperty.call(patch, 'folder');
+  const nextName = hasName ? (String(patch.name || '').trim() || it.name) : it.name;
+  const nextFolder = hasFolder ? libCleanFolderName(patch.folder) : (it.folder || '');
+  if (nextName === it.name && nextFolder === (it.folder || '')) { renderLibList(); return; }
+
+  const verbMsg = hasFolder && !hasName
+    ? (nextFolder ? `Moved to ${nextFolder}` : 'Moved to Unfiled')
+    : `Renamed to "${nextName}"`;
+
+  // Local browser-only PDFs
+  if (it.local) {
+    const arr = libLocalList();
+    const rec = arr.find(x => x.id === id);
+    if (!rec) return;
+    rec.name = nextName; rec.folder = nextFolder; rec.mtime = Date.now();
+    saveLibLocal(arr);
+    renderLibList();
+    toast(verbMsg);
+    return;
+  }
+
+  // GitHub-synced PDFs (uploaded on GitHub Pages)
+  if (it.gh) {
+    const snapItems = JSON.parse(JSON.stringify(LIB.ghItems));
+    const snapFolders = LIB.ghFolders.slice();
+    // Optimistic update so the UI responds immediately
+    const cur = LIB.ghItems.find(x => x.id === id);
+    if (cur) { cur.name = nextName; cur.folder = nextFolder; cur.mtime = Date.now(); }
+    if (nextFolder && !LIB.ghFolders.includes(nextFolder)) LIB.ghFolders = [...LIB.ghFolders, nextFolder].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    libSaveGhCache();
+    renderLibList();
+    try {
       await libGhCommit(st => {
         const rec = st.index.items[id];
-        if (!rec) throw new Error('PDF not found');
-        rec.name = cleanTitle; rec.folder = cleanFolder; rec.mtime = Date.now();
-        if (cleanFolder && !st.index.folders.includes(cleanFolder)) st.index.folders.push(cleanFolder);
+        if (!rec) throw new Error('PDF not found in synced library');
+        rec.name = nextName; rec.folder = nextFolder; rec.mtime = Date.now();
+        if (nextFolder && !st.index.folders.includes(nextFolder)) st.index.folders.push(nextFolder);
       });
-      toast('Updated "' + cleanTitle + '"');
       renderLibList();
-    } else if (LIB.serverOk) {
-      const j = await libApi('move', 'POST', { id, name: cleanTitle, folder: cleanFolder });
+      toast(verbMsg);
+    } catch (e) {
+      LIB.ghItems = snapItems; LIB.ghFolders = snapFolders; libSaveGhCache();
+      renderLibList();
+      toast('Could not save change: ' + e.message);
+    }
+    return;
+  }
+
+  // Mac local server (physical move/rename inside Reading/)
+  if (LIB.serverOk) {
+    try {
+      const j = await libApi('move', 'POST', { id, name: nextName, folder: nextFolder });
       if (j.item && j.item.id !== id && P.reading && P.reading[id]) {
         P.reading[j.item.id] = Object.assign({}, P.reading[id], { t: Date.now() });
         P.reading[id] = { del: true, t: Date.now() };
         saveP();
       }
-      toast('Updated "' + (j.item ? j.item.name : cleanTitle) + '"');
+      // Clear any previous GitHub Pages override for this item since it moved on disk
+      if (libGhEnabled() && LIB.ghOverrides && LIB.ghOverrides[id]) {
+        delete LIB.ghOverrides[id];
+        libSaveGhCache();
+        libGhCommit(st => { if (st.index.overrides) delete st.index.overrides[id]; }).catch(() => {});
+      }
       await libRefresh();
       renderLibList();
+      toast(verbMsg);
+    } catch (e) {
+      renderLibList();
+      toast('Could not move/rename: ' + e.message);
     }
-  } catch (e) { toast('Could not move/rename: ' + e.message); }
+    return;
+  }
+
+  // Bundled Reading/ PDFs edited on GitHub Pages -> persist encrypted override in refs/heads/reading
+  if (libGhEnabled()) {
+    const snapOvs = JSON.parse(JSON.stringify(LIB.ghOverrides || {}));
+    const snapFolders = LIB.ghFolders.slice();
+    LIB.ghOverrides = Object.assign({}, LIB.ghOverrides, { [id]: { name: nextName, folder: nextFolder, mtime: Date.now() } });
+    if (nextFolder && !LIB.ghFolders.includes(nextFolder)) LIB.ghFolders = [...LIB.ghFolders, nextFolder].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+    libSaveGhCache();
+    renderLibList();
+    try {
+      await libGhCommit(st => {
+        st.index.overrides = st.index.overrides || {};
+        st.index.overrides[id] = { name: nextName, folder: nextFolder, mtime: Date.now() };
+        if (nextFolder && !st.index.folders.includes(nextFolder)) st.index.folders.push(nextFolder);
+      });
+      renderLibList();
+      toast(verbMsg);
+    } catch (e) {
+      LIB.ghOverrides = snapOvs; LIB.ghFolders = snapFolders; libSaveGhCache();
+      renderLibList();
+      toast('Could not save change: ' + e.message);
+    }
+  }
 }
 
 async function libDeleteItem(id) {
