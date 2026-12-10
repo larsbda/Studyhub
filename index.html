@@ -2386,7 +2386,15 @@ async function syncNow(first) {
       if (!w.ok) throw new Error('save failed');
     }
     SYNC.on = true; SYNC.at = Date.now();
-    if (changed) { buildCourses(); if (first && !session) render(); }
+    if (changed) {
+      ghSoon();
+      buildCourses();
+      if (first && !session) render();
+      else if (!session) {
+        const r = parseRoute();
+        if (r.name === 'read' && !r.item && !LIB.editingId) renderLibList();
+      }
+    }
   } catch (e) { SYNC.on = false; }
   finally { SYNC.tried = true; SYNC.busy = false; if (SYNC.again) { SYNC.again = false; syncSoon(); } }
 }
@@ -6328,8 +6336,14 @@ function handleClick(ev) {
     case 'prog-export': download('studyhub-progress.json', JSON.stringify(P, null, 1), 'application/json'); break;
     case 'prog-reset': if (confirm(SYNC.on ? 'Erase all flashcard and quiz progress on ALL synced devices?' : 'Erase all flashcard and quiz progress in this browser?')) { P = { cards: {}, qs: {}, days: {}, theme: P.theme, steps: {}, last: null, mid: {}, reading: P.reading || {}, gen: Date.now() }; saveP(); render(); toast('Progress reset'); } break;
     case 'lib-upload': { const f = $('#lib-file'); if (f) f.click(); break; }
-    case 'lib-sync': libGhPull(true); break;
+    case 'lib-sync': if (LIB.serverOk) syncNow(); libGhPull(true); break;
     case 'lib-folder-new': libNewFolder(); break;
+    case 'lib-boox': libBooxOpen(); break;
+    case 'lib-boox-close': libBooxClose(); break;
+    case 'lib-boox-refresh': libBooxRefresh(); break;
+    case 'lib-boox-save': libBooxSave(); break;
+    case 'lib-boox-regen': libBooxRegen(); break;
+    case 'lib-boox-copy': libBooxCopy(d.v || '', d.lbl || 'Copied'); break;
     case 'lib-shelf': LIB.shelf = d.k || 'all'; renderLibList(); break;
     case 'lib-move': libStartRename(d.id); break;
     case 'lib-rename': libStartRename(d.id); break;
@@ -10338,6 +10352,7 @@ function libCloseFolderMenu() {
 function libLeave() {
   libFlushPos();
   libCloseFolderMenu();
+  libBooxClose();
   if (LIB._tap) { clearTimeout(LIB._tap.timer); LIB._tap = null; }
   LIB.editingId = ''; LIB.dragId = '';
   if (typeof libAnnReset === 'function') libAnnReset();
@@ -10358,6 +10373,7 @@ function viewRead(r) {
       <h1 style="margin:.1em 0;flex:1">Reading</h1>
       <button class="btn primary" data-action="lib-upload">+ Upload PDF</button>
       <button class="btn" id="lib-newfolder-btn" data-action="lib-folder-new" hidden>+ New folder</button>
+      <button class="btn" id="lib-boox-btn" data-action="lib-boox" hidden>Boox sync</button>
       ${libGhEnabled() ? `<button class="btn" data-action="lib-sync">Sync now</button>` : ''}
       <input type="file" id="lib-file" accept=".pdf,application/pdf" multiple hidden>
     </div>
@@ -10515,9 +10531,10 @@ function libBindListInteractions() {
 }
 
 function renderLibList() {
-  const sub = $('#lib-sub'), nf = $('#lib-newfolder-btn'), hint = $('#lib-drop-hint'), shelves = $('#lib-shelves'), cont = $('#lib-cont'), list = $('#lib-list'), sm = $('#lib-sync-msg'), tip = $('#lib-org-tip');
+  const sub = $('#lib-sub'), nf = $('#lib-newfolder-btn'), bx = $('#lib-boox-btn'), hint = $('#lib-drop-hint'), shelves = $('#lib-shelves'), cont = $('#lib-cont'), list = $('#lib-list'), sm = $('#lib-sync-msg'), tip = $('#lib-org-tip');
   if (!list) return;
   if (nf) nf.hidden = !(LIB.serverOk || libGhEnabled());
+  if (bx) bx.hidden = !(!window.STUDYHUB_STATIC && LIB.serverOk);
   if (sm) sm.textContent = libGhSyncLabel();
   if (sub) {
     if (LIB.serverOk) sub.innerHTML = `Your personal PDF library in <code>Reading/</code> (${esc(LIB.path)}). Drop files in Finder or upload here` + (libGhEnabled() ? ` — also shows PDFs uploaded on GitHub Pages.` : ` — they encrypt and sync to your phone automatically on the next publish.`);
@@ -10718,6 +10735,131 @@ async function libNewFolder() {
   } catch (e) { toast('Could not create folder: ' + e.message); }
 }
 
+function libBooxClose() {
+  const el = $('#lib-boox-modal');
+  if (el) el.remove();
+}
+
+function libBooxCopy(val, label) {
+  if (!val) return;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(val).then(() => toast(label + ' copied'), () => toast('Copy failed'));
+  } else {
+    toast(val);
+  }
+}
+
+function libBooxFmtTime(ms) {
+  if (!ms) return '';
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return 'just now';
+  if (m < 60) return m + ' min ago';
+  const h = Math.round(m / 60);
+  if (h < 24) return h + ' h ago';
+  return new Date(ms).toLocaleDateString();
+}
+
+function libBooxRender(st) {
+  const body = $('#lib-boox-body');
+  if (!body) return;
+  if (!st || !st.running) {
+    body.innerHTML = `<p class="small" style="color:var(--bad);margin:0 0 10px">Wi-Fi sync server is not running${st && st.error ? ': ' + esc(st.error) : ''}.</p>
+      <p class="small muted" style="margin:0">Restart <b>Start StudyHub</b> to start the isolated Boox / KOReader Wi-Fi server on port ${esc(String((st && st.port) || 8001))}.</p>`;
+    return;
+  }
+  const url = st.url || ('http://<your-mac-ip>:' + st.port);
+  const opds = st.opdsUrl || (url + '/opds');
+  const recent = (st.recent || []).slice(0, 6);
+  const copyRow = (lbl, val, note) => `<div style="display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap">
+      <span class="small muted" style="min-width:112px">${esc(lbl)}</span>
+      <code style="flex:1;min-width:180px;padding:5px 8px;border-radius:7px;background:var(--surface2);border:1px solid var(--border);font-size:.82rem;word-break:break-all">${esc(val)}</code>
+      <button type="button" class="btn sm" data-action="lib-boox-copy" data-v="${esc(val)}" data-lbl="${esc(lbl)}">Copy</button>
+    </div>${note ? `<div class="small muted" style="margin:-2px 0 6px 120px;font-size:.75rem">${esc(note)}</div>` : ''}`;
+  body.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+      <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--good)"></span>
+      <span class="small"><b>Listening over local Wi-Fi</b> (port ${esc(String(st.port))}, isolated from StudyHub) · ${esc(String(st.pdfCount || 0))} PDF${st.pdfCount === 1 ? '' : 's'} indexed</span>
+    </div>
+    ${copyRow('Progress Sync URL', url, st.mdnsUrl ? 'Or try ' + st.mdnsUrl + ' if your Wi-Fi IP changes' : '')}
+    ${copyRow('OPDS Catalog URL', opds, 'Optional: browse & download Reading/ PDFs directly in KOReader')}
+    <div style="margin:12px 0 8px;padding:10px 12px;border-radius:10px;background:var(--surface2);border:1px solid var(--border)">
+      <div class="small" style="font-weight:600;margin-bottom:8px">KOReader Login Credentials</div>
+      <div class="row" style="gap:8px;align-items:end;flex-wrap:wrap">
+        <label class="small" style="flex:1;min-width:120px">Username<input id="lib-boox-u" type="text" value="${esc(st.username || 'boox')}" autocomplete="off" style="width:100%;margin-top:3px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--surface)"></label>
+        <label class="small" style="flex:1;min-width:140px">Password<input id="lib-boox-p" type="text" value="${esc(st.password || '')}" autocomplete="off" style="width:100%;margin-top:3px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-family:var(--mono,monospace)"></label>
+        <button type="button" class="btn sm primary" data-action="lib-boox-save">Save</button>
+        <button type="button" class="btn sm" data-action="lib-boox-regen" title="Generate a new random password">New pass</button>
+      </div>
+    </div>
+    <details style="margin:10px 0">
+      <summary class="small" style="cursor:pointer;font-weight:600">Setup steps on your Boox Leaf 7 (KOReader)</summary>
+      <ol class="small muted" style="margin:6px 0 0;padding-left:18px;line-height:1.55">
+        <li>Connect your Boox and Mac to the <b>same Wi-Fi</b> and install <b>KOReader</b> (Android APK).</li>
+        <li><b>Get your books onto the Boox (exact same PDF files):</b> in KOReader tap <b>Search icon → OPDS catalog → +</b>, add the <b>OPDS Catalog URL</b> above with the same Username &amp; Password, and tap any book to download it. (Or copy the same PDF files via USB / BooxDrop.)</li>
+        <li><b>Turn on Progress Sync:</b> open a book → top menu → <b>Tools (wrench) → Progress sync → Custom sync server</b> → paste the <b>Progress Sync URL</b> above → <b>Register / Login → Login</b> with the Username &amp; Password above → turn on <b>Auto-sync</b>.</li>
+      </ol>
+    </details>
+    ${recent.length ? `<div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px">
+      <div class="small" style="font-weight:600;margin-bottom:4px">Recent Boox syncs</div>
+      ${recent.map(x => `<div class="small muted" style="display:flex;justify-content:space-between;gap:8px;padding:3px 0">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.title || x.document)}${x.page ? ` — <b>p. ${esc(String(x.page))}${x.total ? '/' + esc(String(x.total)) : ''}</b>` : ` — ${Math.round((x.percentage || 0) * 100)}%`}${x.bookId ? '' : ' (unmatched)'}</span>
+        <span style="white-space:nowrap">${esc(x.device || 'Boox')} · ${esc(libBooxFmtTime(x.at))}</span>
+      </div>`).join('')}
+    </div>` : `<p class="small muted" style="margin:8px 0 0">No syncs from KOReader yet. Once you sync a book on your Boox, its page progress appears here and in StudyHub automatically.</p>`}`;
+}
+
+async function libBooxRefresh() {
+  if (window.STUDYHUB_STATIC || !LIB.serverOk) return;
+  try {
+    const st = await libApi('kosync');
+    libBooxRender(st);
+  } catch (e) {
+    const body = $('#lib-boox-body');
+    if (body) body.innerHTML = `<p class="small" style="color:var(--bad)">Could not reach local sync server: ${esc(e.message)}</p>`;
+  }
+}
+
+async function libBooxSave() {
+  const u = ($('#lib-boox-u') || {}).value || '';
+  const p = ($('#lib-boox-p') || {}).value || '';
+  try {
+    const st = await libApi('kosync', 'POST', { username: u.trim(), password: p.trim() });
+    libBooxRender(st);
+    toast('KOReader credentials updated');
+  } catch (e) {
+    toast('Could not save credentials: ' + e.message);
+  }
+}
+
+async function libBooxRegen() {
+  const u = ($('#lib-boox-u') || {}).value || '';
+  try {
+    const st = await libApi('kosync', 'POST', { username: u.trim(), regenerate: true });
+    libBooxRender(st);
+    toast('Generated new password');
+  } catch (e) {
+    toast('Could not generate password: ' + e.message);
+  }
+}
+
+function libBooxOpen() {
+  if (window.STUDYHUB_STATIC || !LIB.serverOk) { toast('Open StudyHub on your Mac to configure Boox sync'); return; }
+  libBooxClose();
+  const ov = document.createElement('div');
+  ov.id = 'lib-boox-modal';
+  ov.className = 'fix-overlay';
+  ov.innerHTML = `<div class="card fix-box" role="dialog" aria-modal="true" aria-labelledby="lib-boox-h" style="max-width:580px">
+      <div class="row" style="align-items:center;margin-bottom:8px">
+        <h3 id="lib-boox-h" style="margin:0;flex:1">Boox / KOReader Wi-Fi Sync</h3>
+        <button type="button" class="btn sm ghost" data-action="lib-boox-refresh" title="Refresh status">Refresh</button>
+        <button type="button" class="btn sm ghost" data-action="lib-boox-close" aria-label="Close">✕</button>
+      </div>
+      <div id="lib-boox-body"><div class="small muted">Loading Boox sync status…</div></div>
+    </div>`;
+  ov.addEventListener('click', ev => { if (ev.target === ov) libBooxClose(); });
+  document.body.appendChild(ov);
+  libBooxRefresh();
+}
+
 function libStartRename(id) {
   const it = libAllItems().find(x => x.id === id);
   if (!it) return;
@@ -10769,7 +10911,7 @@ document.addEventListener('mousedown', ev => {
   if (m && !m.contains(ev.target) && !(ev.target.closest && ev.target.closest('[data-action="lib-folder-pick"]'))) m.remove();
 });
 document.addEventListener('keydown', ev => {
-  if (ev.key === 'Escape') libCloseFolderMenu();
+  if (ev.key === 'Escape') { libCloseFolderMenu(); libBooxClose(); }
 });
 
 async function libUpdateItem(id, patch) {
