@@ -15242,16 +15242,49 @@ local function pluginDir()
     return src:match("^@?(.*[/\\])") or ""
 end
 
-local function loadConfig()
-    local path = pluginDir() .. "config.lua"
-    local ok, cfg = pcall(dofile, path)
-    if ok and type(cfg) == "table" and cfg.repo and cfg.token then
-        cfg.branch = cfg.branch or "boox"
-        cfg.device = cfg.device or "Boox Leaf 7"
-        if cfg.auto_sync == nil then cfg.auto_sync = true end
-        return cfg
+local function loadConfig(self)
+    local dirs = {}
+    local function addDir(d)
+        if type(d) == "string" and #d > 0 then
+            d = d:gsub("[/\\]+$", "")
+            for _, x in ipairs(dirs) do
+                if x == d then return end
+            end
+            table.insert(dirs, d)
+        end
     end
-    return nil
+    if self and type(self.path) == "string" then addDir(self.path) end
+    addDir(pluginDir())
+    local DataStorage = tryReq("datastorage")
+    if DataStorage and type(DataStorage.getFullDataDir) == "function" then
+        local ok, dd = pcall(function() return DataStorage:getFullDataDir() end)
+        if ok and type(dd) == "string" then
+            addDir(dd .. "/plugins/studyhub.koplugin")
+        end
+    end
+    addDir("/sdcard/koreader/plugins/studyhub.koplugin")
+    addDir("/storage/emulated/0/koreader/plugins/studyhub.koplugin")
+
+    local last_err = "file not found"
+    for _, dir in ipairs(dirs) do
+        for _, fname in ipairs({ "config.lua", "config.lua.txt" }) do
+            local path = dir .. "/" .. fname
+            local fh = io.open(path, "r")
+            if fh then
+                fh:close()
+                local ok, cfg = pcall(dofile, path)
+                if ok and type(cfg) == "table" and cfg.repo and cfg.token then
+                    cfg.branch = cfg.branch or "boox"
+                    cfg.device = cfg.device or "Boox Leaf 7"
+                    if cfg.auto_sync == nil then cfg.auto_sync = true end
+                    return cfg, nil
+                else
+                    last_err = path .. ": " .. tostring(not ok and cfg or "missing repo/token")
+                end
+            end
+        end
+    end
+    return nil, "Checked " .. table.concat(dirs, ", ") .. " (" .. last_err .. ")"
 end
 
 local function md5String(s)
@@ -15278,7 +15311,7 @@ end
 
 function StudyHubSync:init()
     local ok, err = pcall(function()
-        self.cfg = loadConfig()
+        self.cfg, self._cfg_err = loadConfig(self)
         self._hash_cache = {}
         self._last_pushed = {}
         if self.ui and self.ui.menu then
@@ -15363,12 +15396,17 @@ function StudyHubSync:notify(msg, timeout)
     })
 end
 
-function StudyHubSync:ghRequest(method, path, body_tbl)
+function StudyHubSync:ensureCfg()
     if not self.cfg then
-        self.cfg = loadConfig()
+        self.cfg, self._cfg_err = loadConfig(self)
     end
-    if not self.cfg then
-        return 0, nil, "Missing config.lua (re-download studyhub.koplugin from StudyHub)"
+    return self.cfg, self._cfg_err
+end
+
+function StudyHubSync:ghRequest(method, path, body_tbl)
+    local cfg, cerr = self:ensureCfg()
+    if not cfg then
+        return 0, nil, "Missing config.lua (" .. tostring(cerr or "not found") .. ")"
     end
     local https = tryReq("ssl.https")
     local ltn12 = tryReq("ltn12")
@@ -15518,9 +15556,9 @@ function StudyHubSync:downloadBlobToFile(blob_sha, dest_path)
 end
 
 function StudyHubSync:syncBooks(manual)
-    if not self.cfg then self.cfg = loadConfig() end
-    if not self.cfg then
-        if manual then self:notify(_("StudyHub Sync: missing config.lua")) end
+    local cfg, cerr = self:ensureCfg()
+    if not cfg then
+        if manual then self:notify(_("Missing config.lua:\n") .. tostring(cerr or ""), 6) end
         return
     end
     if not isOnline() then
@@ -15817,9 +15855,9 @@ function StudyHubSync:setLocalSyncMeta(key, page, ts_ms)
 end
 
 function StudyHubSync:pullProgress(manual)
-    if not self.cfg then self.cfg = loadConfig() end
-    if not self.cfg then
-        if manual then self:notify(_("StudyHub Sync: missing config.lua")) end
+    local cfg, cerr = self:ensureCfg()
+    if not cfg then
+        if manual then self:notify(_("Missing config.lua:\n") .. tostring(cerr or ""), 6) end
         return
     end
     if not isOnline() then
@@ -15861,9 +15899,9 @@ function StudyHubSync:pullProgress(manual)
 end
 
 function StudyHubSync:pushProgress(manual)
-    if not self.cfg then self.cfg = loadConfig() end
-    if not self.cfg then
-        if manual then self:notify(_("StudyHub Sync: missing config.lua")) end
+    local cfg, cerr = self:ensureCfg()
+    if not cfg then
+        if manual then self:notify(_("Missing config.lua:\n") .. tostring(cerr or ""), 6) end
         return
     end
     if not isOnline() then
@@ -15920,9 +15958,9 @@ function StudyHubSync:pushProgress(manual)
 end
 
 function StudyHubSync:syncBoth(manual)
-    if not self.cfg then self.cfg = loadConfig() end
-    if not self.cfg then
-        if manual then self:notify(_("StudyHub Sync: missing config.lua")) end
+    local cfg, cerr = self:ensureCfg()
+    if not cfg then
+        if manual then self:notify(_("Missing config.lua:\n") .. tostring(cerr or ""), 6) end
         return
     end
     if not isOnline() then
@@ -15951,9 +15989,9 @@ function StudyHubSync:syncBoth(manual)
 end
 
 function StudyHubSync:testConnection()
-    if not self.cfg then self.cfg = loadConfig() end
-    if not self.cfg then
-        self:notify(_("Missing config.lua — re-download studyhub.koplugin from StudyHub."))
+    local cfg, cerr = self:ensureCfg()
+    if not cfg then
+        self:notify(_("Missing config.lua:\n") .. tostring(cerr or ""), 6)
         return
     end
     if not isOnline() then
@@ -15973,7 +16011,7 @@ function StudyHubSync:testConnection()
 end
 
 function StudyHubSync:onReaderReady()
-    if not self.cfg or not self:isAutoSync() then return end
+    if not self:ensureCfg() or not self:isAutoSync() then return end
     UIManager:scheduleIn(0.6, function()
         if self.ui and self.ui.document then
             pcall(function() self:pullProgress(false) end)
@@ -15982,12 +16020,12 @@ function StudyHubSync:onReaderReady()
 end
 
 function StudyHubSync:onCloseDocument()
-    if not self.cfg or not self:isAutoSync() then return end
+    if not self:ensureCfg() or not self:isAutoSync() then return end
     pcall(function() self:pushProgress(false) end)
 end
 
 function StudyHubSync:onSuspend()
-    if not self.cfg or not self:isAutoSync() then return end
+    if not self:ensureCfg() or not self:isAutoSync() then return end
     pcall(function() self:pushProgress(false) end)
 end
 
