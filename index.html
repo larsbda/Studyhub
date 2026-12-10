@@ -2360,9 +2360,10 @@ function ghStatus() { const el = $('#gh-status'); if (el) el.innerHTML = ghStatu
 function ghStart() {
   if (!ghCfg()) return;
   ghSync();
-  setInterval(() => { if (document.visibilityState === 'visible') ghSync(); else ghStatus(); }, 60000);
+  booxGhSync(false);
+  setInterval(() => { if (document.visibilityState === 'visible') { ghSync(); booxGhSync(false); } else ghStatus(); }, 60000);
   // switching away from the app (phone home screen, another tab) saves right away; coming back fetches
-  document.addEventListener('visibilitychange', () => ghSync());
+  document.addEventListener('visibilitychange', () => { ghSync(); if (document.visibilityState === 'visible') booxGhSync(false); });
 }
 async function syncNow(first) {
   if (SYNC.busy) { SYNC.again = true; return; }
@@ -6336,11 +6337,14 @@ function handleClick(ev) {
     case 'prog-export': download('studyhub-progress.json', JSON.stringify(P, null, 1), 'application/json'); break;
     case 'prog-reset': if (confirm(SYNC.on ? 'Erase all flashcard and quiz progress on ALL synced devices?' : 'Erase all flashcard and quiz progress in this browser?')) { P = { cards: {}, qs: {}, days: {}, theme: P.theme, steps: {}, last: null, mid: {}, reading: P.reading || {}, gen: Date.now() }; saveP(); render(); toast('Progress reset'); } break;
     case 'lib-upload': { const f = $('#lib-file'); if (f) f.click(); break; }
-    case 'lib-sync': if (LIB.serverOk) syncNow(); libGhPull(true); break;
+    case 'lib-sync': if (LIB.serverOk) syncNow(); libGhPull(true); booxGhSync(false); break;
     case 'lib-folder-new': libNewFolder(); break;
     case 'lib-boox': libBooxOpen(); break;
     case 'lib-boox-close': libBooxClose(); break;
     case 'lib-boox-refresh': libBooxRefresh(); break;
+    case 'lib-boox-ghsync': booxGhSync(true).then(() => libBooxRefresh()); break;
+    case 'lib-boox-zip': libBooxDownloadZip(); break;
+    case 'lib-boox-dlpdf': libDownloadPdf(d.id); break;
     case 'lib-boox-save': libBooxSave(); break;
     case 'lib-boox-regen': libBooxRegen(); break;
     case 'lib-boox-copy': libBooxCopy(d.v || '', d.lbl || 'Copied'); break;
@@ -10338,12 +10342,12 @@ function libSavePos(id, p, n, immediate) {
   P.reading[id] = { p, n, t: Date.now() };
   LR.dirty = true;
   clearTimeout(LR.saveT);
-  if (immediate) { LR.dirty = false; saveP(); }
-  else LR.saveT = setTimeout(() => { if (LR.dirty) { LR.dirty = false; saveP(); } }, 900);
+  if (immediate) { LR.dirty = false; saveP(); booxGhSoon(); }
+  else LR.saveT = setTimeout(() => { if (LR.dirty) { LR.dirty = false; saveP(); booxGhSoon(); } }, 900);
 }
 function libFlushPos() {
   clearTimeout(LR.saveT);
-  if (LR.dirty) { LR.dirty = false; saveP(); }
+  if (LR.dirty) { LR.dirty = false; saveP(); booxGhSoon(); }
   if (typeof libAnnFlush === 'function') libAnnFlush();
 }
 function libCloseFolderMenu() {
@@ -10405,7 +10409,8 @@ function viewRead(r) {
   libRefresh().then(() => {
     if (parseRoute().name !== 'read' || parseRoute().item) return;
     renderLibList();
-    if (libGhEnabled()) libGhPull(false);
+    if (libGhEnabled()) libGhPull(false).then(() => booxGhSync(false));
+    else if (ghCfg()) booxGhSync(false);
   });
 }
 
@@ -10534,7 +10539,7 @@ function renderLibList() {
   const sub = $('#lib-sub'), nf = $('#lib-newfolder-btn'), bx = $('#lib-boox-btn'), hint = $('#lib-drop-hint'), shelves = $('#lib-shelves'), cont = $('#lib-cont'), list = $('#lib-list'), sm = $('#lib-sync-msg'), tip = $('#lib-org-tip');
   if (!list) return;
   if (nf) nf.hidden = !(LIB.serverOk || libGhEnabled());
-  if (bx) bx.hidden = !(!window.STUDYHUB_STATIC && LIB.serverOk);
+  if (bx) bx.hidden = !(ghCfg() || (!window.STUDYHUB_STATIC && LIB.serverOk));
   if (sm) sm.textContent = libGhSyncLabel();
   if (sub) {
     if (LIB.serverOk) sub.innerHTML = `Your personal PDF library in <code>Reading/</code> (${esc(LIB.path)}). Drop files in Finder or upload here` + (libGhEnabled() ? ` — also shows PDFs uploaded on GitHub Pages.` : ` — they encrypt and sync to your phone automatically on the next publish.`);
@@ -10683,8 +10688,10 @@ async function libUploadFiles(files) {
         const uid = Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
         const id = 'gh:' + uid;
         const cleanTitle = file.name.replace(/\.pdf$/i, '').trim() || 'Untitled';
+        const pmd5 = koPartialMd5(raw);
+        const fmd5 = shMd5Str(file.name);
         await libGhCommit(state => {
-          state.index.items[id] = { id, name: cleanTitle, folder, size: file.size, mtime: Date.now(), blob: blob.sha };
+          state.index.items[id] = { id, name: cleanTitle, folder, size: file.size, mtime: Date.now(), blob: blob.sha, pmd5, fmd5 };
           if (folder && !state.index.folders.includes(folder)) state.index.folders.push(folder);
         });
         // Cache decrypted bytes locally so opening immediately is instant and works offline
@@ -10735,6 +10742,327 @@ async function libNewFolder() {
   } catch (e) { toast('Could not create folder: ' + e.message); }
 }
 
+/* ---------- Boox / KOReader Sync (GitHub Pages Cloud + optional Local Wi-Fi) ---------- */
+function shMd5Bytes(data) {
+  const bytes = data instanceof Uint8Array ? data : new Uint8Array(data);
+  const n = bytes.length;
+  const wordsLen = (((n + 8) >>> 6) + 1) << 4;
+  const x = new Uint32Array(wordsLen);
+  for (let i = 0; i < n; i++) x[i >>> 2] |= bytes[i] << ((i & 3) << 3);
+  x[n >>> 2] |= 0x80 << ((n & 3) << 3);
+  const bitLo = (n << 3) >>> 0, bitHi = Math.floor(n / 0x20000000) >>> 0;
+  x[wordsLen - 2] = bitLo; x[wordsLen - 1] = bitHi;
+  let a = 0x67452301, b = 0xefcdab89, c = 0x98badcfe, d = 0x10325476;
+  const K = [
+    0xd76aa478,0xe8c7b756,0x242070db,0xc1bdceee,0xf57c0faf,0x4787c62a,0xa8304613,0xfd469501,
+    0x698098d8,0x8b44f7af,0xffff5bb1,0x895cd7be,0x6b901122,0xfd987193,0xa679438e,0x49b40821,
+    0xf61e2562,0xc040b340,0x265e5a51,0xe9b6c7aa,0xd62f105d,0x02441453,0xd8a1e681,0xe7d3fbc8,
+    0x21e1cde6,0xc33707d6,0xf4d50d87,0x455a14ed,0xa9e3e905,0xfcefa3f8,0x676f02d9,0x8d2a4c8a,
+    0xfffa3942,0x8771f681,0x6d9d6122,0xfde5380c,0xa4beea44,0x4bdecfa9,0xf6bb4b60,0xbebfbc70,
+    0x289b7ec6,0xeaa127fa,0xd4ef3085,0x04881d05,0xd9d4d039,0xe6db99e5,0x1fa27cf8,0xc4ac5665,
+    0xf4292244,0x432aff97,0xab9423a7,0xfc93a039,0x655b59c3,0x8f0ccc92,0xffeff47d,0x85845dd1,
+    0x6fa87e4f,0xfe2ce6e0,0xa3014314,0x4e0811a1,0xf7537e82,0xbd3af235,0x2ad7d2bb,0xeb86d391
+  ];
+  const S = [
+    7,12,17,22,7,12,17,22,7,12,17,22,7,12,17,22,
+    5,9,14,20,5,9,14,20,5,9,14,20,5,9,14,20,
+    4,11,16,23,4,11,16,23,4,11,16,23,4,11,16,23,
+    6,10,15,21,6,10,15,21,6,10,15,21,6,10,15,21
+  ];
+  for (let i = 0; i < wordsLen; i += 16) {
+    let A = a, B = b, C = c, D = d;
+    for (let j = 0; j < 64; j++) {
+      let f, g;
+      if (j < 16) { f = (B & C) | (~B & D); g = j; }
+      else if (j < 32) { f = (D & B) | (~D & C); g = (5 * j + 1) & 15; }
+      else if (j < 48) { f = B ^ C ^ D; g = (3 * j + 5) & 15; }
+      else { f = C ^ (B | ~D); g = (7 * j) & 15; }
+      const tmp = D; D = C; C = B;
+      const sum = (A + f + K[j] + x[i + g]) | 0;
+      const s = S[j];
+      B = (B + ((sum << s) | (sum >>> (32 - s)))) | 0;
+      A = tmp;
+    }
+    a = (a + A) | 0; b = (b + B) | 0; c = (c + C) | 0; d = (d + D) | 0;
+  }
+  const out = [a, b, c, d];
+  let hex = '';
+  for (let i = 0; i < 4; i++) {
+    const v = out[i];
+    for (let k = 0; k < 4; k++) hex += ((v >>> (k * 8)) & 255).toString(16).padStart(2, '0');
+  }
+  return hex;
+}
+function shMd5Str(s) { return shMd5Bytes(new TextEncoder().encode(String(s || ''))); }
+function koPartialMd5(u8) {
+  const bytes = u8 instanceof Uint8Array ? u8 : new Uint8Array(u8);
+  const chunks = [];
+  let total = 0;
+  for (let i = -1; i <= 10; i++) {
+    const off = i === -1 ? 0 : (1024 * Math.pow(4, i));
+    if (off >= bytes.length) break;
+    const end = Math.min(bytes.length, off + 1024);
+    const sl = bytes.subarray(off, end);
+    if (!sl.length) break;
+    chunks.push(sl);
+    total += sl.length;
+  }
+  const merged = new Uint8Array(total);
+  let pos = 0;
+  for (const ch of chunks) { merged.set(ch, pos); pos += ch.length; }
+  return shMd5Bytes(merged);
+}
+function shMakeZip(files) {
+  const tbl = new Uint32Array(256);
+  for (let i = 0; i < 256; i++) {
+    let c = i;
+    for (let k = 0; k < 8; k++) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    tbl[i] = c >>> 0;
+  }
+  const crc32 = u8 => {
+    let c = 0xffffffff;
+    for (let i = 0; i < u8.length; i++) c = tbl[(c ^ u8[i]) & 255] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const enc = new TextEncoder(), parts = [], cds = [];
+  let offset = 0;
+  for (const f of files) {
+    const nameB = enc.encode(f.name);
+    const dataB = f.data instanceof Uint8Array ? f.data : enc.encode(String(f.data || ''));
+    const crc = crc32(dataB);
+    const lh = new Uint8Array(30 + nameB.length);
+    const lv = new DataView(lh.buffer);
+    lv.setUint32(0, 0x04034b50, true); lv.setUint16(4, 20, true); lv.setUint16(6, 0x0800, true);
+    lv.setUint32(14, crc, true); lv.setUint32(18, dataB.length, true); lv.setUint32(22, dataB.length, true);
+    lv.setUint16(26, nameB.length, true);
+    lh.set(nameB, 30);
+    parts.push(lh, dataB);
+    const cd = new Uint8Array(46 + nameB.length);
+    const cv = new DataView(cd.buffer);
+    cv.setUint32(0, 0x02014b50, true); cv.setUint16(4, 20, true); cv.setUint16(6, 20, true); cv.setUint16(8, 0x0800, true);
+    cv.setUint32(16, crc, true); cv.setUint32(20, dataB.length, true); cv.setUint32(24, dataB.length, true);
+    cv.setUint16(28, nameB.length, true); cv.setUint32(42, offset, true);
+    cd.set(nameB, 46);
+    cds.push(cd);
+    offset += lh.length + dataB.length;
+  }
+  const cdSize = cds.reduce((a, b) => a + b.length, 0);
+  const eocd = new Uint8Array(22);
+  const ev = new DataView(eocd.buffer);
+  ev.setUint32(0, 0x06054b50, true);
+  ev.setUint16(8, files.length, true); ev.setUint16(10, files.length, true);
+  ev.setUint32(12, cdSize, true); ev.setUint32(16, offset, true);
+  return new Blob([...parts, ...cds, eocd], { type: 'application/zip' });
+}
+
+const BOOX_GH = { busy: false, again: false, at: 0, err: '', docs: {}, timer: 0 };
+function booxGhSoon() {
+  if (!ghCfg()) return;
+  clearTimeout(BOOX_GH.timer);
+  BOOX_GH.timer = setTimeout(() => booxGhSync(false), 4000);
+}
+async function booxGhFetch() {
+  try {
+    const ref = await ghApi('git/ref/heads/boox');
+    const commit = await ghApi('git/commits/' + ref.object.sha);
+    const tree = await ghApi('git/trees/' + commit.tree.sha);
+    const ent = (tree.tree || []).find(e => e.path === 'progress.json');
+    if (!ent) return { exists: true, docs: {} };
+    const blob = await ghApi('git/blobs/' + ent.sha);
+    const text = new TextDecoder().decode(ghUnB64(blob.content));
+    const parsed = JSON.parse(text);
+    return { exists: true, docs: (parsed && typeof parsed.docs === 'object' && parsed.docs && !Array.isArray(parsed.docs)) ? parsed.docs : {} };
+  } catch (e) {
+    if (e.status === 404) return { exists: false, docs: {} };
+    throw e;
+  }
+}
+async function booxGhCommit(exists, docs) {
+  const payload = JSON.stringify({ v: 1, docs }, null, 0);
+  const b64 = ghB64(new TextEncoder().encode(payload));
+  const blob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: b64, encoding: 'base64' }) });
+  const tree = await ghApi('git/trees', { method: 'POST', body: JSON.stringify({ tree: [{ path: 'progress.json', mode: '100644', type: 'blob', sha: blob.sha }] }) });
+  const commit = await ghApi('git/commits', { method: 'POST', body: JSON.stringify({ message: 'StudyHub Boox sync', tree: tree.sha, parents: [] }) });
+  if (exists) await ghApi('git/refs/heads/boox', { method: 'PATCH', body: JSON.stringify({ sha: commit.sha, force: true }) });
+  else await ghApi('git/refs', { method: 'POST', body: JSON.stringify({ ref: 'refs/heads/boox', sha: commit.sha }) });
+}
+async function booxGhSync(manual = false) {
+  if (!ghCfg()) return;
+  if (BOOX_GH.busy) { BOOX_GH.again = true; return; }
+  BOOX_GH.busy = true;
+  try {
+    const st = await booxGhFetch();
+    const docs = Object.assign({}, st.docs);
+    const items = libAllItems();
+    const byPmd5 = new Map(), byFmd5 = new Map(), byName = new Map();
+    items.forEach(it => {
+      if (it.pmd5) byPmd5.set(String(it.pmd5).toLowerCase(), it);
+      const fm = (it.fmd5 || shMd5Str(it.name + '.pdf')).toLowerCase();
+      byFmd5.set(fm, it);
+      byName.set((it.name + '.pdf').toLowerCase(), it);
+    });
+    let localChanged = false, remoteChanged = false;
+    // 1. Pull newer pages from Boox -> StudyHub P.reading
+    for (const [k, rec] of Object.entries(docs)) {
+      if (!rec || typeof rec !== 'object') continue;
+      const kl = k.toLowerCase();
+      const it = byPmd5.get(kl)
+        || (rec.fmd5 && byFmd5.get(String(rec.fmd5).toLowerCase()))
+        || byFmd5.get(kl)
+        || (rec.filename && byName.get(String(rec.filename).toLowerCase()));
+      if (!it) continue;
+      const p = parseInt(rec.p, 10);
+      const t = Number(rec.t) || 0;
+      if (!p || p < 1 || !t) continue;
+      const cur = (P.reading || {})[it.id];
+      const curT = cur ? (Number(cur.t) || 0) : 0;
+      if (t > curT && !(cur && cur.del && curT >= t)) {
+        const n = Math.max(p, parseInt(rec.n, 10) || (cur && cur.n) || p);
+        P.reading = P.reading || {};
+        P.reading[it.id] = { p, n, t };
+        localChanged = true;
+      }
+    }
+    // 2. Push newer pages from StudyHub P.reading -> Boox branch
+    for (const it of items) {
+      const pr = libProgress(it.id);
+      if (!pr || !pr.p || pr.del) continue;
+      const pmd5 = (it.pmd5 || '').toLowerCase();
+      const fmd5 = (it.fmd5 || shMd5Str(it.name + '.pdf')).toLowerCase();
+      const key = pmd5 || fmd5;
+      let existingKey = docs[key] ? key : null;
+      if (!existingKey) {
+        for (const [k, rec] of Object.entries(docs)) {
+          if (rec && (k.toLowerCase() === fmd5 || String(rec.fmd5 || '').toLowerCase() === fmd5)) {
+            existingKey = k; break;
+          }
+        }
+      }
+      const cur = existingKey ? docs[existingKey] : null;
+      const prT = Number(pr.t) || Date.now();
+      const curT = cur ? (Number(cur.t) || 0) : 0;
+      if (!cur || prT > curT) {
+        const targetKey = pmd5 || existingKey || fmd5;
+        const n = Math.max(pr.p, pr.n || pr.p);
+        docs[targetKey] = {
+          p: pr.p,
+          n,
+          pct: n ? Math.round((pr.p / n) * 10000) / 10000 : 0,
+          t: prT,
+          fmd5,
+          filename: it.name + '.pdf',
+          title: it.name,
+          device: 'StudyHub',
+        };
+        if (existingKey && existingKey !== targetKey) delete docs[existingKey];
+        remoteChanged = true;
+      }
+    }
+    if (localChanged) {
+      ls.set(LS_PROGRESS, P);
+      syncSoon();
+      ghSoon();
+      if (parseRoute().name === 'read' && !parseRoute().item && !LIB.editingId) renderLibList();
+    }
+    if (remoteChanged || (!st.exists && manual)) {
+      await booxGhCommit(st.exists, docs);
+    }
+    BOOX_GH.docs = docs;
+    BOOX_GH.at = Date.now();
+    BOOX_GH.err = '';
+    if (manual) toast(localChanged ? 'Boox progress synced into StudyHub' : 'Boox sync up to date');
+  } catch (e) {
+    BOOX_GH.err = e.message || String(e);
+    if (manual) toast('Boox sync failed: ' + BOOX_GH.err);
+  } finally {
+    BOOX_GH.busy = false;
+    if (BOOX_GH.again) { BOOX_GH.again = false; booxGhSoon(); }
+  }
+}
+
+async function libDownloadPdf(id) {
+  const it = libAllItems().find(x => x.id === id);
+  if (!it) { toast('Book not found'); return; }
+  const src = libItemSrc(it);
+  if (!src) { toast('PDF not available on this device'); return; }
+  const fname = it.name.replace(/[\\/:*?"<>|]+/g, '_') + '.pdf';
+  try {
+    toast(`Preparing "${it.name}"…`);
+    let raw;
+    if (src.startsWith('idb:')) {
+      const b = await idb.get(src);
+      if (!b) throw new Error('Local PDF not found');
+      raw = new Uint8Array(await b.arrayBuffer());
+    } else if (src.startsWith('ghpdf:')) {
+      const cached = await idb.get(src).catch(() => null);
+      if (cached) raw = cached instanceof Uint8Array ? cached : new Uint8Array(cached instanceof ArrayBuffer ? cached : await cached.arrayBuffer());
+      else {
+        const bl = await ghApi('git/blobs/' + src.slice(6));
+        raw = await (await ghCrypt()).dec(ghUnB64(bl.content));
+        await idb.put(src, raw.slice()).catch(() => {});
+      }
+    } else if (src.startsWith('enc:')) {
+      const url = src.slice(4);
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const buf = new Uint8Array(await r.arrayBuffer());
+      if (buf.length >= 16 && buf[0] === 83 && buf[1] === 72 && buf[2] === 67 && buf[3] === 49 && window.STUDYHUB_CRYPT && window.STUDYHUB_CRYPT.decAad) {
+        const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+        const csz = dv.getUint32(4), orig = Number(dv.getBigUint64(8)), wire = csz + 28;
+        const nch = Math.ceil(orig / csz);
+        raw = new Uint8Array(orig);
+        for (let i = 0; i < nch; i++) {
+          const plen = Math.min(csz, orig - i * csz);
+          const off = 16 + i * wire;
+          const aad = new Uint8Array(16); aad.set([83, 72, 67, 49]);
+          const adv = new DataView(aad.buffer); adv.setUint32(4, i); adv.setBigUint64(8, BigInt(orig));
+          const pt = await window.STUDYHUB_CRYPT.decAad(buf.subarray(off, off + plen + 28), aad);
+          raw.set(pt, i * csz);
+        }
+      } else {
+        raw = await window.STUDYHUB_CRYPT.dec(buf);
+      }
+    } else {
+      const r = await fetch(src);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      raw = new Uint8Array(await r.arrayBuffer());
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([raw], { type: 'application/pdf' }));
+    a.download = fname;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    toast(`Downloaded "${fname}"`);
+  } catch (e) {
+    toast('Download failed: ' + e.message);
+  }
+}
+
+function libBooxDownloadZip() {
+  const c = ghCfg();
+  if (!c) { toast('Sign in to GitHub sync first'); return; }
+  const luaMainEl = $('#boox-koplugin-main');
+  const luaMain = luaMainEl ? luaMainEl.textContent : '';
+  if (!luaMain.trim()) { toast('Plugin template missing — run build.py'); return; }
+  const luaEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
+  const metaLua = `local _ = require("gettext")\nreturn {\n    name = "studyhub",\n    fullname = _("StudyHub Sync"),\n    description = _("Two-way reading progress sync with StudyHub via GitHub Pages."),\n}\n`;
+  const configLua = `return {\n    repo = "${luaEsc(c.repo)}",\n    token = "${luaEsc(c.token)}",\n    branch = "boox",\n    device = "Boox Leaf 7",\n    auto_sync = true,\n}\n`;
+  const zip = shMakeZip([
+    { name: 'studyhub.koplugin/_meta.lua', data: metaLua },
+    { name: 'studyhub.koplugin/config.lua', data: configLua },
+    { name: 'studyhub.koplugin/main.lua', data: luaMain },
+  ]);
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(zip);
+  a.download = 'studyhub.koplugin.zip';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  toast('Downloaded studyhub.koplugin.zip');
+  booxGhSync(false);
+}
+
 function libBooxClose() {
   const el = $('#lib-boox-modal');
   if (el) el.remove();
@@ -10759,63 +11087,100 @@ function libBooxFmtTime(ms) {
   return new Date(ms).toLocaleDateString();
 }
 
-function libBooxRender(st) {
+function libBooxRender(localSt) {
   const body = $('#lib-boox-body');
   if (!body) return;
-  if (!st || !st.running) {
-    body.innerHTML = `<p class="small" style="color:var(--bad);margin:0 0 10px">Wi-Fi sync server is not running${st && st.error ? ': ' + esc(st.error) : ''}.</p>
-      <p class="small muted" style="margin:0">Restart <b>Start StudyHub</b> to start the isolated Boox / KOReader Wi-Fi server on port ${esc(String((st && st.port) || 8001))}.</p>`;
-    return;
+  const gh = ghCfg();
+  const items = libAllItems();
+  let html = '';
+
+  if (gh) {
+    const docs = Object.entries(BOOX_GH.docs || {})
+      .map(([k, v]) => Object.assign({ key: k }, v))
+      .sort((a, b) => (Number(b.t) || 0) - (Number(a.t) || 0));
+    const stText = BOOX_GH.err
+      ? `<span style="color:var(--bad)">Sync error: ${esc(BOOX_GH.err)}</span>`
+      : BOOX_GH.at
+        ? `Synced ${esc(libBooxFmtTime(BOOX_GH.at))} · ${docs.length} book${docs.length === 1 ? '' : 's'} tracked`
+        : 'Ready to sync via GitHub';
+    html += `<div style="padding:12px 14px;border-radius:11px;background:var(--surface2);border:1px solid var(--border);margin-bottom:12px">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+          <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${BOOX_GH.err ? 'var(--bad)' : 'var(--good)'}"></span>
+          <b class="small" style="flex:1">GitHub Pages Cloud Sync (no Mac needed)</b>
+          <button type="button" class="btn sm" data-action="lib-boox-ghsync">Sync now</button>
+        </div>
+        <div class="small muted" style="margin-bottom:10px">${stText} · Repo: <code>${esc(gh.repo)}</code> (branch <code>boox</code>)</div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <button type="button" class="btn primary sm" data-action="lib-boox-zip">Download studyhub.koplugin.zip</button>
+        </div>
+        <ol class="small muted" style="margin:10px 0 0;padding-left:18px;line-height:1.55">
+          <li>Install <b>KOReader</b> (Android APK) on your Boox Leaf 7.</li>
+          <li>Download <b>studyhub.koplugin.zip</b> above (it is already pre-configured with your private GitHub sync repo &amp; token — no typing needed) and unzip it into <code>/Internal Storage/koreader/plugins/</code> so <code>koreader/plugins/studyhub.koplugin/main.lua</code> exists, then restart KOReader.</li>
+          <li>Open any matching PDF in KOReader: progress automatically pulls on open and pushes on close/sleep (or tap <b>Tools → StudyHub Sync → Sync now</b>). Works over any Wi-Fi even when your Mac is off.</li>
+        </ol>
+      </div>`;
+
+    if (items.length) {
+      html += `<details style="margin:8px 0">
+          <summary class="small" style="cursor:pointer;font-weight:600">Download PDFs to your Boox (${items.length})</summary>
+          <div class="small muted" style="margin:4px 0 6px">Open this page on your Boox browser and tap any book to download the exact PDF bytes for KOReader:</div>
+          <div style="max-height:170px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:4px 8px">
+            ${items.map(it => `<div style="display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--border)">
+              <span class="small" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</span>
+              <button type="button" class="btn sm" data-action="lib-boox-dlpdf" data-id="${esc(it.id)}">Download</button>
+            </div>`).join('')}
+          </div>
+        </details>`;
+    }
+
+    if (docs.length) {
+      html += `<div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px">
+        <div class="small" style="font-weight:600;margin-bottom:4px">Synced books (GitHub <code>boox</code> branch)</div>
+        ${docs.slice(0, 8).map(x => `<div class="small muted" style="display:flex;justify-content:space-between;gap:8px;padding:3px 0">
+          <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.title || x.filename || x.key)} — <b>p. ${esc(String(x.p || '?'))}${x.n ? '/' + esc(String(x.n)) : ''}</b></span>
+          <span style="white-space:nowrap">${esc(x.device || 'Boox')} · ${esc(libBooxFmtTime(x.t))}</span>
+        </div>`).join('')}
+      </div>`;
+    }
   }
-  const url = st.url || ('http://<your-mac-ip>:' + st.port);
-  const opds = st.opdsUrl || (url + '/opds');
-  const recent = (st.recent || []).slice(0, 6);
-  const copyRow = (lbl, val, note) => `<div style="display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap">
-      <span class="small muted" style="min-width:112px">${esc(lbl)}</span>
-      <code style="flex:1;min-width:180px;padding:5px 8px;border-radius:7px;background:var(--surface2);border:1px solid var(--border);font-size:.82rem;word-break:break-all">${esc(val)}</code>
-      <button type="button" class="btn sm" data-action="lib-boox-copy" data-v="${esc(val)}" data-lbl="${esc(lbl)}">Copy</button>
-    </div>${note ? `<div class="small muted" style="margin:-2px 0 6px 120px;font-size:.75rem">${esc(note)}</div>` : ''}`;
-  body.innerHTML = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
-      <span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--good)"></span>
-      <span class="small"><b>Listening over local Wi-Fi</b> (port ${esc(String(st.port))}, isolated from StudyHub) · ${esc(String(st.pdfCount || 0))} PDF${st.pdfCount === 1 ? '' : 's'} indexed</span>
-    </div>
-    ${copyRow('Progress Sync URL', url, st.mdnsUrl ? 'Or try ' + st.mdnsUrl + ' if your Wi-Fi IP changes' : '')}
-    ${copyRow('OPDS Catalog URL', opds, 'Optional: browse & download Reading/ PDFs directly in KOReader')}
-    <div style="margin:12px 0 8px;padding:10px 12px;border-radius:10px;background:var(--surface2);border:1px solid var(--border)">
-      <div class="small" style="font-weight:600;margin-bottom:8px">KOReader Login Credentials</div>
-      <div class="row" style="gap:8px;align-items:end;flex-wrap:wrap">
-        <label class="small" style="flex:1;min-width:120px">Username<input id="lib-boox-u" type="text" value="${esc(st.username || 'boox')}" autocomplete="off" style="width:100%;margin-top:3px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--surface)"></label>
-        <label class="small" style="flex:1;min-width:140px">Password<input id="lib-boox-p" type="text" value="${esc(st.password || '')}" autocomplete="off" style="width:100%;margin-top:3px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-family:var(--mono,monospace)"></label>
-        <button type="button" class="btn sm primary" data-action="lib-boox-save">Save</button>
-        <button type="button" class="btn sm" data-action="lib-boox-regen" title="Generate a new random password">New pass</button>
-      </div>
-    </div>
-    <details style="margin:10px 0">
-      <summary class="small" style="cursor:pointer;font-weight:600">Setup steps on your Boox Leaf 7 (KOReader)</summary>
-      <ol class="small muted" style="margin:6px 0 0;padding-left:18px;line-height:1.55">
-        <li>Connect your Boox and Mac to the <b>same Wi-Fi</b> and install <b>KOReader</b> (Android APK).</li>
-        <li><b>Get your books onto the Boox (exact same PDF files):</b> in KOReader tap <b>Search icon → OPDS catalog → +</b>, add the <b>OPDS Catalog URL</b> above with the same Username &amp; Password, and tap any book to download it. (Or copy the same PDF files via USB / BooxDrop.)</li>
-        <li><b>Turn on Progress Sync:</b> open a book → top menu → <b>Tools (wrench) → Progress sync → Custom sync server</b> → paste the <b>Progress Sync URL</b> above → <b>Register / Login → Login</b> with the Username &amp; Password above → turn on <b>Auto-sync</b>.</li>
-      </ol>
-    </details>
-    ${recent.length ? `<div style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px">
-      <div class="small" style="font-weight:600;margin-bottom:4px">Recent Boox syncs</div>
-      ${recent.map(x => `<div class="small muted" style="display:flex;justify-content:space-between;gap:8px;padding:3px 0">
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(x.title || x.document)}${x.page ? ` — <b>p. ${esc(String(x.page))}${x.total ? '/' + esc(String(x.total)) : ''}</b>` : ` — ${Math.round((x.percentage || 0) * 100)}%`}${x.bookId ? '' : ' (unmatched)'}</span>
-        <span style="white-space:nowrap">${esc(x.device || 'Boox')} · ${esc(libBooxFmtTime(x.at))}</span>
-      </div>`).join('')}
-    </div>` : `<p class="small muted" style="margin:8px 0 0">No syncs from KOReader yet. Once you sync a book on your Boox, its page progress appears here and in StudyHub automatically.</p>`}`;
+
+  if (!window.STUDYHUB_STATIC && LIB.serverOk && localSt) {
+    const url = localSt.url || ('http://<your-mac-ip>:' + (localSt.port || 8001));
+    const opds = localSt.opdsUrl || (url + '/opds');
+    const copyRow = (lbl, val, note) => `<div style="display:flex;align-items:center;gap:8px;margin:6px 0;flex-wrap:wrap">
+        <span class="small muted" style="min-width:112px">${esc(lbl)}</span>
+        <code style="flex:1;min-width:160px;padding:5px 8px;border-radius:7px;background:var(--surface2);border:1px solid var(--border);font-size:.82rem;word-break:break-all">${esc(val)}</code>
+        <button type="button" class="btn sm" data-action="lib-boox-copy" data-v="${esc(val)}" data-lbl="${esc(lbl)}">Copy</button>
+      </div>${note ? `<div class="small muted" style="margin:-2px 0 6px 120px;font-size:.75rem">${esc(note)}</div>` : ''}`;
+    html += `<details style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px"${gh ? '' : ' open'}>
+        <summary class="small" style="cursor:pointer;font-weight:600">Optional: Local Mac Wi-Fi (built-in KOReader Progress Sync &amp; OPDS)</summary>
+        <div style="margin-top:8px">
+          ${localSt.running ? `
+            ${copyRow('Progress Sync URL', url, localSt.mdnsUrl ? 'Or ' + localSt.mdnsUrl : '')}
+            ${copyRow('OPDS Catalog URL', opds, 'Browse & download Reading/ PDFs over local Wi-Fi')}
+            <div class="row" style="gap:8px;align-items:end;flex-wrap:wrap;margin-top:8px">
+              <label class="small" style="flex:1;min-width:110px">Username<input id="lib-boox-u" type="text" value="${esc(localSt.username || 'boox')}" autocomplete="off" style="width:100%;margin-top:3px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--surface)"></label>
+              <label class="small" style="flex:1;min-width:130px">Password<input id="lib-boox-p" type="text" value="${esc(localSt.password || '')}" autocomplete="off" style="width:100%;margin-top:3px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--surface);font-family:var(--mono,monospace)"></label>
+              <button type="button" class="btn sm primary" data-action="lib-boox-save">Save</button>
+              <button type="button" class="btn sm" data-action="lib-boox-regen">New pass</button>
+            </div>
+          ` : `<p class="small muted">Local Wi-Fi server not running${localSt.error ? ': ' + esc(localSt.error) : ''}.</p>`}
+        </div>
+      </details>`;
+  }
+
+  body.innerHTML = html || `<p class="small muted">Sign in to GitHub sync (or run StudyHub on your Mac) to configure Boox sync.</p>`;
 }
 
 async function libBooxRefresh() {
-  if (window.STUDYHUB_STATIC || !LIB.serverOk) return;
-  try {
-    const st = await libApi('kosync');
-    libBooxRender(st);
-  } catch (e) {
-    const body = $('#lib-boox-body');
-    if (body) body.innerHTML = `<p class="small" style="color:var(--bad)">Could not reach local sync server: ${esc(e.message)}</p>`;
+  let localSt = null;
+  if (ghCfg()) {
+    await booxGhSync(false).catch(() => {});
   }
+  if (!window.STUDYHUB_STATIC && LIB.serverOk) {
+    try { localSt = await libApi('kosync'); } catch (e) { localSt = { running: false, error: e.message }; }
+  }
+  libBooxRender(localSt);
 }
 
 async function libBooxSave() {
@@ -10842,18 +11207,21 @@ async function libBooxRegen() {
 }
 
 function libBooxOpen() {
-  if (window.STUDYHUB_STATIC || !LIB.serverOk) { toast('Open StudyHub on your Mac to configure Boox sync'); return; }
+  if (!ghCfg() && (window.STUDYHUB_STATIC || !LIB.serverOk)) {
+    toast('Sign in to GitHub sync to configure Boox sync');
+    return;
+  }
   libBooxClose();
   const ov = document.createElement('div');
   ov.id = 'lib-boox-modal';
   ov.className = 'fix-overlay';
-  ov.innerHTML = `<div class="card fix-box" role="dialog" aria-modal="true" aria-labelledby="lib-boox-h" style="max-width:580px">
+  ov.innerHTML = `<div class="card fix-box" role="dialog" aria-modal="true" aria-labelledby="lib-boox-h" style="max-width:600px">
       <div class="row" style="align-items:center;margin-bottom:8px">
-        <h3 id="lib-boox-h" style="margin:0;flex:1">Boox / KOReader Wi-Fi Sync</h3>
+        <h3 id="lib-boox-h" style="margin:0;flex:1">Boox / KOReader Sync</h3>
         <button type="button" class="btn sm ghost" data-action="lib-boox-refresh" title="Refresh status">Refresh</button>
         <button type="button" class="btn sm ghost" data-action="lib-boox-close" aria-label="Close">✕</button>
       </div>
-      <div id="lib-boox-body"><div class="small muted">Loading Boox sync status…</div></div>
+      <div id="lib-boox-body"><div class="small muted">Syncing Boox status…</div></div>
     </div>`;
   ov.addEventListener('click', ev => { if (ev.target === ov) libBooxClose(); });
   document.body.appendChild(ov);
@@ -11172,15 +11540,25 @@ async function mountReaderPdf(id, src, startPage, gen) {
       doc = await lib.getDocument({ data }).promise;
     } else if (src.startsWith('ghpdf:')) {
       doc = await (pdfDocs[src] || (pdfDocs[src] = (async () => {
+        const maybeBackfillHash = raw => {
+          const cur = (LIB.ghItems || []).find(x => x.id === id);
+          if (cur && !cur.pmd5 && libGhEnabled()) {
+            const pmd5 = koPartialMd5(raw), fmd5 = shMd5Str(cur.name + '.pdf');
+            cur.pmd5 = pmd5; cur.fmd5 = fmd5; libSaveGhCache();
+            libGhCommit(st => { if (st.index.items[id]) { st.index.items[id].pmd5 = pmd5; st.index.items[id].fmd5 = fmd5; } }).catch(() => {});
+          }
+        };
         const cached = await idb.get(src).catch(() => null);
         if (cached) {
           const raw = cached instanceof Uint8Array ? cached.slice() : cached instanceof ArrayBuffer ? new Uint8Array(cached.slice(0)) : new Uint8Array(await cached.arrayBuffer());
+          maybeBackfillHash(raw);
           return lib.getDocument({ data: raw }).promise;
         }
         if (LR.gen === gen && box.isConnected) box.innerHTML = '<p class="pdfmsg">Downloading &amp; decrypting PDF…</p>';
         const b = await ghApi('git/blobs/' + src.slice(6));
         const raw = await (await ghCrypt()).dec(ghUnB64(b.content));
         await idb.put(src, raw.slice()).catch(() => {});
+        maybeBackfillHash(raw);
         return lib.getDocument({ data: raw }).promise;
       })()));
     } else {
@@ -14619,6 +14997,558 @@ def sh_describe(setup, names):
         except Exception:
             pass
     return _json.dumps({'text': '\n\n'.join(parts) or 'No sample data for this one.'})
+</script>
+<script type="text/plain" id="boox-koplugin-main">local Event = require("ui/event")
+local InfoMessage = require("ui/widget/infomessage")
+local UIManager = require("ui/uimanager")
+local WidgetContainer = require("ui/widget/container/widgetcontainer")
+local logger = require("logger")
+local util = require("util")
+local _ = require("gettext")
+
+local https = require("ssl.https")
+local ltn12 = require("ltn12")
+local mime = require("mime")
+local json = require("json")
+local socketutil = require("socketutil")
+
+local ok_nm, NetworkMgr = pcall(require, "ui/network/manager")
+if not ok_nm then NetworkMgr = nil end
+
+local ok_md5, ffi_md5 = pcall(require, "ffi/MD5")
+if not ok_md5 then ffi_md5 = nil end
+
+local StudyHubSync = WidgetContainer:extend{
+    name = "studyhub",
+    is_doc_only = false,
+}
+
+local function pluginDir()
+    local src = debug.getinfo(1, "S").source or ""
+    return src:match("^@?(.*[/\\])") or ""
+end
+
+local function loadConfig()
+    local path = pluginDir() .. "config.lua"
+    local ok, cfg = pcall(dofile, path)
+    if ok and type(cfg) == "table" and cfg.repo and cfg.token then
+        cfg.branch = cfg.branch or "boox"
+        cfg.device = cfg.device or "Boox Leaf 7"
+        if cfg.auto_sync == nil then cfg.auto_sync = true end
+        return cfg
+    end
+    return nil
+end
+
+local function md5String(s)
+    if not s or not ffi_md5 then return "" end
+    local ok, res = pcall(function()
+        if type(ffi_md5.sum) == "function" then
+            return ffi_md5.sum(s)
+        end
+        return ""
+    end)
+    return (ok and type(res) == "string") and res or ""
+end
+
+local function b64Encode(s)
+    local out = mime.b64(s or "") or ""
+    return out:gsub("%s+", "")
+end
+
+local function b64Decode(s)
+    local clean = (s or ""):gsub("%s+", "")
+    return mime.unb64(clean) or ""
+end
+
+local function isOnline()
+    if NetworkMgr and type(NetworkMgr.isOnline) == "function" then
+        local ok, res = pcall(function() return NetworkMgr:isOnline() end)
+        if ok then return res end
+    end
+    return true
+end
+
+function StudyHubSync:init()
+    self.cfg = loadConfig()
+    self._hash_cache = {}
+    self._last_pushed = {}
+    self.ui.menu:registerToMainMenu(self)
+end
+
+function StudyHubSync:isAutoSync()
+    if G_reader_settings then
+        local v = G_reader_settings:readSetting("studyhub_auto_sync")
+        if v ~= nil then return v == true end
+    end
+    return self.cfg and self.cfg.auto_sync ~= false or false
+end
+
+function StudyHubSync:setAutoSync(v)
+    if G_reader_settings then
+        G_reader_settings:saveSetting("studyhub_auto_sync", v and true or false)
+    end
+    if self.cfg then self.cfg.auto_sync = v and true or false end
+end
+
+function StudyHubSync:addToMainMenu(menu_items)
+    menu_items.studyhub_sync = {
+        text = _("StudyHub Sync"),
+        sorting_hint = "tools",
+        sub_item_table = {
+            {
+                text = _("Sync now (pull & push)"),
+                enabled_func = function() return self.ui.document ~= nil end,
+                callback = function() self:syncBoth(true) end,
+            },
+            {
+                text = _("Pull progress from StudyHub"),
+                enabled_func = function() return self.ui.document ~= nil end,
+                callback = function() self:pullProgress(true) end,
+            },
+            {
+                text = _("Push progress to StudyHub"),
+                enabled_func = function() return self.ui.document ~= nil end,
+                callback = function() self:pushProgress(true) end,
+            },
+            {
+                text = _("Auto-sync on open / close / sleep"),
+                checked_func = function() return self:isAutoSync() end,
+                callback = function() self:setAutoSync(not self:isAutoSync()) end,
+            },
+            {
+                text = _("Test GitHub connection"),
+                callback = function() self:testConnection() end,
+            },
+        },
+    }
+end
+
+function StudyHubSync:notify(msg, timeout)
+    UIManager:show(InfoMessage:new{
+        text = msg,
+        timeout = timeout or 3,
+    })
+end
+
+function StudyHubSync:ghRequest(method, path, body_tbl)
+    if not self.cfg then
+        return 0, nil, "Missing config.lua (re-download studyhub.koplugin.zip from StudyHub)"
+    end
+    local url = "https://api.github.com/repos/" .. self.cfg.repo .. "/" .. path
+    local body_str = body_tbl and json.encode(body_tbl) or nil
+    local chunks = {}
+    local headers = {
+        ["User-Agent"] = "StudyHub-KOReader",
+        ["Authorization"] = "Bearer " .. self.cfg.token,
+        ["Accept"] = "application/vnd.github+json",
+    }
+    if body_str then
+        headers["Content-Type"] = "application/json"
+        headers["Content-Length"] = tostring(#body_str)
+    end
+    socketutil:set_timeout(8, 20)
+    local ok, res, code, _, status = pcall(https.request, {
+        url = url,
+        method = method,
+        headers = headers,
+        source = body_str and ltn12.source.string(body_str) or nil,
+        sink = ltn12.sink.table(chunks),
+    })
+    socketutil:reset_timeout()
+    if not ok then
+        return 0, nil, tostring(res)
+    end
+    if not res then
+        return 0, nil, tostring(code or status or "network error")
+    end
+    local num = tonumber(code) or 0
+    local raw = table.concat(chunks)
+    local decoded = nil
+    if #raw > 0 then
+        local jok, val = pcall(json.decode, raw)
+        if jok and type(val) == "table" then decoded = val end
+    end
+    if num >= 200 and num < 300 then
+        return num, decoded, nil
+    end
+    local msg = (decoded and decoded.message) or status or ("HTTP " .. tostring(num))
+    return num, decoded, msg
+end
+
+function StudyHubSync:fetchRemote()
+    local branch = self.cfg.branch or "boox"
+    local code, data, err = self:ghRequest("GET", "contents/progress.json?ref=" .. branch)
+    if code == 404 then
+        return { v = 1, docs = {} }, nil, nil
+    end
+    if code ~= 200 or not data then
+        return nil, nil, err or ("HTTP " .. tostring(code))
+    end
+    local decoded_raw = b64Decode(data.content or "")
+    local jok, tbl = pcall(json.decode, decoded_raw)
+    if not jok or type(tbl) ~= "table" then
+        tbl = { v = 1, docs = {} }
+    end
+    if type(tbl.docs) ~= "table" then tbl.docs = {} end
+    return tbl, data.sha, nil
+end
+
+function StudyHubSync:createBranchWithContent(b64_content)
+    local branch = self.cfg.branch or "boox"
+    local c1, blob, e1 = self:ghRequest("POST", "git/blobs", {
+        content = b64_content,
+        encoding = "base64",
+    })
+    if not blob or not blob.sha then return false, e1 or ("blob HTTP " .. tostring(c1)) end
+    local c2, tree, e2 = self:ghRequest("POST", "git/trees", {
+        tree = {
+            { path = "progress.json", mode = "100644", type = "blob", sha = blob.sha },
+        },
+    })
+    if not tree or not tree.sha then return false, e2 or ("tree HTTP " .. tostring(c2)) end
+    local c3, commit, e3 = self:ghRequest("POST", "git/commits", {
+        message = "StudyHub Boox sync",
+        tree = tree.sha,
+        parents = {},
+    })
+    if not commit or not commit.sha then return false, e3 or ("commit HTTP " .. tostring(c3)) end
+    local c4, _, e4 = self:ghRequest("POST", "git/refs", {
+        ref = "refs/heads/" .. branch,
+        sha = commit.sha,
+    })
+    if c4 == 201 or c4 == 200 then return true, nil end
+    -- Branch may already exist without progress.json: force-update ref
+    local c5, _, e5 = self:ghRequest("PATCH", "git/refs/heads/" .. branch, {
+        sha = commit.sha,
+        force = true,
+    })
+    if c5 == 200 then return true, nil end
+    return false, e5 or e4 or ("ref HTTP " .. tostring(c5))
+end
+
+function StudyHubSync:saveRemote(remote_tbl, sha)
+    local branch = self.cfg.branch or "boox"
+    local encoded = json.encode(remote_tbl)
+    local b64 = b64Encode(encoded)
+    if not sha then
+        local code, _, err = self:ghRequest("PUT", "contents/progress.json", {
+            message = "StudyHub Boox sync",
+            content = b64,
+            branch = branch,
+        })
+        if code == 200 or code == 201 then return true, nil, code end
+        if code == 404 or code == 422 then
+            local ok, berr = self:createBranchWithContent(b64)
+            return ok, berr, ok and 201 or code
+        end
+        return false, err, code
+    end
+    local code, _, err = self:ghRequest("PUT", "contents/progress.json", {
+        message = "StudyHub Boox sync",
+        content = b64,
+        branch = branch,
+        sha = sha,
+    })
+    if code == 200 or code == 201 then return true, nil, code end
+    return false, err, code
+end
+
+function StudyHubSync:getBookInfo()
+    local doc = self.ui and self.ui.document
+    if not doc or not doc.file then return nil end
+    local filepath = doc.file
+    local pmd5 = self._hash_cache[filepath]
+    if not pmd5 then
+        local ok, h = pcall(util.partialMD5, filepath)
+        if ok and type(h) == "string" and #h == 32 then
+            pmd5 = h
+            self._hash_cache[filepath] = h
+        end
+    end
+    local filename = filepath:match("([^/\\]+)$") or filepath
+    local fmd5 = md5String(filename)
+    local key = pmd5 or (fmd5 ~= "" and fmd5) or nil
+    if not key then return nil end
+
+    local page = nil
+    if self.view and self.view.state and type(self.view.state.page) == "number" then
+        page = self.view.state.page
+    end
+    if (not page or page < 1) and self.ui.getCurrentPage then
+        local ok, v = pcall(function() return self.ui:getCurrentPage() end)
+        if ok and type(v) == "number" and v >= 1 then page = v end
+    end
+    if (not page or page < 1) and doc.getCurrentPage then
+        local ok, v = pcall(function() return doc:getCurrentPage() end)
+        if ok and type(v) == "number" and v >= 1 then page = v end
+    end
+    local total = nil
+    if doc.getPageCount then
+        local ok, v = pcall(function() return doc:getPageCount() end)
+        if ok and type(v) == "number" and v >= 1 then total = v end
+    end
+    local is_pdf = filename:lower():match("%.pdf$") ~= nil
+    if not is_pdf and doc.info and doc.info.has_pages then
+        is_pdf = true
+    end
+    local xp = nil
+    if not is_pdf and doc.getXPointer then
+        local ok, v = pcall(function() return doc:getXPointer() end)
+        if ok and type(v) == "string" and #v > 0 then xp = v end
+    end
+    local title = filename:gsub("%.%w+$", "")
+    local props = self.ui.doc_props
+    if props and type(props.title) == "string" and #props.title > 0 then
+        title = props.title
+    end
+    return {
+        key = key,
+        pmd5 = pmd5 or "",
+        fmd5 = fmd5,
+        filename = filename,
+        title = title,
+        is_pdf = is_pdf,
+        page = page and math.floor(page) or 1,
+        total = total and math.floor(total) or (page and math.floor(page) or 1),
+        xp = xp,
+    }
+end
+
+local function findEntry(docs, info)
+    if type(docs) ~= "table" or not info then return nil, nil end
+    if info.pmd5 ~= "" and docs[info.pmd5] then
+        return info.pmd5, docs[info.pmd5]
+    end
+    if info.fmd5 ~= "" and docs[info.fmd5] then
+        return info.fmd5, docs[info.fmd5]
+    end
+    for k, v in pairs(docs) do
+        if type(v) == "table" then
+            if info.fmd5 ~= "" and v.fmd5 == info.fmd5 then
+                return k, v
+            end
+            if v.filename and v.filename == info.filename then
+                return k, v
+            end
+        end
+    end
+    return nil, nil
+end
+
+function StudyHubSync:applyRemoteEntry(info, entry)
+    if not entry then return false end
+    if not info.is_pdf and type(entry.xp) == "string" and #entry.xp > 0 then
+        if entry.xp ~= info.xp then
+            self.ui:handleEvent(Event:new("GotoXPointer", entry.xp))
+            return true
+        end
+        return false
+    end
+    local target = tonumber(entry.p)
+    if not target then
+        local pct = tonumber(entry.pct)
+        if pct and pct > 0 and info.total > 0 then
+            target = math.floor(pct * info.total + 0.5)
+        end
+    end
+    if not target then return false end
+    target = math.max(1, math.min(info.total, math.floor(target)))
+    if target == info.page then return false end
+    self.ui:handleEvent(Event:new("GotoPage", target))
+    self._last_pushed[info.key] = target
+    return true, target
+end
+
+function StudyHubSync:getLocalSyncMeta(key)
+    if G_reader_settings then
+        local all = G_reader_settings:readSetting("studyhub_sync_meta")
+        if type(all) == "table" and type(all[key]) == "table" then
+            return all[key]
+        end
+    end
+    return nil
+end
+
+function StudyHubSync:setLocalSyncMeta(key, page, ts_ms)
+    if G_reader_settings then
+        local all = G_reader_settings:readSetting("studyhub_sync_meta")
+        if type(all) ~= "table" then all = {} end
+        all[key] = { p = page, t = ts_ms }
+        G_reader_settings:saveSetting("studyhub_sync_meta", all)
+    end
+end
+
+function StudyHubSync:pullProgress(manual)
+    if not self.cfg then
+        if manual then self:notify(_("StudyHub Sync: missing config.lua")) end
+        return
+    end
+    if not isOnline() then
+        if manual then self:notify(_("StudyHub Sync: Wi-Fi is offline")) end
+        return
+    end
+    local info = self:getBookInfo()
+    if not info then return end
+
+    local remote, _, err = self:fetchRemote()
+    if not remote then
+        logger.warn("StudyHubSync pull failed:", err)
+        if manual then self:notify(_("StudyHub pull failed: ") .. tostring(err)) end
+        return
+    end
+    local _, entry = findEntry(remote.docs, info)
+    if not entry then
+        if manual then self:notify(_("No StudyHub progress found for this book yet.")) end
+        return
+    end
+    if not manual then
+        local lmeta = self:getLocalSyncMeta(info.key)
+        local rt = tonumber(entry.t) or 0
+        if lmeta and rt <= (tonumber(lmeta.t) or 0) then
+            return
+        end
+        if entry.device == (self.cfg.device or "Boox Leaf 7") and tonumber(entry.p) and tonumber(entry.p) < info.page then
+            return
+        end
+    end
+    local moved, target = self:applyRemoteEntry(info, entry)
+    if moved then
+        self:setLocalSyncMeta(info.key, target or info.page, tonumber(entry.t) or (os.time() * 1000))
+        local label = target and string.format("p. %d / %d", target, info.total) or "latest position"
+        self:notify(_("StudyHub: jumped to ") .. label, 2.5)
+    elseif manual then
+        self:notify(string.format(_("Already up to date (p. %d / %d)"), info.page, info.total), 2)
+    end
+end
+
+function StudyHubSync:pushProgress(manual)
+    if not self.cfg then
+        if manual then self:notify(_("StudyHub Sync: missing config.lua")) end
+        return
+    end
+    if not isOnline() then
+        if manual then self:notify(_("StudyHub Sync: Wi-Fi is offline")) end
+        return
+    end
+    local info = self:getBookInfo()
+    if not info then return end
+    if not manual and self._last_pushed[info.key] == info.page then
+        return
+    end
+
+    for attempt = 1, 2 do
+        local remote, sha, err = self:fetchRemote()
+        if not remote then
+            logger.warn("StudyHubSync push fetch failed:", err)
+            if manual then self:notify(_("StudyHub push failed: ") .. tostring(err)) end
+            return
+        end
+        local existing_key = findEntry(remote.docs, info)
+        local doc_key = (info.pmd5 ~= "" and info.pmd5) or existing_key or info.key
+        local now_ms = os.time() * 1000
+        local pct = info.total > 0 and (math.floor((info.page / info.total) * 10000 + 0.5) / 10000) or 0
+        remote.v = 1
+        remote.docs[doc_key] = {
+            p = info.page,
+            n = info.total,
+            pct = pct,
+            t = now_ms,
+            fmd5 = info.fmd5,
+            filename = info.filename,
+            title = info.title,
+            device = self.cfg.device or "Boox Leaf 7",
+            xp = info.xp,
+        }
+        if existing_key and existing_key ~= doc_key then
+            remote.docs[existing_key] = nil
+        end
+        local ok, serr, scode = self:saveRemote(remote, sha)
+        if ok then
+            self._last_pushed[info.key] = info.page
+            self:setLocalSyncMeta(info.key, info.page, now_ms)
+            if manual then
+                self:notify(string.format(_("StudyHub: saved p. %d / %d"), info.page, info.total), 2)
+            end
+            return
+        end
+        if scode ~= 409 or attempt == 2 then
+            logger.warn("StudyHubSync push save failed:", serr)
+            if manual then self:notify(_("StudyHub push failed: ") .. tostring(serr)) end
+            return
+        end
+    end
+end
+
+function StudyHubSync:syncBoth(manual)
+    if not self.cfg then
+        if manual then self:notify(_("StudyHub Sync: missing config.lua")) end
+        return
+    end
+    if not isOnline() then
+        if manual then self:notify(_("StudyHub Sync: Wi-Fi is offline")) end
+        return
+    end
+    local info = self:getBookInfo()
+    if not info then return end
+    local remote, sha, err = self:fetchRemote()
+    if not remote then
+        if manual then self:notify(_("StudyHub sync failed: ") .. tostring(err)) end
+        return
+    end
+    local _, entry = findEntry(remote.docs, info)
+    local lmeta = self:getLocalSyncMeta(info.key)
+    local rt = entry and (tonumber(entry.t) or 0) or 0
+    if entry and tonumber(entry.p) and tonumber(entry.p) ~= info.page and rt > (lmeta and tonumber(lmeta.t) or 0) and entry.device ~= (self.cfg.device or "Boox Leaf 7") then
+        local moved, target = self:applyRemoteEntry(info, entry)
+        if moved then
+            self:setLocalSyncMeta(info.key, target or info.page, rt)
+            self:notify(string.format(_("StudyHub: jumped to p. %d / %d"), target or info.page, info.total), 2.5)
+            return
+        end
+    end
+    self:pushProgress(manual)
+end
+
+function StudyHubSync:testConnection()
+    if not self.cfg then
+        self:notify(_("Missing config.lua — re-download studyhub.koplugin.zip from StudyHub."))
+        return
+    end
+    if not isOnline() then
+        self:notify(_("Wi-Fi is offline."))
+        return
+    end
+    local remote, _, err = self:fetchRemote()
+    if not remote then
+        self:notify(_("Connection failed: ") .. tostring(err), 5)
+        return
+    end
+    local n = 0
+    for _ in pairs(remote.docs or {}) do n = n + 1 end
+    self:notify(string.format(_("Connected to %s!\n%d book(s) synced."), self.cfg.repo, n), 4)
+end
+
+function StudyHubSync:onReaderReady()
+    if not self.cfg or not self:isAutoSync() then return end
+    UIManager:scheduleIn(0.6, function()
+        if self.ui and self.ui.document then
+            self:pullProgress(false)
+        end
+    end)
+end
+
+function StudyHubSync:onCloseDocument()
+    if not self.cfg or not self:isAutoSync() then return end
+    self:pushProgress(false)
+end
+
+function StudyHubSync:onSuspend()
+    if not self.cfg or not self:isAutoSync() then return end
+    self:pushProgress(false)
+end
+
+return StudyHubSync
 </script>
 </body>
 </html>
