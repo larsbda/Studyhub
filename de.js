@@ -196,7 +196,7 @@ function deLoad(force) {
   ]).then(([deck, tx]) => {
     let changed = false;
     if (deck && deck.imported !== (DE.deck && DE.deck.imported)) { deSetDeck(deck); changed = true; }
-    if (tx) { DE.textsDir = tx.dir || DE.textsDir; const ids = t => t.map(x => x.id).join(); if (ids(tx.texts || []) !== ids(DE.fileTexts)) { DE.fileTexts = tx.texts || []; changed = true; } }
+    if (tx) { DE.textsDir = tx.dir || DE.textsDir; const ids = t => t.map(x => x.id + ':' + ((x.audio && x.audio.p) || []).filter(Boolean).length).join(); if (ids(tx.texts || []) !== ids(DE.fileTexts)) { DE.fileTexts = tx.texts || []; changed = true; } }
     if (changed) DE.ver++;
     DE.liveDone = true;
     deAdoptTexts();
@@ -907,7 +907,7 @@ function deHome() {
 function deAdoptTexts() {
   if (window.STUDYHUB_STATIC) return;
   const z = deP(); let n = 0;
-  for (const t of DE.fileTexts) if (t && t.id && Array.isArray(t.paragraphs) && !z.texts[t.id]) { z.texts[t.id] = Object.assign({}, t, { t: Date.now() }); n++; }
+  for (const t of DE.fileTexts) if (t && t.id && Array.isArray(t.paragraphs) && !z.texts[t.id]) { const cp = Object.assign({}, t, { t: Date.now() }); delete cp.audio; z.texts[t.id] = cp; n++; }
   if (n) saveP();
 }
 function deTexts() {
@@ -960,7 +960,8 @@ function deReadText(id) {
       return `<span class="${cls}" data-de="word" data-w="${esc(k)}">${esc(k)}</span>`;
     }).join('');
     const tr = p.no || p.en || '';
-    return `<div class="zh-para"><p lang="de">${toks}</p>${tr ? `<p class="zh-en ${UI.deShowTr ? 'on' : ''}" id="de-tr-${i}">${esc(tr)}</p><button class="btn sm ghost zh-enb" data-de="para-tr" data-i="${i}">${UI.deShowTr ? 'Hide' : 'Norsk'}</button>` : ''}</div>`;
+    const playIc = typeof ZH_IC !== 'undefined' && ZH_IC.play ? ZH_IC.play : DE_IC.speak;
+    return `<div class="zh-para" data-pi="${i}"><p lang="de">${toks}</p><div class="zh-pfoot"><button class="btn sm ghost zh-pbtn" data-lp="para" data-i="${i}" title="Listen from this paragraph" aria-label="Listen from paragraph ${i + 1}">${playIc} Listen</button>${tr ? `<button class="btn sm ghost zh-enb" data-de="para-tr" data-i="${i}">${UI.deShowTr ? 'Hide' : 'Norsk'}</button>` : ''}</div>${tr ? `<p class="zh-en ${UI.deShowTr ? 'on' : ''}" id="de-tr-${i}">${esc(tr)}</p>` : ''}</div>`;
   };
   const body = t.paragraphs.map(para).join('');
   const missing = tgtCards.filter(c => !found.has(c.id));
@@ -972,11 +973,12 @@ function deReadText(id) {
         <label><input type="checkbox" data-dc="showtr" ${UI.deShowTr ? 'checked' : ''}> Norwegian translation</label>
         <label class="mob-hide" title="Show instant definition when hovering over words (click for full details &amp; audio)"><input type="checkbox" data-dc="hover" ${UI.deHover ? 'checked' : ''}> Hover lookup</label>
         ${tgtCards.length ? `<button class="btn sm primary" data-de="drill-text">Drill the ${tgtCards.length} target word${tgtCards.length === 1 ? '' : 's'}</button>` : ''}
-        <button class="btn sm ghost" data-de="speak" data-w="${esc(t.paragraphs.map(p => p.de).join(' '))}">${DE_IC.speak} Read aloud</button>
         <button class="btn sm ghost" data-de="text-del" data-id="${esc(t.id)}">Delete text</button></div>
+      ${typeof langPlayerHtml === 'function' ? langPlayerHtml('de', t) : ''}
       ${tgtCards.length ? `<div class="small muted" style="margin-bottom:10px">Target words (highlighted): ${tgtCards.map(c => esc(deBare(c.w))).join(', ')}${missing.length ? ` · <span class="zh-bad">not found in the text: ${missing.map(c => esc(deBare(c.w))).join(', ')}</span>` : ''}</div>` : ''}
       <div class="card zh-text de-text">${body}</div>
       <p class="small muted">${UI.deHover ? 'Hover any word for instant meaning, or click for full details, audio &amp; add to deck.' : 'Tap any word for its meaning.'} Underlined words are in your deck (red = weak)${DE.dict ? '; offline German dictionary active (260k entries + compound splitting).' : '.'}</p></div>`;
+  if (typeof langPlayerSyncUi === 'function') langPlayerSyncUi();
 }
 const DE_LENS = { short: 150, medium: 300, long: 600, xlong: 1000, xxlong: 1600 };
 function deReader() {
@@ -1090,6 +1092,7 @@ function dePasteOpen() {
   deSaveOpenText(t);
 }
 function deSpeak(text, auto) {
+  if (typeof langSpeak === 'function') { langSpeak('de', text, auto); return; }
   const ss = window.speechSynthesis; if (!ss) { if (!auto) toast('This browser cannot read aloud'); return; }
   const vs = ss.getVoices(), v = vs.find(x => /^de[-_]DE/i.test(x.lang)) || vs.find(x => /^de/i.test(x.lang));
   if (!v) { toast('No German voice on this device - add one in the system speech settings'); return; }

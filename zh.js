@@ -15,6 +15,9 @@ const zhHasHttp = () => /^https?:$/.test(location.protocol);
 const zhServed = () => zhHasHttp() && !window.STUDYHUB_STATIC;
 const ZH_IC = {
   speak: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></svg>',
+  play: '<svg class="sh-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg>',
+  pause: '<svg class="sh-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>',
+  stop: '<svg class="sh-ic" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>',
   flag: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/><line x1="4" y1="22" x2="4" y2="15"/></svg>',
   ext: '<svg class="sh-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7"/><path d="M7 7h10v10"/></svg>'
 };
@@ -84,7 +87,7 @@ function zhLoad(force) {
     let changed = false;
     if (deck && deck.imported !== (ZH.deck && ZH.deck.imported)) { zhSetDeck(deck); changed = true; }
     if (tx && tx.examples && zhSetEx(tx.examples)) changed = true;
-    if (tx) { ZH.textsDir = tx.dir || ZH.textsDir; const ids = t => t.map(x => x.id).join(); if (ids(tx.texts || []) !== ids(ZH.fileTexts)) { ZH.fileTexts = tx.texts || []; changed = true; } }
+    if (tx) { ZH.textsDir = tx.dir || ZH.textsDir; const ids = t => t.map(x => x.id + ':' + ((x.audio && x.audio.p) || []).filter(Boolean).length).join(); if (ids(tx.texts || []) !== ids(ZH.fileTexts)) { ZH.fileTexts = tx.texts || []; changed = true; } }
     if (changed) ZH.ver++;
     ZH.liveDone = true;
     zhAdoptTexts();
@@ -1114,7 +1117,7 @@ function zhCompare() {
 function zhAdoptTexts() {
   if (window.STUDYHUB_STATIC) return;
   const z = zhP(); let n = 0;
-  for (const t of ZH.fileTexts) if (t && t.id && Array.isArray(t.paragraphs) && !z.texts[t.id]) { z.texts[t.id] = Object.assign({}, t, { t: Date.now() }); n++; }
+  for (const t of ZH.fileTexts) if (t && t.id && Array.isArray(t.paragraphs) && !z.texts[t.id]) { const cp = Object.assign({}, t, { t: Date.now() }); delete cp.audio; z.texts[t.id] = cp; n++; }
   if (n) saveP();
 }
 function zhTexts() {
@@ -1227,7 +1230,7 @@ function zhReadText(id) {
       const py = UI.zhRuby ? zhPy(k.t, gloss) : '';
       return `<span class="${cls}" data-zh="word" data-w="${esc(k.t)}">${py ? `<ruby>${esc(k.t)}<rt>${esc(py)}</rt></ruby>` : esc(k.t)}</span>`;
     }).join('');
-    return `<div class="zh-para"><p lang="zh">${toks}</p>${p.en ? `<p class="zh-en ${UI.zhShowEn ? 'on' : ''}" id="zh-en-${i}">${esc(p.en)}</p><button class="btn sm ghost zh-enb" data-zh="para-en" data-i="${i}">${UI.zhShowEn ? 'Hide' : 'English'}</button>` : ''}</div>`;
+    return `<div class="zh-para" data-pi="${i}"><p lang="zh">${toks}</p><div class="zh-pfoot"><button class="btn sm ghost zh-pbtn" data-lp="para" data-i="${i}" title="Listen from this paragraph" aria-label="Listen from paragraph ${i + 1}">${ZH_IC.play} Listen</button>${p.en ? `<button class="btn sm ghost zh-enb" data-zh="para-en" data-i="${i}">${UI.zhShowEn ? 'Hide' : 'English'}</button>` : ''}</div>${p.en ? `<p class="zh-en ${UI.zhShowEn ? 'on' : ''}" id="zh-en-${i}">${esc(p.en)}</p>` : ''}</div>`;
   };
   const safeUrl = t.url && /^https?:\/\//i.test(t.url) ? t.url : '';
   main.innerHTML = `<div class="crumbs"><a href="#/zh/read">← Reader</a></div>
@@ -1239,9 +1242,11 @@ function zhReadText(id) {
         <label class="mob-hide" title="Show instant definition when hovering over words (click for full details &amp; audio)"><input type="checkbox" data-zc="hover" ${UI.zhHover ? 'checked' : ''}> Hover lookup</label>
         ${deckTargets.length ? `<button class="btn sm primary" data-zh="drill-text">Drill the ${deckTargets.length} target word${deckTargets.length === 1 ? '' : 's'}</button>` : ''}
         <button class="btn sm ghost" data-zh="text-del" data-id="${esc(t.id)}">Delete text</button></div>
+      ${langPlayerHtml('zh', t)}
       ${targets.size ? `<div class="small muted" style="margin-bottom:10px">Target words (highlighted): <span lang="zh">${[...targets].map(esc).join(' ')}</span>${missing.length ? ` · <span class="zh-bad">not in the text: <span lang="zh">${missing.map(esc).join(' ')}</span></span>` : ''}</div>` : ''}
       <div class="card zh-text">${t.paragraphs.map(para).join('')}</div>
       <p class="small muted">${UI.zhHover ? 'Hover any word for instant pinyin &amp; meaning, or click for full details &amp; audio.' : 'Tap any word for pinyin and meaning.'} Underlined words are in your deck${ZH.dict ? '' : '; other words get a meaning once the dictionary is loaded (Start StudyHub)'}.</p></div>`;
+  langPlayerSyncUi();
 }
 function zhReader() {
   const g = Object.assign({ source: 'weak', n: 12, len: 'medium', style: 'story', topic: '' }, UI.zhGen || {});
@@ -1415,13 +1420,357 @@ async function zhImport(file) {
     toast(`Imported ${s.cards} cards in ${s.categories} categories (${s.withScores} with Pleco scores)`); render();
   } catch (e) { toast('Import failed: ' + e.message); }
 }
-function zhSpeak(text, auto) {
-  const ss = window.speechSynthesis; if (!ss) { if (!auto) toast('This browser cannot read aloud'); return; }
-  const vs = ss.getVoices(), v = vs.find(x => /^zh[-_](CN|Hans)/i.test(x.lang)) || vs.find(x => /^(zh|cmn)/i.test(x.lang));
-  if (!v) { toast(auto ? 'No Chinese voice on this device, so Listen mode cannot play - add one in the system speech settings' : 'No Chinese voice on this device - add one in the system speech settings'); return; }
-  ss.cancel(); const u = new SpeechSynthesisUtterance(text); u.voice = v; u.lang = v.lang; u.rate = 0.85; ss.speak(u);
+/* ---------- shared neural TTS + reader audio player (used by both zh.js and de.js) ---------- */
+const LANG_TTS_VOICES = {
+  zh: [
+    ['zh-CN-XiaoxiaoNeural', 'Xiaoxiao (Neural · F)'],
+    ['zh-CN-YunxiNeural', 'Yunxi (Neural · M)'],
+    ['zh-CN-XiaoyiNeural', 'Xiaoyi (Neural · F)'],
+    ['zh-CN-YunjianNeural', 'Yunjian (Neural · M)'],
+    ['system', 'Device voice']
+  ],
+  de: [
+    ['de-DE-KatjaNeural', 'Katja (Neural · F)'],
+    ['de-DE-ConradNeural', 'Conrad (Neural · M)'],
+    ['de-DE-AmalaNeural', 'Amala (Neural · F)'],
+    ['de-DE-KillianNeural', 'Killian (Neural · M)'],
+    ['system', 'Device voice']
+  ]
+};
+const LANG_TTS_DEF = { zh: 'zh-CN-XiaoxiaoNeural', de: 'de-DE-KatjaNeural' };
+const LANG_SILENT_WAV = 'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+const LANG_LP = { el: null, unlocked: false, cache: new Map(), inflight: new Map(), mode: null, lang: null, textId: null, paras: [], preVoice: null, idx: -1, paused: false, loading: false, usingSys: false, seq: 0 };
+
+function langVoice(lang) {
+  const k = lang === 'de' ? 'deVoice' : 'zhVoice';
+  const cur = UI[k] || LANG_TTS_DEF[lang];
+  if (cur === 'system') return 'system';
+  if (window.STUDYHUB_STATIC) return LANG_TTS_DEF[lang];
+  const valid = LANG_TTS_VOICES[lang] || [];
+  return valid.some(([id]) => id === cur) ? cur : LANG_TTS_DEF[lang];
 }
+function langRate(lang) {
+  const r = +(UI[lang === 'de' ? 'deRate' : 'zhRate'] || 1);
+  return Math.max(0.5, Math.min(1.5, isFinite(r) ? r : 1));
+}
+function langPickSysVoice(lang) {
+  const ss = window.speechSynthesis; if (!ss) return null;
+  const vs = ss.getVoices() || [];
+  const isZh = lang === 'zh';
+  const match = vs.filter(v => isZh ? /^(zh|cmn)/i.test(v.lang) : /^de/i.test(v.lang));
+  if (!match.length) return null;
+  const score = v => {
+    let s = 0;
+    const lg = v.lang || '', nm = v.name || '';
+    if (isZh ? /^zh[-_](CN|Hans)/i.test(lg) : /^de[-_]DE/i.test(lg)) s += 20;
+    if (/premium/i.test(nm)) s += 50;
+    if (/enhanced/i.test(nm)) s += 40;
+    if (/natural|neural/i.test(nm)) s += 35;
+    if (/siri|google/i.test(nm)) s += 25;
+    if (isZh ? /tingting|lili|meijia|sinji|xiaoxiao|yunxi/i.test(nm) : /anna|viktor|petra|markus|helena|katja|conrad/i.test(nm)) s += 15;
+    if (/compact/i.test(nm)) s -= 10;
+    if (/eddy|flo|grandma|grandpa|reed|rocko|sandy|shelley|bahh|bells|boing|bubbles/i.test(nm)) s -= 40;
+    if (v.localService) s += 5;
+    return s;
+  };
+  return match.slice().sort((a, b) => score(b) - score(a))[0];
+}
+function langSysSpeak(lang, text, rate, auto, onEnd) {
+  const ss = window.speechSynthesis;
+  if (!ss) { if (!auto) toast('This browser cannot read aloud'); return false; }
+  const v = langPickSysVoice(lang);
+  if (!v) {
+    const nm = lang === 'de' ? 'German' : 'Chinese';
+    toast(auto ? `No ${nm} voice on this device, so Listen mode cannot play - add one in the system speech settings` : `No ${nm} voice on this device - add one in the system speech settings`);
+    return false;
+  }
+  ss.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  u.voice = v; u.lang = v.lang;
+  u.rate = rate || (lang === 'de' ? 0.9 : 0.85);
+  if (onEnd) {
+    let done = false;
+    const fin = ev => { if (done) return; done = true; if (!ev || ev.type === 'end') onEnd(); };
+    u.onend = fin;
+    u.onerror = () => { done = true; };
+  }
+  ss.speak(u);
+  return true;
+}
+function langAudioEl() {
+  if (LANG_LP.el) return LANG_LP.el;
+  const a = new Audio();
+  a.preload = 'auto';
+  a.addEventListener('ended', () => {
+    if (LANG_LP.mode !== 'read' || LANG_LP.paused) return;
+    langReadPlayIdx(LANG_LP.idx + 1, LANG_LP.seq);
+  });
+  a.addEventListener('error', () => {
+    if (LANG_LP.mode !== 'read' || LANG_LP.paused || LANG_LP.usingSys) return;
+    // If MP3 failed to decode/play, fall back to device voice for this paragraph
+    const p = LANG_LP.paras[LANG_LP.idx], seq = LANG_LP.seq;
+    if (!p) { langReadStop(); return; }
+    LANG_LP.usingSys = true;
+    langPlayerSyncUi();
+    if (!langSysSpeak(LANG_LP.lang, p.text, langRate(LANG_LP.lang), false, () => { if (LANG_LP.seq === seq && LANG_LP.mode === 'read' && !LANG_LP.paused) langReadPlayIdx(LANG_LP.idx + 1, seq); })) langReadStop();
+  });
+  LANG_LP.el = a;
+  return a;
+}
+function langUnlockAudio() {
+  const a = langAudioEl();
+  if (LANG_LP.unlocked) return a;
+  LANG_LP.unlocked = true;
+  if (!a.src || a.paused) {
+    try { a.src = LANG_SILENT_WAV; const pr = a.play(); if (pr && pr.catch) pr.catch(() => {}); } catch (e) { /* ignore */ }
+  }
+  return a;
+}
+function langHasBundledAudio(t) {
+  if (!t || !t.audio || !Array.isArray(t.audio.p)) return false;
+  if (window.STUDYHUB_STATIC) return t.audio.p.some(rel => rel && window.STUDYHUB_AUDIOMAP && window.STUDYHUB_AUDIOMAP[rel]);
+  return zhHasHttp() && t.audio.p.some(Boolean);
+}
+function langFetchAudioUrl(lang, text, rel, preVoice, voice) {
+  if (!text || voice === 'system') return Promise.resolve(null);
+  const usePre = !!(rel && (!voice || voice === preVoice || window.STUDYHUB_STATIC));
+  const ckey = usePre ? 'rel:' + rel : `api:${lang}:${voice}:${text}`;
+  if (LANG_LP.cache.has(ckey)) return Promise.resolve(LANG_LP.cache.get(ckey));
+  if (LANG_LP.inflight.has(ckey)) return LANG_LP.inflight.get(ckey);
+  const p = (async () => {
+    try {
+      if (usePre) {
+        if (window.STUDYHUB_STATIC) {
+          const enc = window.STUDYHUB_AUDIOMAP && window.STUDYHUB_AUDIOMAP[rel];
+          if (enc && window.STUDYHUB_CRYPT) {
+            const r = await fetch(enc);
+            if (r.ok) {
+              const pt = await window.STUDYHUB_CRYPT.dec(new Uint8Array(await r.arrayBuffer()));
+              const url = URL.createObjectURL(new Blob([pt], { type: 'audio/mpeg' }));
+              LANG_LP.cache.set(ckey, url);
+              return url;
+            }
+          }
+        } else if (zhHasHttp()) {
+          LANG_LP.cache.set(ckey, rel);
+          return rel;
+        }
+      }
+      if (zhServed()) {
+        const r = await fetch('/tts-api/speak', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ lang, text, voice }) });
+        if (r.ok) {
+          const url = URL.createObjectURL(await r.blob());
+          LANG_LP.cache.set(ckey, url);
+          return url;
+        }
+      }
+    } catch (e) { /* fall back to system speech */ }
+    return null;
+  })().finally(() => LANG_LP.inflight.delete(ckey));
+  LANG_LP.inflight.set(ckey, p);
+  return p;
+}
+function langReadCurText(lang) {
+  return lang === 'de' ? (typeof DE !== 'undefined' ? DE.cur : null) : ZH.cur;
+}
+function langPlayerHtml(lang, t) {
+  if (!t || !Array.isArray(t.paragraphs) || !t.paragraphs.length) return '';
+  const hasPre = langHasBundledAudio(t);
+  const canNeural = zhServed() || hasPre;
+  const vcur = canNeural ? langVoice(lang) : 'system';
+  const rcur = langRate(lang);
+  const allV = LANG_TTS_VOICES[lang] || [];
+  const opts = zhServed() ? allV : hasPre ? [allV[0], allV[allV.length - 1]] : [allV[allV.length - 1]];
+  const rates = [[0.75, '0.75×'], [0.85, '0.85×'], [1, '1.0×'], [1.15, '1.15×']];
+  return `<div class="lang-player" id="lang-player" data-lang="${esc(lang)}" data-tid="${esc(t.id)}">
+    <button class="btn sm primary" data-lp="toggle" aria-label="Listen">${ZH_IC.play} Listen</button>
+    <button class="btn sm ghost" data-lp="stop" hidden aria-label="Stop" title="Stop">${ZH_IC.stop}</button>
+    <select class="zh-in lang-psel" data-lpc="rate" title="Playback speed" aria-label="Playback speed">${rates.map(([v, l]) => `<option value="${v}" ${Math.abs(rcur - v) < 0.01 ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <select class="zh-in lang-psel" data-lpc="voice" title="Voice" aria-label="Voice">${opts.map(([id, l]) => `<option value="${esc(id)}" ${vcur === id ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    <span class="small muted lang-pstat" id="lang-pstat"></span>
+  </div>`;
+}
+function langPlayerSyncUi() {
+  const bar = document.getElementById('lang-player');
+  if (!bar) return;
+  const active = LANG_LP.mode === 'read' && LANG_LP.textId === bar.dataset.tid && LANG_LP.lang === bar.dataset.lang;
+  const tbtn = bar.querySelector('[data-lp="toggle"]');
+  const sbtn = bar.querySelector('[data-lp="stop"]');
+  const stat = document.getElementById('lang-pstat');
+  if (tbtn) {
+    if (active && LANG_LP.loading) tbtn.innerHTML = `${ZH_IC.pause} Loading…`;
+    else if (active && !LANG_LP.paused) tbtn.innerHTML = `${ZH_IC.pause} Pause`;
+    else if (active && LANG_LP.paused) tbtn.innerHTML = `${ZH_IC.play} Resume`;
+    else tbtn.innerHTML = `${ZH_IC.play} Listen`;
+  }
+  if (sbtn) sbtn.hidden = !active;
+  if (stat) {
+    if (!active) stat.textContent = '';
+    else if (LANG_LP.loading) stat.textContent = `Paragraph ${LANG_LP.idx + 1} / ${LANG_LP.paras.length} · loading…`;
+    else stat.textContent = `Paragraph ${LANG_LP.idx + 1} / ${LANG_LP.paras.length}` + (LANG_LP.usingSys ? ' · device voice' : '');
+  }
+  $$('.zh-para[data-pi]').forEach(p => {
+    const i = +p.dataset.pi, on = active && i === LANG_LP.idx;
+    p.classList.toggle('playing', on);
+    const pb = p.querySelector('[data-lp="para"]');
+    if (pb) pb.innerHTML = (on && !LANG_LP.paused) ? `${ZH_IC.pause} Pause` : `${ZH_IC.play} Listen`;
+  });
+}
+function langReadStop(keepSeq) {
+  if (!keepSeq) LANG_LP.seq++;
+  if (LANG_LP.el) { try { LANG_LP.el.pause(); } catch (e) {} }
+  if (window.speechSynthesis) { try { speechSynthesis.cancel(); } catch (e) {} }
+  LANG_LP.mode = null; LANG_LP.idx = -1; LANG_LP.paused = false; LANG_LP.loading = false; LANG_LP.usingSys = false;
+  langPlayerSyncUi();
+}
+async function langReadPlayIdx(idx, seq) {
+  if (seq !== LANG_LP.seq || LANG_LP.mode !== 'read') return;
+  if (idx < 0 || idx >= LANG_LP.paras.length) { langReadStop(); return; }
+  const p = LANG_LP.paras[idx];
+  if (!p || !p.text) { langReadPlayIdx(idx + 1, seq); return; }
+  if (LANG_LP.el) { try { LANG_LP.el.pause(); } catch (e) {} }
+  if (window.speechSynthesis) { try { speechSynthesis.cancel(); } catch (e) {} }
+  LANG_LP.idx = idx; LANG_LP.paused = false; LANG_LP.loading = true; LANG_LP.usingSys = false;
+  langPlayerSyncUi();
+  const paraEl = document.querySelector(`.zh-para[data-pi="${idx}"]`);
+  if (paraEl) {
+    const r = paraEl.getBoundingClientRect();
+    if (r.top < 60 || r.bottom > window.innerHeight - 40) paraEl.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  const voice = langVoice(LANG_LP.lang);
+  const rate = langRate(LANG_LP.lang);
+  const url = await langFetchAudioUrl(LANG_LP.lang, p.text, p.rel, LANG_LP.preVoice, voice);
+  if (seq !== LANG_LP.seq || LANG_LP.mode !== 'read') return;
+  LANG_LP.loading = false;
+  if (url) {
+    const a = langAudioEl();
+    a.src = url;
+    a.playbackRate = rate;
+    langPlayerSyncUi();
+    // Prefetch the next paragraph so transitions are seamless
+    const next = LANG_LP.paras[idx + 1];
+    if (next && next.text) langFetchAudioUrl(LANG_LP.lang, next.text, next.rel, LANG_LP.preVoice, voice).catch(() => {});
+    try {
+      await a.play();
+    } catch (e) {
+      if (seq !== LANG_LP.seq) return;
+      if (e && e.name === 'NotAllowedError') { toast('Tap Listen again to allow audio playback'); langReadStop(); }
+    }
+  } else {
+    LANG_LP.usingSys = true;
+    langPlayerSyncUi();
+    if (!langSysSpeak(LANG_LP.lang, p.text, rate, false, () => {
+      if (seq === LANG_LP.seq && LANG_LP.mode === 'read' && !LANG_LP.paused) langReadPlayIdx(idx + 1, seq);
+    })) langReadStop();
+  }
+}
+function langReadStart(lang, t, startIdx) {
+  if (!t || !Array.isArray(t.paragraphs) || !t.paragraphs.length) return;
+  langUnlockAudio();
+  const field = lang === 'de' ? 'de' : 'zh';
+  const preP = (t.audio && Array.isArray(t.audio.p)) ? t.audio.p : [];
+  LANG_LP.seq++;
+  const seq = LANG_LP.seq;
+  LANG_LP.mode = 'read';
+  LANG_LP.lang = lang;
+  LANG_LP.textId = t.id;
+  LANG_LP.preVoice = (t.audio && t.audio.voice) || LANG_TTS_DEF[lang];
+  LANG_LP.paras = t.paragraphs.map((p, i) => ({ text: String(p[field] || '').trim(), rel: preP[i] || null }));
+  langReadPlayIdx(Math.max(0, startIdx || 0), seq);
+}
+function langReadPause() {
+  if (LANG_LP.mode !== 'read' || LANG_LP.paused) return;
+  LANG_LP.paused = true;
+  if (LANG_LP.usingSys) {
+    if (window.speechSynthesis) try { speechSynthesis.cancel(); } catch (e) {}
+  } else if (LANG_LP.el) {
+    try { LANG_LP.el.pause(); } catch (e) {}
+  }
+  langPlayerSyncUi();
+}
+function langReadResume() {
+  if (LANG_LP.mode !== 'read' || !LANG_LP.paused) return;
+  LANG_LP.paused = false;
+  if (LANG_LP.usingSys) {
+    langReadPlayIdx(LANG_LP.idx, LANG_LP.seq);
+    return;
+  }
+  if (LANG_LP.el && LANG_LP.el.src) {
+    LANG_LP.el.playbackRate = langRate(LANG_LP.lang);
+    LANG_LP.el.play().catch(() => langReadPlayIdx(LANG_LP.idx, LANG_LP.seq));
+  } else {
+    langReadPlayIdx(LANG_LP.idx, LANG_LP.seq);
+  }
+  langPlayerSyncUi();
+}
+function langSpeak(lang, text, auto) {
+  const s = String(text || '').trim();
+  if (!s) return;
+  langReadStop();
+  const seq = ++LANG_LP.seq;
+  const voice = langVoice(lang);
+  const sysRate = lang === 'de' ? 0.9 : 0.85;
+  if (zhServed() && voice !== 'system') {
+    if (!auto) langUnlockAudio();
+    LANG_LP.mode = 'speak'; LANG_LP.lang = lang;
+    langFetchAudioUrl(lang, s, null, null, voice).then(url => {
+      if (seq !== LANG_LP.seq) return;
+      if (url) {
+        const a = langAudioEl();
+        a.src = url;
+        a.playbackRate = 1;
+        a.play().catch(() => { if (seq === LANG_LP.seq) langSysSpeak(lang, s, sysRate, auto); });
+      } else {
+        langSysSpeak(lang, s, sysRate, auto);
+      }
+    });
+    return;
+  }
+  langSysSpeak(lang, s, sysRate, auto);
+}
+function zhSpeak(text, auto) { langSpeak('zh', text, auto); }
 if (window.speechSynthesis) try { speechSynthesis.getVoices(); } catch (e) { /* voices load later */ }
+document.addEventListener('click', ev => {
+  const el = ev.target.closest && ev.target.closest('[data-lp]');
+  if (!el) return;
+  ev.stopPropagation();
+  const bar = document.getElementById('lang-player');
+  if (!bar) return;
+  const lang = bar.dataset.lang, tid = bar.dataset.tid, t = langReadCurText(lang);
+  const active = LANG_LP.mode === 'read' && LANG_LP.textId === tid && LANG_LP.lang === lang;
+  const act = el.dataset.lp;
+  if (act === 'stop') { langReadStop(); return; }
+  if (act === 'toggle') {
+    if (active && !LANG_LP.paused) langReadPause();
+    else if (active && LANG_LP.paused) langReadResume();
+    else if (t) langReadStart(lang, t, 0);
+    return;
+  }
+  if (act === 'para') {
+    const idx = +el.dataset.i;
+    if (active && LANG_LP.idx === idx) { if (LANG_LP.paused) langReadResume(); else langReadPause(); }
+    else if (t) langReadStart(lang, t, idx);
+  }
+});
+document.addEventListener('change', ev => {
+  const el = ev.target, k = el.dataset && el.dataset.lpc; if (!k) return;
+  const bar = document.getElementById('lang-player'); if (!bar) return;
+  const lang = bar.dataset.lang, tid = bar.dataset.tid;
+  const active = LANG_LP.mode === 'read' && LANG_LP.textId === tid && LANG_LP.lang === lang;
+  if (k === 'rate') {
+    const r = Math.max(0.5, Math.min(1.5, +el.value || 1));
+    UI[lang === 'de' ? 'deRate' : 'zhRate'] = r;
+    saveUI();
+    if (active) {
+      if (LANG_LP.usingSys && !LANG_LP.paused) langReadPlayIdx(LANG_LP.idx, LANG_LP.seq);
+      else if (LANG_LP.el) LANG_LP.el.playbackRate = r;
+    }
+  } else if (k === 'voice') {
+    UI[lang === 'de' ? 'deVoice' : 'zhVoice'] = el.value;
+    saveUI();
+    if (active && !LANG_LP.paused) langReadPlayIdx(LANG_LP.idx, LANG_LP.seq);
+  }
+});
 
 /* ---------- events (own listeners: nothing here goes through the course handlers) ---------- */
 function zhRedraw() { const y = scrollY; viewZh(parseRoute()); window.scrollTo(0, y); }
@@ -1555,7 +1904,7 @@ document.addEventListener('keydown', ev => {
   else if (undoKey && zhCanUndo()) { ev.preventDefault(); zhUndo(); }
   else if (ev.key.toLowerCase() === 's') { const c = ZH.byId.get(ZS.ids[ZS.i]); if (c) zhSpeak(c.s); }
 });
-window.addEventListener('hashchange', () => { zhSheetClose(); langHoverHide(); });
+window.addEventListener('hashchange', () => { zhSheetClose(); langHoverHide(); langReadStop(); });
 window.addEventListener('scroll', () => langHoverHide(), { passive: true });
 document.addEventListener('pointerover', ev => {
   if (ev.pointerType !== 'mouse' || !UI.zhHover) return;
@@ -1669,7 +2018,11 @@ body.zh-sheet-open #main{padding-bottom:50vh}
 .zh-big.sm{font-size:2.2rem;border:2px solid var(--border);margin:3px;background:var(--surface)}.zh-big.sm.on{border-color:var(--accent);background:var(--accent-soft)}
 .zh-ex{margin:8px 0}.zh-tray{display:flex;flex-wrap:wrap}
 .zh-group{margin-bottom:14px}
-.zh-text{font-size:1.45rem;line-height:2.1}.zh-text p{margin:0}.zh-para{margin-bottom:18px}
+.zh-text{font-size:1.45rem;line-height:2.1}.zh-text p{margin:0}.zh-para{margin-bottom:18px;padding:4px 8px 4px 10px;border-left:3px solid transparent;border-radius:6px;transition:background .15s,border-color .15s}
+.zh-para.playing{border-left-color:var(--accent);background:color-mix(in srgb,var(--accent) 6%,transparent)}
+.zh-pfoot{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:4px}.zh-pbtn{font-size:.75rem;padding:2px 8px}
+.lang-player{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 12px;padding:8px 12px;border:1px solid var(--border);border-radius:12px;background:var(--surface)}
+.lang-psel{padding:4px 8px;font-size:.85rem;max-width:100%}.lang-pstat{margin-left:auto}
 .zh-text ruby rt{font-size:.5em;color:var(--muted)}
 .zw{cursor:pointer;border-radius:4px;padding:0 1px}.zw:hover{background:var(--surface2)}
 .zw.indeck{text-decoration:underline dotted var(--muted);text-underline-offset:6px}.zw.weak{text-decoration-color:var(--bad)}
