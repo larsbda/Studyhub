@@ -6344,6 +6344,7 @@ function handleClick(ev) {
     case 'lib-boox-refresh': libBooxRefresh(); break;
     case 'lib-boox-ghsync': booxGhSync(true).then(() => libBooxRefresh()); break;
     case 'lib-boox-zip': libBooxDownloadZip(); break;
+    case 'lib-boox-file': libBooxDownloadFile(d.f || ''); break;
     case 'lib-boox-toggle': libBooxToggleBook(d.id); break;
     case 'lib-boox-dlpdf': libDownloadPdf(d.id); break;
     case 'lib-boox-save': libBooxSave(); break;
@@ -11165,19 +11166,25 @@ async function libDownloadPdf(id) {
   }
 }
 
-function libBooxDownloadZip() {
+function libBooxPluginFiles() {
   const c = ghCfg();
-  if (!c) { toast('Sign in to GitHub sync first'); return; }
+  if (!c) { toast('Sign in to GitHub sync first'); return null; }
   const luaMainEl = $('#boox-koplugin-main');
   const luaMain = luaMainEl ? luaMainEl.textContent : '';
-  if (!luaMain.trim()) { toast('Plugin template missing — run build.py'); return; }
+  if (!luaMain.trim()) { toast('Plugin template missing — run build.py'); return null; }
   const luaEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
   const metaLua = `local _ = require("gettext")\nreturn {\n    name = "studyhub",\n    fullname = _("StudyHub Sync"),\n    description = _("Two-way reading progress & book sync with StudyHub via GitHub Pages."),\n}\n`;
   const configLua = `return {\n    repo = "${luaEsc(c.repo)}",\n    token = "${luaEsc(c.token)}",\n    branch = "boox",\n    device = "Boox Leaf 7",\n    books_dir = "/sdcard/Books/StudyHub",\n    auto_sync = true,\n}\n`;
+  return { '_meta.lua': metaLua, 'config.lua': configLua, 'main.lua': luaMain };
+}
+
+function libBooxDownloadZip() {
+  const files = libBooxPluginFiles();
+  if (!files) return;
   const zip = shMakeZip([
-    { name: 'studyhub.koplugin/_meta.lua', data: metaLua },
-    { name: 'studyhub.koplugin/config.lua', data: configLua },
-    { name: 'studyhub.koplugin/main.lua', data: luaMain },
+    { name: 'studyhub.koplugin/_meta.lua', data: files['_meta.lua'] },
+    { name: 'studyhub.koplugin/config.lua', data: files['config.lua'] },
+    { name: 'studyhub.koplugin/main.lua', data: files['main.lua'] },
   ]);
   const a = document.createElement('a');
   a.href = URL.createObjectURL(zip);
@@ -11187,6 +11194,18 @@ function libBooxDownloadZip() {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
   toast('Downloaded studyhub.koplugin.zip');
   booxGhSync(false);
+}
+
+function libBooxDownloadFile(fname) {
+  const files = libBooxPluginFiles();
+  if (!files || !files[fname]) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([files[fname]], { type: 'text/plain;charset=utf-8' }));
+  a.download = fname;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+  toast('Downloaded ' + fname);
 }
 
 function libBooxClose() {
@@ -11240,6 +11259,9 @@ function libBooxRender(localSt) {
         <div class="small muted" style="margin-bottom:10px">${stText} · Repo: <code>${esc(gh.repo)}</code> (branch <code>boox</code>)</div>
         <div class="row" style="gap:8px;flex-wrap:wrap">
           <button type="button" class="btn primary sm" data-action="lib-boox-zip">Download studyhub.koplugin.zip</button>
+          <button type="button" class="btn sm" data-action="lib-boox-file" data-f="_meta.lua">_meta.lua</button>
+          <button type="button" class="btn sm" data-action="lib-boox-file" data-f="config.lua">config.lua</button>
+          <button type="button" class="btn sm" data-action="lib-boox-file" data-f="main.lua">main.lua</button>
         </div>
         <details style="margin-top:8px">
           <summary class="small" style="cursor:pointer;font-weight:600">Setup on Boox Leaf 7 (3 steps)</summary>
@@ -15149,38 +15171,74 @@ local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local logger = require("logger")
-local util = require("util")
 local _ = require("gettext")
-
-local https = require("ssl.https")
-local ltn12 = require("ltn12")
-local mime = require("mime")
-local json = require("json")
-local socketutil = require("socketutil")
-
-local ok_nm, NetworkMgr = pcall(require, "ui/network/manager")
-if not ok_nm then NetworkMgr = nil end
-
-local ok_md5, ffi_md5 = pcall(require, "ffi/MD5")
-if not ok_md5 then ffi_md5 = nil end
-
-local ok_lfs, lfs = pcall(require, "libs/libkoreader-lfs")
-if not ok_lfs then ok_lfs, lfs = pcall(require, "lfs") end
-if not ok_lfs then lfs = nil end
-
-local ok_ds, DataStorage = pcall(require, "datastorage")
-if not ok_ds then DataStorage = nil end
-
-local ok_fm, FileManager = pcall(require, "apps/filemanager/filemanager")
-if not ok_fm then FileManager = nil end
 
 local StudyHubSync = WidgetContainer:extend{
     name = "studyhub",
     is_doc_only = false,
 }
 
+-- Lazy, pcall-guarded module loader so plugin load NEVER crashes KOReader
+local function tryReq(name)
+    local ok, mod = pcall(require, name)
+    if ok then return mod end
+    return nil
+end
+
+local function getJson()
+    return tryReq("json") or tryReq("rapidjson")
+end
+
+local function getLfs()
+    return tryReq("libs/libkoreader-lfs") or tryReq("lfs")
+end
+
+local function getUtil()
+    return tryReq("util")
+end
+
+-- Pure-Lua Base64 (zero dependency on mime)
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local function b64Encode(data)
+    data = tostring(data or "")
+    return ((data:gsub(".", function(x)
+        local r, b = "", x:byte()
+        for i = 8, 1, -1 do
+            r = r .. (b % 2^i - b % 2^(i - 1) > 0 and "1" or "0")
+        end
+        return r
+    end) .. "0000"):gsub("%d%d%d?%d?%d?%d?", function(x)
+        if #x < 6 then return "" end
+        local c = 0
+        for i = 1, 6 do
+            c = c + (x:sub(i, i) == "1" and 2^(6 - i) or 0)
+        end
+        return B64:sub(c + 1, c + 1)
+    end) .. ({ "", "==", "=" })[#data % 3 + 1])
+end
+
+local function b64Decode(data)
+    data = tostring(data or ""):gsub("[^" .. B64 .. "=]", "")
+    return (data:gsub(".", function(x)
+        if x == "=" then return "" end
+        local r, f = "", (B64:find(x, 1, true) - 1)
+        for i = 6, 1, -1 do
+            r = r .. (f % 2^i - f % 2^(i - 1) > 0 and "1" or "0")
+        end
+        return r
+    end):gsub("%d%d%d?%d?%d?%d?%d?%d?", function(x)
+        if #x ~= 8 then return "" end
+        local c = 0
+        for i = 1, 8 do
+            c = c + (x:sub(i, i) == "1" and 2^(8 - i) or 0)
+        end
+        return string.char(c)
+    end))
+end
+
 local function pluginDir()
-    local src = debug.getinfo(1, "S").source or ""
+    local ok, info = pcall(debug.getinfo, 1, "S")
+    local src = (ok and info and info.source) or ""
     return src:match("^@?(.*[/\\])") or ""
 end
 
@@ -15197,7 +15255,9 @@ local function loadConfig()
 end
 
 local function md5String(s)
-    if not s or not ffi_md5 then return "" end
+    if not s then return "" end
+    local ffi_md5 = tryReq("ffi/MD5")
+    if not ffi_md5 then return "" end
     local ok, res = pcall(function()
         if type(ffi_md5.sum) == "function" then
             return ffi_md5.sum(s)
@@ -15207,17 +15267,8 @@ local function md5String(s)
     return (ok and type(res) == "string") and res or ""
 end
 
-local function b64Encode(s)
-    local out = mime.b64(s or "") or ""
-    return out:gsub("%s+", "")
-end
-
-local function b64Decode(s)
-    local clean = (s or ""):gsub("%s+", "")
-    return mime.unb64(clean) or ""
-end
-
 local function isOnline()
+    local NetworkMgr = tryReq("ui/network/manager")
     if NetworkMgr and type(NetworkMgr.isOnline) == "function" then
         local ok, res = pcall(function() return NetworkMgr:isOnline() end)
         if ok then return res end
@@ -15226,25 +15277,40 @@ local function isOnline()
 end
 
 function StudyHubSync:init()
-    self.cfg = loadConfig()
-    self._hash_cache = {}
-    self._last_pushed = {}
-    self.ui.menu:registerToMainMenu(self)
+    local ok, err = pcall(function()
+        self.cfg = loadConfig()
+        self._hash_cache = {}
+        self._last_pushed = {}
+        if self.ui and self.ui.menu then
+            self.ui.menu:registerToMainMenu(self)
+        end
+    end)
+    if not ok then
+        logger.warn("StudyHubSync init error:", tostring(err))
+    end
 end
 
 function StudyHubSync:isAutoSync()
     if G_reader_settings then
-        local v = G_reader_settings:readSetting("studyhub_auto_sync")
-        if v ~= nil then return v == true end
+        local ok, v = pcall(function() return G_reader_settings:readSetting("studyhub_auto_sync") end)
+        if ok and v ~= nil then return v == true end
     end
     return self.cfg and self.cfg.auto_sync ~= false or false
 end
 
 function StudyHubSync:setAutoSync(v)
     if G_reader_settings then
-        G_reader_settings:saveSetting("studyhub_auto_sync", v and true or false)
+        pcall(function() G_reader_settings:saveSetting("studyhub_auto_sync", v and true or false) end)
     end
     if self.cfg then self.cfg.auto_sync = v and true or false end
+end
+
+function StudyHubSync:safeCall(fn)
+    local ok, err = pcall(fn)
+    if not ok then
+        logger.warn("StudyHubSync error:", tostring(err))
+        self:notify(_("StudyHub Sync error: ") .. tostring(err), 5)
+    end
 end
 
 function StudyHubSync:addToMainMenu(menu_items)
@@ -15254,27 +15320,27 @@ function StudyHubSync:addToMainMenu(menu_items)
         sub_item_table = {
             {
                 text = _("Download books from StudyHub"),
-                callback = function() self:syncBooks(true) end,
+                callback = function() self:safeCall(function() self:syncBooks(true) end) end,
             },
             {
                 text = _("Open StudyHub Books folder"),
-                callback = function() self:openBooksFolder() end,
+                callback = function() self:safeCall(function() self:openBooksFolder() end) end,
                 separator = true,
             },
             {
                 text = _("Sync progress now (pull & push)"),
-                enabled_func = function() return self.ui.document ~= nil end,
-                callback = function() self:syncBoth(true) end,
+                enabled_func = function() return self.ui and self.ui.document ~= nil end,
+                callback = function() self:safeCall(function() self:syncBoth(true) end) end,
             },
             {
                 text = _("Pull progress from StudyHub"),
-                enabled_func = function() return self.ui.document ~= nil end,
-                callback = function() self:pullProgress(true) end,
+                enabled_func = function() return self.ui and self.ui.document ~= nil end,
+                callback = function() self:safeCall(function() self:pullProgress(true) end) end,
             },
             {
                 text = _("Push progress to StudyHub"),
-                enabled_func = function() return self.ui.document ~= nil end,
-                callback = function() self:pushProgress(true) end,
+                enabled_func = function() return self.ui and self.ui.document ~= nil end,
+                callback = function() self:safeCall(function() self:pushProgress(true) end) end,
                 separator = true,
             },
             {
@@ -15284,7 +15350,7 @@ function StudyHubSync:addToMainMenu(menu_items)
             },
             {
                 text = _("Test GitHub connection"),
-                callback = function() self:testConnection() end,
+                callback = function() self:safeCall(function() self:testConnection() end) end,
             },
         },
     }
@@ -15292,15 +15358,29 @@ end
 
 function StudyHubSync:notify(msg, timeout)
     UIManager:show(InfoMessage:new{
-        text = msg,
+        text = tostring(msg or ""),
         timeout = timeout or 3,
     })
 end
 
 function StudyHubSync:ghRequest(method, path, body_tbl)
     if not self.cfg then
-        return 0, nil, "Missing config.lua (re-download studyhub.koplugin.zip from StudyHub)"
+        self.cfg = loadConfig()
     end
+    if not self.cfg then
+        return 0, nil, "Missing config.lua (re-download studyhub.koplugin from StudyHub)"
+    end
+    local https = tryReq("ssl.https")
+    local ltn12 = tryReq("ltn12")
+    local json = getJson()
+    local socketutil = tryReq("socketutil")
+    if not https or not ltn12 then
+        return 0, nil, "HTTPS module not available in this KOReader build"
+    end
+    if not json then
+        return 0, nil, "JSON module not available in this KOReader build"
+    end
+
     local url = "https://api.github.com/repos/" .. self.cfg.repo .. "/" .. path
     local body_str = body_tbl and json.encode(body_tbl) or nil
     local chunks = {}
@@ -15313,7 +15393,7 @@ function StudyHubSync:ghRequest(method, path, body_tbl)
         headers["Content-Type"] = "application/json"
         headers["Content-Length"] = tostring(#body_str)
     end
-    socketutil:set_timeout(8, 20)
+    if socketutil then socketutil:set_timeout(8, 20) end
     local ok, res, code, _, status = pcall(https.request, {
         url = url,
         method = method,
@@ -15321,7 +15401,7 @@ function StudyHubSync:ghRequest(method, path, body_tbl)
         source = body_str and ltn12.source.string(body_str) or nil,
         sink = ltn12.sink.table(chunks),
     })
-    socketutil:reset_timeout()
+    if socketutil then socketutil:reset_timeout() end
     if not ok then
         return 0, nil, tostring(res)
     end
@@ -15343,7 +15423,7 @@ function StudyHubSync:ghRequest(method, path, body_tbl)
 end
 
 function StudyHubSync:fetchRemote()
-    local branch = self.cfg.branch or "boox"
+    local branch = (self.cfg and self.cfg.branch) or "boox"
     local code, data, err = self:ghRequest("GET", "contents/progress.json?ref=" .. branch)
     if code == 404 then
         return { v = 1, docs = {}, books = {} }, nil, nil
@@ -15351,6 +15431,7 @@ function StudyHubSync:fetchRemote()
     if code ~= 200 or not data then
         return nil, nil, err or ("HTTP " .. tostring(code))
     end
+    local json = getJson()
     local decoded_raw = b64Decode(data.content or "")
     local jok, tbl = pcall(json.decode, decoded_raw)
     if not jok or type(tbl) ~= "table" then
@@ -15365,6 +15446,7 @@ function StudyHubSync:booksDir()
     if self.cfg and type(self.cfg.books_dir) == "string" and #self.cfg.books_dir > 0 then
         return self.cfg.books_dir:gsub("[/\\]+$", "")
     end
+    local lfs = getLfs()
     if lfs then
         if lfs.attributes("/sdcard/Books", "mode") == "directory" then
             return "/sdcard/Books/StudyHub"
@@ -15376,6 +15458,7 @@ function StudyHubSync:booksDir()
             return "/sdcard/Books/StudyHub"
         end
     end
+    local DataStorage = tryReq("datastorage")
     if DataStorage and type(DataStorage.getFullDataDir) == "function" then
         return DataStorage:getFullDataDir() .. "/studyhub_books"
     end
@@ -15389,6 +15472,13 @@ local function sanitizeRelSegment(s)
 end
 
 function StudyHubSync:downloadBlobToFile(blob_sha, dest_path)
+    local https = tryReq("ssl.https")
+    local ltn12 = tryReq("ltn12")
+    local socketutil = tryReq("socketutil")
+    local lfs = getLfs()
+    if not https or not ltn12 then
+        return false, "HTTPS module not available"
+    end
     local url = "https://api.github.com/repos/" .. self.cfg.repo .. "/git/blobs/" .. blob_sha
     local tmp_path = dest_path .. ".part"
     local fh, io_err = io.open(tmp_path, "wb")
@@ -15400,14 +15490,14 @@ function StudyHubSync:downloadBlobToFile(blob_sha, dest_path)
         ["Authorization"] = "Bearer " .. self.cfg.token,
         ["Accept"] = "application/vnd.github.raw",
     }
-    socketutil:set_timeout(15, 180)
+    if socketutil then socketutil:set_timeout(15, 180) end
     local ok, res, code, _, status = pcall(https.request, {
         url = url,
         method = "GET",
         headers = headers,
         sink = ltn12.sink.file(fh),
     })
-    socketutil:reset_timeout()
+    if socketutil then socketutil:reset_timeout() end
     if not ok or not res or tonumber(code) ~= 200 then
         pcall(function() fh:close() end)
         pcall(os.remove, tmp_path)
@@ -15428,6 +15518,7 @@ function StudyHubSync:downloadBlobToFile(blob_sha, dest_path)
 end
 
 function StudyHubSync:syncBooks(manual)
+    if not self.cfg then self.cfg = loadConfig() end
     if not self.cfg then
         if manual then self:notify(_("StudyHub Sync: missing config.lua")) end
         return
@@ -15454,8 +15545,10 @@ function StudyHubSync:syncBooks(manual)
         return
     end
 
+    local util = getUtil()
+    local lfs = getLfs()
     local root_dir = self:booksDir()
-    util.makePath(root_dir)
+    if util and util.makePath then util.makePath(root_dir) end
 
     local downloaded, skipped, failed = 0, 0, 0
     local last_err = nil
@@ -15470,13 +15563,13 @@ function StudyHubSync:syncBooks(manual)
                     local s = sanitizeRelSegment(seg)
                     if s then target_dir = target_dir .. "/" .. s end
                 end
-                util.makePath(target_dir)
+                if util and util.makePath then util.makePath(target_dir) end
             end
             local dest = target_dir .. "/" .. fname
             local exists = lfs and (lfs.attributes(dest, "mode") == "file")
             local already_ok = false
             if exists then
-                if type(b.pmd5) == "string" and #b.pmd5 == 32 then
+                if util and util.partialMD5 and type(b.pmd5) == "string" and #b.pmd5 == 32 then
                     local okh, h = pcall(util.partialMD5, dest)
                     if okh and h == b.pmd5 then already_ok = true end
                 else
@@ -15498,6 +15591,7 @@ function StudyHubSync:syncBooks(manual)
         end
     end
 
+    local FileManager = tryReq("apps/filemanager/filemanager")
     if downloaded > 0 and FileManager and FileManager.instance and FileManager.instance.file_chooser then
         pcall(function() FileManager.instance.file_chooser:refreshPath() end)
     end
@@ -15517,11 +15611,13 @@ function StudyHubSync:syncBooks(manual)
 end
 
 function StudyHubSync:openBooksFolder()
+    local util = getUtil()
     local dir = self:booksDir()
-    util.makePath(dir)
+    if util and util.makePath then util.makePath(dir) end
     if self.ui and self.ui.document then
         self.ui:onClose()
     end
+    local FileManager = tryReq("apps/filemanager/filemanager")
     if FileManager and FileManager.instance and FileManager.instance.reinit then
         FileManager.instance:reinit(dir)
     elseif FileManager and FileManager.showFiles then
@@ -15555,7 +15651,6 @@ function StudyHubSync:createBranchWithContent(b64_content)
         sha = commit.sha,
     })
     if c4 == 201 or c4 == 200 then return true, nil end
-    -- Branch may already exist without progress.json: force-update ref
     local c5, _, e5 = self:ghRequest("PATCH", "git/refs/heads/" .. branch, {
         sha = commit.sha,
         force = true,
@@ -15565,6 +15660,8 @@ function StudyHubSync:createBranchWithContent(b64_content)
 end
 
 function StudyHubSync:saveRemote(remote_tbl, sha)
+    local json = getJson()
+    if not json then return false, "JSON module unavailable", 0 end
     local branch = self.cfg.branch or "boox"
     local encoded = json.encode(remote_tbl)
     local b64 = b64Encode(encoded)
@@ -15594,9 +15691,10 @@ end
 function StudyHubSync:getBookInfo()
     local doc = self.ui and self.ui.document
     if not doc or not doc.file then return nil end
+    local util = getUtil()
     local filepath = doc.file
     local pmd5 = self._hash_cache[filepath]
-    if not pmd5 then
+    if not pmd5 and util and util.partialMD5 then
         local ok, h = pcall(util.partialMD5, filepath)
         if ok and type(h) == "string" and #h == 32 then
             pmd5 = h
@@ -15699,8 +15797,8 @@ end
 
 function StudyHubSync:getLocalSyncMeta(key)
     if G_reader_settings then
-        local all = G_reader_settings:readSetting("studyhub_sync_meta")
-        if type(all) == "table" and type(all[key]) == "table" then
+        local ok, all = pcall(function() return G_reader_settings:readSetting("studyhub_sync_meta") end)
+        if ok and type(all) == "table" and type(all[key]) == "table" then
             return all[key]
         end
     end
@@ -15709,14 +15807,17 @@ end
 
 function StudyHubSync:setLocalSyncMeta(key, page, ts_ms)
     if G_reader_settings then
-        local all = G_reader_settings:readSetting("studyhub_sync_meta")
-        if type(all) ~= "table" then all = {} end
-        all[key] = { p = page, t = ts_ms }
-        G_reader_settings:saveSetting("studyhub_sync_meta", all)
+        pcall(function()
+            local all = G_reader_settings:readSetting("studyhub_sync_meta")
+            if type(all) ~= "table" then all = {} end
+            all[key] = { p = page, t = ts_ms }
+            G_reader_settings:saveSetting("studyhub_sync_meta", all)
+        end)
     end
 end
 
 function StudyHubSync:pullProgress(manual)
+    if not self.cfg then self.cfg = loadConfig() end
     if not self.cfg then
         if manual then self:notify(_("StudyHub Sync: missing config.lua")) end
         return
@@ -15760,6 +15861,7 @@ function StudyHubSync:pullProgress(manual)
 end
 
 function StudyHubSync:pushProgress(manual)
+    if not self.cfg then self.cfg = loadConfig() end
     if not self.cfg then
         if manual then self:notify(_("StudyHub Sync: missing config.lua")) end
         return
@@ -15818,6 +15920,7 @@ function StudyHubSync:pushProgress(manual)
 end
 
 function StudyHubSync:syncBoth(manual)
+    if not self.cfg then self.cfg = loadConfig() end
     if not self.cfg then
         if manual then self:notify(_("StudyHub Sync: missing config.lua")) end
         return
@@ -15828,7 +15931,7 @@ function StudyHubSync:syncBoth(manual)
     end
     local info = self:getBookInfo()
     if not info then return end
-    local remote, sha, err = self:fetchRemote()
+    local remote, _, err = self:fetchRemote()
     if not remote then
         if manual then self:notify(_("StudyHub sync failed: ") .. tostring(err)) end
         return
@@ -15848,8 +15951,9 @@ function StudyHubSync:syncBoth(manual)
 end
 
 function StudyHubSync:testConnection()
+    if not self.cfg then self.cfg = loadConfig() end
     if not self.cfg then
-        self:notify(_("Missing config.lua — re-download studyhub.koplugin.zip from StudyHub."))
+        self:notify(_("Missing config.lua — re-download studyhub.koplugin from StudyHub."))
         return
     end
     if not isOnline() then
@@ -15872,19 +15976,19 @@ function StudyHubSync:onReaderReady()
     if not self.cfg or not self:isAutoSync() then return end
     UIManager:scheduleIn(0.6, function()
         if self.ui and self.ui.document then
-            self:pullProgress(false)
+            pcall(function() self:pullProgress(false) end)
         end
     end)
 end
 
 function StudyHubSync:onCloseDocument()
     if not self.cfg or not self:isAutoSync() then return end
-    self:pushProgress(false)
+    pcall(function() self:pushProgress(false) end)
 end
 
 function StudyHubSync:onSuspend()
     if not self.cfg or not self:isAutoSync() then return end
-    self:pushProgress(false)
+    pcall(function() self:pushProgress(false) end)
 end
 
 return StudyHubSync
