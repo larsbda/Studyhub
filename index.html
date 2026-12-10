@@ -15171,7 +15171,7 @@ local InfoMessage = require("ui/widget/infomessage")
 local UIManager = require("ui/uimanager")
 local WidgetContainer = require("ui/widget/container/widgetcontainer")
 local logger = require("logger")
-local _ = require("gettext")
+local T = require("gettext")
 
 local StudyHubSync = WidgetContainer:extend{
     name = "studyhub",
@@ -15342,47 +15342,47 @@ function StudyHubSync:safeCall(fn)
     local ok, err = pcall(fn)
     if not ok then
         logger.warn("StudyHubSync error:", tostring(err))
-        self:notify(_("StudyHub Sync error: ") .. tostring(err), 5)
+        self:notify(T("StudyHub Sync error: ") .. tostring(err), 5)
     end
 end
 
 function StudyHubSync:addToMainMenu(menu_items)
     menu_items.studyhub_sync = {
-        text = _("StudyHub Sync"),
+        text = T("StudyHub Sync"),
         sorting_hint = "tools",
         sub_item_table = {
             {
-                text = _("Download books from StudyHub"),
+                text = T("Download books from StudyHub"),
                 callback = function() self:safeCall(function() self:syncBooks(true) end) end,
             },
             {
-                text = _("Open StudyHub Books folder"),
+                text = T("Open StudyHub Books folder"),
                 callback = function() self:safeCall(function() self:openBooksFolder() end) end,
                 separator = true,
             },
             {
-                text = _("Sync progress now (pull & push)"),
+                text = T("Sync progress now (pull & push)"),
                 enabled_func = function() return self.ui and self.ui.document ~= nil end,
                 callback = function() self:safeCall(function() self:syncBoth(true) end) end,
             },
             {
-                text = _("Pull progress from StudyHub"),
+                text = T("Pull progress from StudyHub"),
                 enabled_func = function() return self.ui and self.ui.document ~= nil end,
                 callback = function() self:safeCall(function() self:pullProgress(true) end) end,
             },
             {
-                text = _("Push progress to StudyHub"),
+                text = T("Push progress to StudyHub"),
                 enabled_func = function() return self.ui and self.ui.document ~= nil end,
                 callback = function() self:safeCall(function() self:pushProgress(true) end) end,
                 separator = true,
             },
             {
-                text = _("Auto-sync progress on open / close / sleep"),
+                text = T("Auto-sync progress on open / close / sleep"),
                 checked_func = function() return self:isAutoSync() end,
                 callback = function() self:setAutoSync(not self:isAutoSync()) end,
             },
             {
-                text = _("Test GitHub connection"),
+                text = T("Test GitHub connection"),
                 callback = function() self:safeCall(function() self:testConnection() end) end,
             },
         },
@@ -15558,16 +15558,16 @@ end
 function StudyHubSync:syncBooks(manual)
     local cfg, cerr = self:ensureCfg()
     if not cfg then
-        if manual then self:notify(_("Missing config.lua:\n") .. tostring(cerr or ""), 6) end
+        if manual then self:notify(T("Missing config.lua:\n") .. tostring(cerr or ""), 6) end
         return
     end
     if not isOnline() then
-        if manual then self:notify(_("StudyHub Sync: Wi-Fi is offline")) end
+        if manual then self:notify(T("StudyHub Sync: Wi-Fi is offline")) end
         return
     end
     local remote, _, err = self:fetchRemote()
     if not remote then
-        if manual then self:notify(_("StudyHub sync failed: ") .. tostring(err), 4) end
+        if manual then self:notify(T("StudyHub sync failed: ") .. tostring(err), 4) end
         return
     end
     local list = {}
@@ -15578,7 +15578,7 @@ function StudyHubSync:syncBooks(manual)
     end
     if #list == 0 then
         if manual then
-            self:notify(_("No books selected for Boox in StudyHub yet.\nOpen StudyHub → Reading and tap '+ Boox' on any PDF."), 5)
+            self:notify(T("No books selected for Boox in StudyHub yet.\nOpen StudyHub → Reading and tap '+ Boox' on any PDF."), 5)
         end
         return
     end
@@ -15637,12 +15637,12 @@ function StudyHubSync:syncBooks(manual)
     if manual or downloaded > 0 then
         local msg
         if failed > 0 then
-            msg = string.format(_("StudyHub Books:\nDownloaded: %d · Up to date: %d · Failed: %d\n(%s)"),
+            msg = string.format(T("StudyHub Books:\nDownloaded: %d · Up to date: %d · Failed: %d\n(%s)"),
                 downloaded, skipped, failed, tostring(last_err or "error"))
         elseif downloaded > 0 then
-            msg = string.format(_("Downloaded %d new book(s) to:\n%s"), downloaded, root_dir)
+            msg = string.format(T("Downloaded %d new book(s) to:\n%s"), downloaded, root_dir)
         else
-            msg = string.format(_("All %d selected book(s) are already on your Boox:\n%s"), skipped, root_dir)
+            msg = string.format(T("All %d selected book(s) are already on your Boox:\n%s"), skipped, root_dir)
         end
         self:notify(msg, 4)
     end
@@ -15661,7 +15661,7 @@ function StudyHubSync:openBooksFolder()
     elseif FileManager and FileManager.showFiles then
         FileManager:showFiles(dir)
     else
-        self:notify(_("StudyHub Books folder:\n") .. dir, 4)
+        self:notify(T("StudyHub Books folder:\n") .. dir, 4)
     end
 end
 
@@ -15857,11 +15857,11 @@ end
 function StudyHubSync:pullProgress(manual)
     local cfg, cerr = self:ensureCfg()
     if not cfg then
-        if manual then self:notify(_("Missing config.lua:\n") .. tostring(cerr or ""), 6) end
+        if manual then self:notify(T("Missing config.lua:\n") .. tostring(cerr or ""), 6) end
         return
     end
     if not isOnline() then
-        if manual then self:notify(_("StudyHub Sync: Wi-Fi is offline")) end
+        if manual then self:notify(T("StudyHub Sync: Wi-Fi is offline")) end
         return
     end
     local info = self:getBookInfo()
@@ -15870,12 +15870,12 @@ function StudyHubSync:pullProgress(manual)
     local remote, _, err = self:fetchRemote()
     if not remote then
         logger.warn("StudyHubSync pull failed:", err)
-        if manual then self:notify(_("StudyHub pull failed: ") .. tostring(err)) end
+        if manual then self:notify(T("StudyHub pull failed: ") .. tostring(err)) end
         return
     end
     local _, entry = findEntry(remote.docs, info)
     if not entry then
-        if manual then self:notify(_("No StudyHub progress found for this book yet.")) end
+        if manual then self:notify(T("No StudyHub progress found for this book yet.")) end
         return
     end
     if not manual then
@@ -15892,20 +15892,20 @@ function StudyHubSync:pullProgress(manual)
     if moved then
         self:setLocalSyncMeta(info.key, target or info.page, tonumber(entry.t) or (os.time() * 1000))
         local label = target and string.format("p. %d / %d", target, info.total) or "latest position"
-        self:notify(_("StudyHub: jumped to ") .. label, 2.5)
+        self:notify(T("StudyHub: jumped to ") .. label, 2.5)
     elseif manual then
-        self:notify(string.format(_("Already up to date (p. %d / %d)"), info.page, info.total), 2)
+        self:notify(string.format(T("Already up to date (p. %d / %d)"), info.page, info.total), 2)
     end
 end
 
 function StudyHubSync:pushProgress(manual)
     local cfg, cerr = self:ensureCfg()
     if not cfg then
-        if manual then self:notify(_("Missing config.lua:\n") .. tostring(cerr or ""), 6) end
+        if manual then self:notify(T("Missing config.lua:\n") .. tostring(cerr or ""), 6) end
         return
     end
     if not isOnline() then
-        if manual then self:notify(_("StudyHub Sync: Wi-Fi is offline")) end
+        if manual then self:notify(T("StudyHub Sync: Wi-Fi is offline")) end
         return
     end
     local info = self:getBookInfo()
@@ -15918,7 +15918,7 @@ function StudyHubSync:pushProgress(manual)
         local remote, sha, err = self:fetchRemote()
         if not remote then
             logger.warn("StudyHubSync push fetch failed:", err)
-            if manual then self:notify(_("StudyHub push failed: ") .. tostring(err)) end
+            if manual then self:notify(T("StudyHub push failed: ") .. tostring(err)) end
             return
         end
         local existing_key = findEntry(remote.docs, info)
@@ -15945,13 +15945,13 @@ function StudyHubSync:pushProgress(manual)
             self._last_pushed[info.key] = info.page
             self:setLocalSyncMeta(info.key, info.page, now_ms)
             if manual then
-                self:notify(string.format(_("StudyHub: saved p. %d / %d"), info.page, info.total), 2)
+                self:notify(string.format(T("StudyHub: saved p. %d / %d"), info.page, info.total), 2)
             end
             return
         end
         if scode ~= 409 or attempt == 2 then
             logger.warn("StudyHubSync push save failed:", serr)
-            if manual then self:notify(_("StudyHub push failed: ") .. tostring(serr)) end
+            if manual then self:notify(T("StudyHub push failed: ") .. tostring(serr)) end
             return
         end
     end
@@ -15960,18 +15960,18 @@ end
 function StudyHubSync:syncBoth(manual)
     local cfg, cerr = self:ensureCfg()
     if not cfg then
-        if manual then self:notify(_("Missing config.lua:\n") .. tostring(cerr or ""), 6) end
+        if manual then self:notify(T("Missing config.lua:\n") .. tostring(cerr or ""), 6) end
         return
     end
     if not isOnline() then
-        if manual then self:notify(_("StudyHub Sync: Wi-Fi is offline")) end
+        if manual then self:notify(T("StudyHub Sync: Wi-Fi is offline")) end
         return
     end
     local info = self:getBookInfo()
     if not info then return end
     local remote, _, err = self:fetchRemote()
     if not remote then
-        if manual then self:notify(_("StudyHub sync failed: ") .. tostring(err)) end
+        if manual then self:notify(T("StudyHub sync failed: ") .. tostring(err)) end
         return
     end
     local _, entry = findEntry(remote.docs, info)
@@ -15981,7 +15981,7 @@ function StudyHubSync:syncBoth(manual)
         local moved, target = self:applyRemoteEntry(info, entry)
         if moved then
             self:setLocalSyncMeta(info.key, target or info.page, rt)
-            self:notify(string.format(_("StudyHub: jumped to p. %d / %d"), target or info.page, info.total), 2.5)
+            self:notify(string.format(T("StudyHub: jumped to p. %d / %d"), target or info.page, info.total), 2.5)
             return
         end
     end
@@ -15991,22 +15991,22 @@ end
 function StudyHubSync:testConnection()
     local cfg, cerr = self:ensureCfg()
     if not cfg then
-        self:notify(_("Missing config.lua:\n") .. tostring(cerr or ""), 6)
+        self:notify(T("Missing config.lua:\n") .. tostring(cerr or ""), 6)
         return
     end
     if not isOnline() then
-        self:notify(_("Wi-Fi is offline."))
+        self:notify(T("Wi-Fi is offline."))
         return
     end
     local remote, _, err = self:fetchRemote()
     if not remote then
-        self:notify(_("Connection failed: ") .. tostring(err), 5)
+        self:notify(T("Connection failed: ") .. tostring(err), 5)
         return
     end
     local n_docs, n_books = 0, 0
     for _ in pairs(remote.docs or {}) do n_docs = n_docs + 1 end
     for _ in pairs(remote.books or {}) do n_books = n_books + 1 end
-    self:notify(string.format(_("Connected to %s!\n%d book(s) queued · %d progress synced.\nFolder: %s"),
+    self:notify(string.format(T("Connected to %s!\n%d book(s) queued · %d progress synced.\nFolder: %s"),
         self.cfg.repo, n_books, n_docs, self:booksDir()), 5)
 end
 
