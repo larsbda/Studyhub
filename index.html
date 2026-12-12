@@ -2942,7 +2942,24 @@ let lastHash = null;
 let skipHash = null;
 function showUpdateBanner() {
   const sb = $('#sidebar'); if (!sb || $('#app-update-btn')) return;
-  sb.insertAdjacentHTML('beforeend', `<button id="app-update-btn" class="btn sm primary" data-action="app-reload" style="margin:6px 12px 0;width:calc(100% - 24px);justify-content:center">Update ready — Reload</button>`);
+  sb.insertAdjacentHTML('beforeend', `<button id="app-update-btn" class="btn sm primary" data-action="app-force-pull" style="margin:6px 12px 0;width:calc(100% - 24px);justify-content:center">Update ready — Reload</button>`);
+}
+async function forceAppPull() {
+  toast('Pulling latest version…');
+  try { if (typeof ghCfg === 'function' && ghCfg()) await ghSync(); } catch (e) {}
+  try {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(r => r.unregister().catch(() => {})));
+    }
+  } catch (e) {}
+  try {
+    if ('caches' in window) {
+      const ks = await caches.keys();
+      await Promise.all(ks.map(k => caches.delete(k).catch(() => {})));
+    }
+  } catch (e) {}
+  location.replace(location.pathname + '?_v=' + Date.now() + location.hash);
 }
 function go(h) { if (location.hash !== h) { skipHash = h; location.hash = h; } render(); }
 function render() {
@@ -2957,6 +2974,7 @@ function render() {
   renderSidebar(r);
   if (ghCfg()) $('#sidebar').insertAdjacentHTML('beforeend', `<div id="gh-status" class="gh-status small muted">${ghStatusText()}</div>`);
   if (window.STUDYHUB_UPDATE_READY) showUpdateBanner();
+  if (!$('#app-pull-btn')) $('#sidebar').insertAdjacentHTML('beforeend', `<button id="app-pull-btn" class="btn sm ghost" data-action="app-force-pull" style="margin:6px 12px 10px;width:calc(100% - 24px);justify-content:center" title="Clear offline cache and pull the newest published version (keeps your progress)">↻ Pull latest version</button>`);
   document.body.classList.remove('nav-open');
   window.scrollTo({ top: 0, behavior: 'instant' });
   docLeave();
@@ -3485,8 +3503,8 @@ function lecRow(C, L) {
   const ls_ = progressStats([L]), mset = midSet(C);
   const inner = `<span class="code">${esc(L.code || '·')}</span>
         <div class="lec-title" style="flex:1;min-width:0"><b>${esc(L.title)}</b><div class="meta">${pluralize(L.cards.length, 'card')} · ${pluralize(L.questions.length, 'question')}${L.user ? ` · <span class="pill">${L.replaces ? 'your replacement' : 'added by you'}</span>` : ''}</div></div>
-        ${isAssessment(L) ? `<span class="meta" style="white-space:nowrap">${lecStats(L).qOk}/${L.questions.length} correct</span>` : `<span class="dots" title="Highlights / Study / Recall / Test">${stepState(L).map(x => `<i class="${x.done ? 'on' : ''}"></i>`).join('')}</span>`}
-        <div class="lec-progress" style="width:110px"><div class="bar good"><i style="width:${ls_.coverage || 0}%"></i></div><div class="meta" style="text-align:right">${progressPct(ls_.coverage)} ${isAssessment(L) ? 'questions tried' : 'tried'}</div></div>`;
+        ${isAssessment(L) || isMockExam(L) ? `<span class="meta" style="white-space:nowrap">${lecStats(L).qOk}/${L.questions.length} correct</span>` : `<span class="dots" title="Highlights / Study / Recall / Test">${stepState(L).map(x => `<i class="${x.done ? 'on' : ''}"></i>`).join('')}</span>`}
+        <div class="lec-progress" style="width:110px"><div class="bar good"><i style="width:${ls_.coverage || 0}%"></i></div><div class="meta" style="text-align:right">${progressPct(ls_.coverage)} ${isAssessment(L) || isMockExam(L) ? 'questions tried' : 'tried'}</div></div>`;
   if (midEdit) return `<label class="lec-row lecture-item" style="cursor:pointer"><input type="checkbox" data-action="mid-toggle" data-c="${esc(C.id)}" data-s="${esc(L.slug)}" ${mset && mset.has(L.slug) ? 'checked' : ''} style="width:20px;height:20px;margin-right:6px">${inner}</label>`;
   return `<a class="lec-row lecture-item" href="#/c/${esc(C.id)}/${esc(L.slug)}">${inner}</a>`;
 }
@@ -5014,6 +5032,7 @@ function sectionMap(L, C) {
    the key points, and the flashcards - instead of the 4-step lecture flow
    =================================================================== */
 const isAssessment = L => /^(HW|Q)\d/i.test(L.code || '');
+const isMockExam = L => /^MOCK/i.test(L.code || '');
 function questionSource(q) {
   const L = q.lec;
   if (L && !L.user && isAssessment(L)) return { kind: 'teacher', label: 'Teacher-sourced', detail: `${L.course.name} · ${L.code}` };
@@ -5059,7 +5078,7 @@ function asQ(L, q, i) {
   } else if (Q.type === 'tf') {
     body = `<div class="row">${[true, false].map(b => `<button class="opt ${shown ? (Q.answerBool === b ? 'right' : p.tf === b ? 'wrong' : '') : ''}" style="flex:1" data-action="as-pick" ${at} data-k="${b ? 1 : 0}" ${shown ? 'disabled' : ''}><span>${b ? 'True' : 'False'}</span></button>`).join('')}</div>`;
   } else {
-    body = shown ? `<div class="as-ans"><div class="small muted">Answer</div>${Q.type === 'code' ? `<pre><code>${esc(Q.answer)}</code></pre>` : `<div class="md">${mdBlock(Q.answer)}</div>`}</div>`
+    body = shown ? `<div class="as-ans"><div class="small muted">Answer</div>${Q.type === 'code' ? `<pre><code>${esc(Q.answer)}</code></pre>` : `<div class="md">${mdBlock(Q.answer)}</div>`}${Q.rubric && Q.rubric.length ? `<div class="small muted" style="margin-top:8px">Marking points</div><ul class="small" style="margin:4px 0 0 18px">${Q.rubric.map(r => `<li>${inline(r)}</li>`).join('')}</ul>` : ''}</div>`
       : `<div class="row"><button class="btn sm" data-action="as-reveal" ${at}>Show answer</button><span class="small muted">Work it out first${Q.type === 'calc' ? ' on paper' : ''}, then compare</span></div>`;
     if (p.done && p.ok === undefined) body += `<div class="row" style="margin-top:8px"><span class="small muted">Did you get it?</span><button class="btn sm bad" data-action="as-self" ${at} data-ok="0">No</button><button class="btn sm good" data-action="as-self" ${at} data-ok="1">Yes</button></div>`;
   }
@@ -5086,7 +5105,7 @@ function viewAssessment(r) {
   if (tab === 'questions') {
     const list = L.questions.map((q, i) => [q, i]).filter(([q]) => !AS.missed || qstat(q.id).last === 0), missed = weakQs([L]).length;
     body = `<p class="small muted" style="margin:0 0 10px">Answer each question right here - pick an option and you see at once whether it is right, why, and which part of the lecture to review. Every graded answer updates your practice progress and Weak spots.</p>
-      <div class="row as-tools"><button class="btn primary" data-action="quiz-lec-all" ${id}>Take it as a quiz (in order)</button>
+      <div class="row as-tools">${isMockExam(L) ? `<button class="btn primary" data-action="mock-lec-timed" ${id}>Start timed mock (90m)</button><button class="btn" data-action="quiz-lec-all" ${id}>Take in order (untimed)</button>` : `<button class="btn primary" data-action="quiz-lec-all" ${id}>Take it as a quiz (in order)</button>`}
       <button class="btn" data-action="as-show">${AS.show ? 'Hide the answers' : 'Show all answers'}</button>
       <button class="btn" data-action="as-missed" ${!AS.missed && !missed ? 'disabled' : ''}>${AS.missed ? 'Show all questions' : `Only the ones I missed (${missed})`}</button>
       <span class="spacer"></span><button class="btn ghost" data-action="as-reset">Start over</button></div>
@@ -5099,7 +5118,7 @@ function viewAssessment(r) {
   }
   main.innerHTML = `${courseCrumbs(r)}
     <div class="row" style="align-items:flex-start"><div style="flex:1;min-width:240px"><span class="pill" style="--c:${esc(C.color)}">${esc(C.name)}${L.code ? ' · ' + esc(L.code) : ''}</span><h1 style="margin:.35em 0 0;font-size:1.65rem">${esc(L.title)}</h1>
-      <div class="muted small">${/^HW/i.test(L.code) ? 'Homework' : 'Quiz'} · ${pluralize(n, 'question')}${graded ? ` · graded <b>${esc(graded)}</b>` : ''} · ${s.qOk}/${n} right last time${cov.length ? ` · covers ${cov.map(x => `<a href="#/c/${esc(C.id)}/${esc(x.slug)}" title="${esc(x.title)}">${esc(x.code)}</a>`).join(', ')}` : ''}</div></div>
+      <div class="muted small">${isMockExam(L) ? 'Mock exam' : /^HW/i.test(L.code) ? 'Homework' : 'Quiz'} · ${pluralize(n, 'question')}${graded ? ` · graded <b>${esc(graded)}</b>` : ''} · ${s.qOk}/${n} right last time${cov.length ? ` · covers ${cov.map(x => `<a href="#/c/${esc(C.id)}/${esc(x.slug)}" title="${esc(x.title)}">${esc(x.code)}</a>`).join(', ')}` : ''}</div></div>
       <div class="row"><button class="btn ghost" data-action="notes-md" ${id} title="Download the raw file">${SH_IC.dl} .md</button></div></div>
     ${L.warnings.length ? `<div class="warn-box small">${L.warnings.map(esc).join('<br>')}</div>` : ''}
     <p class="small muted">${s.qAns}/${n} questions tried · ${progressPct(progressStats([L]).coverage)} question coverage. Coverage counts questions only.</p>
@@ -5111,7 +5130,7 @@ function viewAssessment(r) {
 }
 function viewLecture(r) {
   CUR_IMAGES = r.course.images || {};
-  if (isAssessment(r.lec)) return viewAssessment(r);
+  if (isAssessment(r.lec) || isMockExam(r.lec)) return viewAssessment(r);
   const L = r.lec, C = r.course, tab = ['highlights', 'study', 'recall', 'test'].includes(r.tab) ? r.tab : 'highlights';
   UI.lastLec = UI.lastLec || {};
   const prevLast = UI.lastLec[C.id];
@@ -6410,6 +6429,8 @@ function handleClick(ev) {
     case 'nb-zoom': nbZoomStep(d.z); break;
     case 'nb-sync': nbSyncNow(true); break;
     case 'app-reload': location.reload(); break;
+    case 'app-force-pull': forceAppPull(); break;
+    case 'mock-lec-timed': { const l = L(); if (l && l.questions.length) startQuiz(l.questions, l.title + ' · Timed Mock', '#/c/' + l.course.id + '/' + l.slug, { mode: 'exam', minutes: 90, courseId: l.course.id }); break; }
     case 'nb-del-page': nbDelPage(+d.i); break;
     case 'nb-export': nbExportJson(); break;
     case 'nb-print': nbPrint(); break;

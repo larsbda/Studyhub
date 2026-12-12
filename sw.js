@@ -1,7 +1,7 @@
 /* StudyHub offline copy, cached copy first: the app opens from the phone at once, also on a slow connection.
    A new publish changes this file, so the phone downloads the whole new version in the background (install) and
    switches to it together (activate): the newest version shows the next time StudyHub opens. */
-const CACHE = 'studyhub-fdd4cc2b961e';
+const CACHE = 'studyhub-4dad9e031cc1';
 const SHELL = ['./', 'index.html', 'zh.js', 'de.js', 'data.enc', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png'];
 // cache: 'reload' skips the browser's HTTP cache, so the new copy is all from this publish
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
@@ -15,7 +15,7 @@ self.addEventListener('fetch', e => {
     e.respondWith(caches.match(e.request).then(r => r || fetch(e.request).then(x => keep(e.request, x))));
     return;
   }
-  if (u.origin !== location.origin || u.pathname.endsWith('/sw.js')) return;
+  if (u.origin !== location.origin || u.pathname.endsWith('/sw.js') || u.searchParams.has('_v')) return;
   const nav = e.request.mode === 'navigate';
   e.respondWith(caches.match(nav ? './' : e.request, { ignoreSearch: true })
     .then(hit => hit || fetch(e.request).then(r => keep(e.request, r)))
