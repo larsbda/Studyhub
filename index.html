@@ -5146,7 +5146,7 @@ function viewCompendium(r) {
   const toc = secs.length ? `<div class="card no-print" style="margin:16px 0;padding:14px 18px"><div class="small muted" style="font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px">Table of contents (${secs.length} chapters)</div>
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:6px 14px">${secs.map((s, i) => `<button class="btn sm ghost" data-action="comp-jump" data-i="${i}" style="justify-content:flex-start;text-align:left;white-space:normal;height:auto;padding:5px 8px">${inline(s.heading)}</button>`).join('')}</div></div>` : '';
   const chapters = secs.length
-    ? secs.map((s, i) => `<section class="card" id="comp-sec-${i}" style="margin-bottom:16px"><h2 style="margin-top:0">${inline(s.heading)}</h2><div class="md">${mdBlock(s.body)}</div></section>`).join('')
+    ? secs.map((s, i) => `<section class="card" id="comp-sec-${i}" style="margin-bottom:16px"><h2 style="margin-top:0">${inline(s.heading)}</h2><div class="md">${mdBlock(s.text)}</div></section>`).join('')
     : `<div class="card"><div class="md">${mdBlock(L.summary || '')}</div></div>`;
   main.innerHTML = `${courseCrumbs(r)}
     <div class="row" style="align-items:flex-start"><div style="flex:1;min-width:240px"><span class="pill" style="--c:${esc(C.color)}">${esc(C.name)} · Compendium</span><h1 style="margin:.35em 0 0;font-size:1.7rem">${esc(L.title)}</h1>
