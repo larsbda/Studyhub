@@ -3501,7 +3501,12 @@ const dOpen = {};   // which course-page dropdowns are open (kept across re-rend
 document.addEventListener('toggle', e => { const k = e.target.dataset && e.target.dataset.dk; if (k) dOpen[k] = e.target.open; }, true);
 function lecRow(C, L) {
   const ls_ = progressStats([L]), mset = midSet(C);
-  const inner = `<span class="code">${esc(L.code || '·')}</span>
+  const compCh = isCompendium(L) ? noteSections(L).filter(s => s.heading && !s.whole).length : 0;
+  const inner = isCompendium(L)
+    ? `<span class="code">${esc(L.code || '·')}</span>
+        <div class="lec-title" style="flex:1;min-width:0"><b>${esc(L.title)}</b><div class="meta">Course compendium · ${pluralize(compCh, 'chapter')}</div></div>
+        <span class="meta" style="white-space:nowrap">Read →</span>`
+    : `<span class="code">${esc(L.code || '·')}</span>
         <div class="lec-title" style="flex:1;min-width:0"><b>${esc(L.title)}</b><div class="meta">${pluralize(L.cards.length, 'card')} · ${pluralize(L.questions.length, 'question')}${L.user ? ` · <span class="pill">${L.replaces ? 'your replacement' : 'added by you'}</span>` : ''}</div></div>
         ${isAssessment(L) || isMockExam(L) ? `<span class="meta" style="white-space:nowrap">${lecStats(L).qOk}/${L.questions.length} correct</span>` : `<span class="dots" title="Highlights / Study / Recall / Test">${stepState(L).map(x => `<i class="${x.done ? 'on' : ''}"></i>`).join('')}</span>`}
         <div class="lec-progress" style="width:110px"><div class="bar good"><i style="width:${ls_.coverage || 0}%"></i></div><div class="meta" style="text-align:right">${progressPct(ls_.coverage)} ${isAssessment(L) || isMockExam(L) ? 'questions tried' : 'tried'}</div></div>`;
@@ -3659,10 +3664,12 @@ function examBannerHtml(C) {
   if (days > 21) return '';
   const exQs = examStyleQs(C), exPass = exQs.filter(q => qstat(q.id).last === 1).length;
   const sheet = C.lectures.find(L => /^FINAL$/i.test(L.code || ''));
+  const comp = C.lectures.find(isCompendium);
+  const mock = C.lectures.find(isMockExam);
   const when = new Date(ex).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
   return `<div class="exam-banner" style="--c:${esc(C.color)}">
     <div style="flex:1;min-width:200px"><b>Final exam in ${days === 0 ? 'less than a day' : pluralize(days, 'day')}</b> <span class="small muted">(${esc(when)})${exQs.length ? ` · Written exam Qs passed: <b>${exPass}/${exQs.length}</b>` : ''}</span></div>
-    <div class="row">${exQs.length ? `<button class="btn sm primary" data-action="written-mock" data-id="${esc(C.id)}" data-n="8" data-m="90">Written mock exam (8 Qs · 90m)</button>` : ''}${sheet ? `<a class="btn sm" href="#/c/${esc(C.id)}/${esc(sheet.slug)}/study">Final cheat sheet</a>` : ''}<button class="btn sm ghost" data-action="c-tab" data-c="${esc(C.id)}" data-t="practice">Readiness matrix →</button></div>
+    <div class="row">${mock ? `<a class="btn sm primary" href="#/c/${esc(C.id)}/${esc(mock.slug)}">Conceptual mock exam</a>` : exQs.length ? `<button class="btn sm primary" data-action="written-mock" data-id="${esc(C.id)}" data-n="8" data-m="90">Written mock exam (8 Qs · 90m)</button>` : ''}${comp ? `<a class="btn sm" href="#/c/${esc(C.id)}/${esc(comp.slug)}">Course compendium</a>` : ''}${sheet ? `<a class="btn sm" href="#/c/${esc(C.id)}/${esc(sheet.slug)}/study">Final cheat sheet</a>` : ''}<button class="btn sm ghost" data-action="c-tab" data-c="${esc(C.id)}" data-t="practice">Readiness matrix →</button></div>
   </div>`;
 }
 function examReadinessBlock(C) {
@@ -5033,6 +5040,7 @@ function sectionMap(L, C) {
    =================================================================== */
 const isAssessment = L => /^(HW|Q)\d/i.test(L.code || '');
 const isMockExam = L => /^MOCK/i.test(L.code || '');
+const isCompendium = L => /^COMP$/i.test(L.code || '');
 function questionSource(q) {
   const L = q.lec;
   if (L && !L.user && isAssessment(L)) return { kind: 'teacher', label: 'Teacher-sourced', detail: `${L.course.name} · ${L.code}` };
@@ -5128,8 +5136,30 @@ function viewAssessment(r) {
       ${prev ? `<a class="btn ghost" href="#/c/${esc(C.id)}/${esc(prev.slug)}">← ${esc(prev.title.slice(0, 40))}</a>` : '<span></span>'}
       ${next ? `<a class="btn ghost" href="#/c/${esc(C.id)}/${esc(next.slug)}">${esc(next.title.slice(0, 40))} →</a>` : ''}</div>`;
 }
+function viewCompendium(r) {
+  const L = r.lec, C = r.course, secs = noteSections(L).filter(s => s.heading && !s.whole);
+  const words = (L.summary || '').trim().split(/\s+/).filter(Boolean).length;
+  const mins = Math.max(1, Math.round(words / 220));
+  const mock = C.lectures.find(isMockExam), hw = C.lectures.find(isAssessment);
+  P.last = { c: C.id, l: L.slug, t: 'read' }; saveP();
+  main.classList.remove('wide');
+  const toc = secs.length ? `<div class="card no-print" style="margin:16px 0;padding:14px 18px"><div class="small muted" style="font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px">Table of contents (${secs.length} chapters)</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:6px 14px">${secs.map((s, i) => `<button class="btn sm ghost" data-action="comp-jump" data-i="${i}" style="justify-content:flex-start;text-align:left;white-space:normal;height:auto;padding:5px 8px">${inline(s.heading)}</button>`).join('')}</div></div>` : '';
+  const chapters = secs.length
+    ? secs.map((s, i) => `<section class="card" id="comp-sec-${i}" style="margin-bottom:16px"><h2 style="margin-top:0">${inline(s.heading)}</h2><div class="md">${mdBlock(s.body)}</div></section>`).join('')
+    : `<div class="card"><div class="md">${mdBlock(L.summary || '')}</div></div>`;
+  main.innerHTML = `${courseCrumbs(r)}
+    <div class="row" style="align-items:flex-start"><div style="flex:1;min-width:240px"><span class="pill" style="--c:${esc(C.color)}">${esc(C.name)} · Compendium</span><h1 style="margin:.35em 0 0;font-size:1.7rem">${esc(L.title)}</h1>
+      <div class="muted small">${pluralize(secs.length, 'chapter')} · ~${mins} min read</div></div>
+      <div class="row no-print"><button class="btn" data-action="comp-print">Print / PDF</button><button class="btn ghost" data-action="notes-md" data-id="${esc(L.id)}" title="Download raw markdown">${SH_IC.dl} .md</button></div></div>
+    ${L.highlights ? `<div class="callout" style="--c:${esc(C.color)};margin-top:14px"><div class="md">${mdBlock(L.highlights)}</div></div>` : ''}
+    ${toc}
+    ${chapters}
+    ${(mock || hw) ? `<div class="card no-print" style="margin-top:20px"><h3 style="margin-top:0">Ready to test yourself?</h3><div class="row">${mock ? `<a class="btn primary" href="#/c/${esc(C.id)}/${esc(mock.slug)}">Open Conceptual Mock Exam →</a>` : ''}${hw ? `<a class="btn" href="#/c/${esc(C.id)}/${esc(hw.slug)}">Review ${esc(hw.code)} →</a>` : ''}</div></div>` : ''}`;
+}
 function viewLecture(r) {
   CUR_IMAGES = r.course.images || {};
+  if (isCompendium(r.lec)) return viewCompendium(r);
   if (isAssessment(r.lec) || isMockExam(r.lec)) return viewAssessment(r);
   const L = r.lec, C = r.course, tab = ['highlights', 'study', 'recall', 'test'].includes(r.tab) ? r.tab : 'highlights';
   UI.lastLec = UI.lastLec || {};
@@ -6430,6 +6460,8 @@ function handleClick(ev) {
     case 'nb-sync': nbSyncNow(true); break;
     case 'app-reload': location.reload(); break;
     case 'app-force-pull': forceAppPull(); break;
+    case 'comp-print': window.print(); break;
+    case 'comp-jump': { const t = $('#comp-sec-' + d.i); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); break; }
     case 'mock-lec-timed': { const l = L(); if (l && l.questions.length) startQuiz(l.questions, l.title + ' · Timed Mock', '#/c/' + l.course.id + '/' + l.slug, { mode: 'exam', minutes: 90, courseId: l.course.id }); break; }
     case 'nb-del-page': nbDelPage(+d.i); break;
     case 'nb-export': nbExportJson(); break;
