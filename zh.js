@@ -805,12 +805,14 @@ function zhBars(rows, unit, label) {
 }
 function zhStatsData() {
   const z = zhP(), now = Date.now(), end = zhTomorrow(), at = zhLearnAt(), cats = new Map();
-  const T = { cards: 0, learned: 0, here: 0, pleco: 0, right: 0, all: 0, due: 0 }, hard = [];
-  const add = (key, c, x) => { let o = cats.get(key); if (!o) cats.set(key, o = { cards: 0, learned: 0, here: 0, pleco: 0, right: 0, all: 0, due: 0 }); for (const k in x) o[k] += x[k]; };
+  const T = { cards: 0, learned: 0, here: 0, pleco: 0, right: 0, all: 0, recOk: 0, recAll: 0, due: 0 }, hard = [];
+  const add = (key, c, x) => { let o = cats.get(key); if (!o) cats.set(key, o = { cards: 0, learned: 0, here: 0, pleco: 0, right: 0, all: 0, recOk: 0, recAll: 0, due: 0 }); for (const k in x) o[k] += x[k]; };
   for (const c of ZH.cards) {
-    const r = zhRec(c), pl = c.pl || {}, d = zhDue(c);
+    const r = zhRec(c), pl = c.pl || {}, d = zhDue(c), h = r && r.h ? r.h : '';
+    let recOk = 0; for (let i = 0; i < h.length; i++) if (h[i] === '1') recOk++;
     const x = { cards: 1, learned: zhScore(c) >= at ? 1 : 0, here: r ? r.n || 0 : 0, pleco: pl.n || 0,
-      right: (r ? r.ok || 0 : 0) + (pl.ok || 0), all: (r ? (r.ok || 0) + (r.bad || 0) : 0) + (pl.ok || 0) + (pl.bad || 0), due: d !== null && d < end ? 1 : 0 };
+      right: (r ? r.ok || 0 : 0) + (pl.ok || 0), all: (r ? (r.ok || 0) + (r.bad || 0) : 0) + (pl.ok || 0) + (pl.bad || 0),
+      recOk, recAll: h.length, due: d !== null && d < end ? 1 : 0 };
     for (const k in x) T[k] += x[k];
     const paths = new Set();
     zhCatsOf(c).forEach(cat => { const p = cat.split('/'); for (let i = 1; i <= p.length; i++) paths.add(p.slice(0, i).join('/')); });
@@ -847,13 +849,14 @@ function zhStatsPage() {
   const row = (p, depth) => { const o = cats.get(p), name = p.slice(p.lastIndexOf('/') + 1);
     return `<div class="zh-srow d${depth}"><span class="zh-sname">${esc(name)}</span><span>${o.cards}</span>
       <span class="zh-slearn"><span class="zh-lb"><i style="width:${Math.round(100 * o.learned / o.cards)}%"></i></span>${pct(o.learned, o.cards)}</span>
-      <span>${o.here + o.pleco}<span class="muted"> (${o.here} here)</span></span><span>${pct(o.right, o.all)}</span><span>${o.due}</span></div>`; };
+      <span>${o.here + o.pleco}<span class="muted"> (${o.here} here)</span></span><span>${pct(o.right, o.all)}</span><span title="Last 8 StudyHub answers per card">${pct(o.recOk, o.recAll)}</span><span>${o.due}</span></div>`; };
   const tree = (p, depth) => { const ch = kids.get(p) || [];
     return ch.length ? `<details class="zh-sgroup" ${depth === 0 ? 'open' : ''}><summary>${row(p, depth)}</summary>${ch.map(x => tree(x, depth + 1)).join('')}</details>` : row(p, depth); };
   main.innerHTML = `<div class="crumbs"><a href="#/zh">← Chinese</a></div><h1>Statistics</h1>
     <div class="zh-tiles">
       ${tile(T.here + T.pleco, 'repetitions', `${T.here} here · ${T.pleco} in Pleco`)}
       ${tile(pct(T.right, T.all), 'right', `${T.right} of ${T.all} answers`)}
+      ${tile(pct(T.recOk, T.recAll), 'recent accuracy', T.recAll ? `${T.recOk} of ${T.recAll} recent` : 'no recent reviews')}
       ${tile(T.learned, 'learned', `of ${T.cards} cards (${pct(T.learned, T.cards)})`)}
       ${tile(streak, streak === 1 ? 'day in a row' : 'days in a row', `${rev30} reviews in 30 days`)}
       ${tile(T.due, 'due today', '')}
@@ -864,7 +867,7 @@ function zhStatsPage() {
       <div class="card"><h3 style="margin-top:0">Coming up</h3><p class="small muted" style="margin-top:-6px">reviews due on each of the next 14 days (${T.due} due today)</p>${zhBars(aheadRows, 'due', 'Reviews due on each of the next 14 days')}</div>
     </div>
     <div class="card" style="margin-top:16px"><h3 style="margin-top:0">By category</h3>
-      <div class="zh-srow zh-shead small muted"><span>Category</span><span>Cards</span><span>Learned</span><span>Repetitions</span><span>Right</span><span>Due</span></div>
+      <div class="zh-srow zh-shead small muted"><span>Category</span><span>Cards</span><span>Learned</span><span>Repetitions</span><span>Right</span><span title="Accuracy over the last 8 StudyHub answers per card">Recent</span><span>Due</span></div>
       ${(kids.get('') || []).map(p => tree(p, 0)).join('')}</div>
     ${hard.length ? `<div class="card" style="margin-top:16px"><h3 style="margin-top:0">Hardest words</h3><p class="small muted" style="margin-top:-6px">most often wrong (at least 3 answers, here and in Pleco)</p>
       <div class="zh-misslist">${hard.map(([c, , miss, all]) => `<button class="zh-mrow" data-zh="word" data-w="${esc(c.s)}" data-id="${esc(c.id)}"><b lang="zh">${esc(zhHead(c))}</b><span class="zh-mpy">${zhPyFmt(c.py)}</span><span class="zh-mm">${all - miss}/${all} right${zhIsLeech(c) ? ' · leech' : ''} · ${esc(zhShort(c.def, 1))}</span></button>`).join('')}</div>
@@ -1974,12 +1977,12 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && ZH
 .lang-hp-hd{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-weight:600;margin-bottom:2px}
 .lang-hp-def{font-size:.86rem;color:var(--text);overflow-wrap:anywhere}
 .lang-bm-box{margin-top:12px;padding-top:10px;border-top:1px solid var(--border)}.lang-bm-box summary{cursor:pointer}
-.zh-srow{display:grid;grid-template-columns:minmax(0,2fr) 60px minmax(110px,1.2fr) minmax(0,1.3fr) 60px 50px;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--border);font-size:.9rem}
+.zh-srow{display:grid;grid-template-columns:minmax(0,2fr) 60px minmax(110px,1.2fr) minmax(0,1.3fr) 56px 58px 46px;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--border);font-size:.9rem}
 .zh-shead{border-top:0}.zh-srow.d1 .zh-sname{padding-left:18px}.zh-srow.d2 .zh-sname{padding-left:36px}.zh-srow.d0{font-weight:700}
 .zh-sgroup>summary{list-style:none;cursor:pointer}.zh-sgroup>summary::-webkit-details-marker{display:none}
 .zh-sgroup>summary .zh-sname::before{content:'▸ ';color:var(--muted)}.zh-sgroup[open]>summary .zh-sname::before{content:'▾ '}
 .zh-slearn{display:flex;gap:8px;align-items:center}.zh-slearn .zh-lb{margin:0;flex:1 1 40px}
-@media (max-width:640px){.zh-srow{grid-template-columns:minmax(0,1.6fr) minmax(80px,1fr) 44px 40px;font-size:.85rem}.zh-srow>span:nth-child(2),.zh-srow>span:nth-child(4){display:none}}
+@media (max-width:640px){.zh-srow{grid-template-columns:minmax(0,1.5fr) minmax(72px,1fr) 42px 46px 36px;gap:6px;font-size:.82rem}.zh-srow>span:nth-child(2),.zh-srow>span:nth-child(4){display:none}}
 .zh-today{display:grid;grid-template-columns:1fr auto;gap:10px 20px;align-items:end;margin-bottom:14px}
 .zh-strip{display:flex;gap:3px;align-items:flex-end;height:46px}.zh-strip i{width:9px;border-radius:3px 3px 0 0;background:var(--accent-soft)}.zh-strip i.now{background:var(--accent)}
 .zh-todayset{grid-column:1/-1}.zh-todayset label{display:inline-flex;gap:6px;align-items:center;margin:6px 14px 0 0}

@@ -727,11 +727,12 @@ function deCardSheet(id) {
 /* ---------- statistics ---------- */
 function deStatsData() {
   const z = deP(), now = Date.now(), end = deTomorrow(), at = deLearnAt(), cats = new Map();
-  const T = { cards: 0, learned: 0, here: 0, right: 0, all: 0, due: 0 }, hard = [];
-  const add = (key, x) => { let o = cats.get(key); if (!o) cats.set(key, o = { cards: 0, learned: 0, here: 0, right: 0, all: 0, due: 0 }); for (const k in x) o[k] += x[k]; };
+  const T = { cards: 0, learned: 0, here: 0, right: 0, all: 0, recOk: 0, recAll: 0, due: 0 }, hard = [];
+  const add = (key, x) => { let o = cats.get(key); if (!o) cats.set(key, o = { cards: 0, learned: 0, here: 0, right: 0, all: 0, recOk: 0, recAll: 0, due: 0 }); for (const k in x) o[k] += x[k]; };
   for (const c of DE.cards) {
-    const r = deRec(c), d = deDue(c);
-    const x = { cards: 1, learned: deScore(c) >= at ? 1 : 0, here: r ? r.n || 0 : 0, right: r ? r.ok || 0 : 0, all: r ? (r.ok || 0) + (r.bad || 0) : 0, due: d !== null && d < end ? 1 : 0 };
+    const r = deRec(c), d = deDue(c), h = r && r.h ? r.h : '';
+    let recOk = 0; for (let i = 0; i < h.length; i++) if (h[i] === '1') recOk++;
+    const x = { cards: 1, learned: deScore(c) >= at ? 1 : 0, here: r ? r.n || 0 : 0, right: r ? r.ok || 0 : 0, all: r ? (r.ok || 0) + (r.bad || 0) : 0, recOk, recAll: h.length, due: d !== null && d < end ? 1 : 0 };
     for (const k in x) T[k] += x[k];
     const paths = new Set();
     deCatsOf(c).forEach(cat => { const p = cat.split('/'); for (let i = 1; i <= p.length; i++) paths.add(p.slice(0, i).join('/')); });
@@ -765,12 +766,13 @@ function deStatsPage() {
   const row = (p, depth) => { const o = cats.get(p), name = p.slice(p.lastIndexOf('/') + 1);
     return `<div class="zh-srow d${depth}"><span class="zh-sname">${esc(name)}</span><span>${o.cards}</span>
       <span class="zh-slearn"><span class="zh-lb"><i style="width:${Math.round(100 * o.learned / o.cards)}%"></i></span>${pct(o.learned, o.cards)}</span>
-      <span>${o.here}</span><span>${pct(o.right, o.all)}</span><span>${o.due}</span></div>`; };
+      <span>${o.here}</span><span>${pct(o.right, o.all)}</span><span title="Last 8 StudyHub answers per card">${pct(o.recOk, o.recAll)}</span><span>${o.due}</span></div>`; };
   const tree = (p, depth) => { const ch = kids.get(p) || []; return ch.length ? `<details class="zh-sgroup" ${depth === 0 ? 'open' : ''}><summary>${row(p, depth)}</summary>${ch.map(x => tree(x, depth + 1)).join('')}</details>` : row(p, depth); };
   main.innerHTML = `<div class="crumbs"><a href="#/de">← Deutsch</a></div><h1>Statistics</h1>
     <div class="zh-tiles">
       ${tile(T.here, 'repetitions', '')}
       ${tile(pct(T.right, T.all), 'right', `${T.right} of ${T.all} answers`)}
+      ${tile(pct(T.recOk, T.recAll), 'recent accuracy', T.recAll ? `${T.recOk} of ${T.recAll} recent` : 'no recent reviews')}
       ${tile(T.learned, 'learned', `of ${T.cards} cards (${pct(T.learned, T.cards)})`)}
       ${tile(streak, streak === 1 ? 'day in a row' : 'days in a row', `${rev30} reviews in 30 days`)}
       ${tile(T.due, 'due today', '')}
@@ -781,7 +783,7 @@ function deStatsPage() {
       <div class="card"><h3 style="margin-top:0">Coming up</h3><p class="small muted" style="margin-top:-6px">reviews due on each of the next 14 days (${T.due} due today)</p>${zhBars(aheadRows, 'due', 'Reviews due on each of the next 14 days')}</div>
     </div>
     <div class="card" style="margin-top:16px"><h3 style="margin-top:0">By level and set</h3>
-      <div class="zh-srow zh-shead small muted"><span>Category</span><span>Cards</span><span>Learned</span><span>Repetitions</span><span>Right</span><span>Due</span></div>
+      <div class="zh-srow zh-shead small muted"><span>Category</span><span>Cards</span><span>Learned</span><span>Repetitions</span><span>Right</span><span title="Accuracy over the last 8 StudyHub answers per card">Recent</span><span>Due</span></div>
       ${(kids.get('') || []).map(p => tree(p, 0)).join('')}</div>
     ${hard.length ? `<div class="card" style="margin-top:16px"><h3 style="margin-top:0">Hardest words</h3><p class="small muted" style="margin-top:-6px">most often wrong (at least 3 answers)</p>
       <div class="zh-misslist">${hard.map(([c, , miss, all]) => `<button class="zh-mrow" data-de="card" data-id="${esc(c.id)}"><b>${deWordHtml(c.w)}</b><span class="zh-mpy">${all - miss}/${all}</span><span class="zh-mm">${esc(deMean(c))}</span></button>`).join('')}</div>
