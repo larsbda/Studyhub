@@ -911,6 +911,20 @@ blockquote.note p{margin:.3em 0}
 @media (max-width:600px){
   .topbar [data-action="qk-open"]{display:none}
 }
+.note-drop{border:2px dashed var(--border);border-radius:12px;padding:22px 16px;text-align:center;cursor:pointer;background:var(--bg);transition:border-color .15s,background .15s}
+.note-drop:hover,.note-drop.over{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface))}
+.note-drop input[type=file]{display:none}
+.note-drop-title{font-weight:700;font-size:.95rem;margin-bottom:3px}
+.fmt-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:10px 0 14px}
+@media (max-width:720px){.fmt-grid{grid-template-columns:1fr}}
+.fmt-card{display:flex;flex-direction:column;gap:4px;text-align:left;padding:12px 13px;border-radius:11px;border:1.5px solid var(--border);background:var(--surface);color:var(--text);cursor:pointer;font:inherit;transition:border-color .15s,background .15s}
+.fmt-card:hover{border-color:color-mix(in srgb,var(--accent) 55%,var(--border))}
+.fmt-card.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--surface))}
+.fmt-card b{font-size:.92rem;display:flex;align-items:center;gap:6px}
+.fmt-card .fmt-tag{font-size:.7rem;font-weight:700;padding:1px 6px;border-radius:999px;background:var(--bg);color:var(--muted);border:1px solid var(--border)}
+.fmt-card.on .fmt-tag{background:var(--accent);color:#fff;border-color:var(--accent)}
+.fmt-card span{font-size:.8rem;color:var(--muted);line-height:1.35}
+.c-add-panel{margin:0 0 18px;border:1.5px solid color-mix(in srgb,var(--c,var(--accent)) 35%,var(--border))}
 </style>
 </head>
 <body>
@@ -928,7 +942,6 @@ blockquote.note p{margin:.3em 0}
       <button class="icon-btn" data-action="qk-open" title="Quick jump to any lecture, document, PDF, or notebook (⌘K)" aria-label="Quick jump">Jump <span class="kbd" style="margin-left:4px;font-size:.74rem">⌘K</span></button>
       <span class="spacer"></span>
       <button class="icon-btn" data-action="toggle-top" title="Hide the top bar (press ])" aria-label="Hide the top bar">▴</button>
-      <a class="icon-btn" href="#/manage" title="Add lecture notes">＋ <span class="hide-sm">Add notes</span></a>
       <button class="icon-btn" data-action="theme" title="Toggle light/dark" aria-label="Toggle theme">◐</button>
     </div>
     <main id="main"></main>
@@ -939,105 +952,6 @@ blockquote.note p{margin:.3em 0}
 <div id="toast-host"></div>
 <div id="ask-host"></div>
 
-<div id="gate" role="dialog" aria-labelledby="gate-t">
-  <form id="gate-f" autocomplete="on">
-    <div class="gate-logo">▤</div>
-    <h1 id="gate-t">StudyHub</h1>
-    <input type="text" name="username" value="studyhub" autocomplete="username" hidden>
-    <input id="gate-p" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required>
-    <label class="gate-r"><input id="gate-k" type="checkbox" checked> Remember on this device</label>
-    <button id="gate-b" type="submit">Open</button>
-    <p id="gate-e" role="alert"></p>
-  </form>
-</div>
-<style>
-#gate{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:var(--bg,#f5f6fa);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:16px}
-#gate[hidden]{display:none}#gate form{width:min(340px,100%);display:grid;gap:12px;text-align:center}
-.gate-logo{width:56px;height:56px;margin:0 auto;border-radius:14px;background:#2f6fed;color:#fff;display:grid;place-items:center;font-size:26px}
-#gate h1{margin:0 0 6px;font-size:1.5rem;color:var(--text,#1a1f2b)}
-#gate-p{font:inherit;font-size:16px;padding:12px 14px;border-radius:10px;border:1px solid var(--border,#e3e7ef);background:var(--surface,#fff);color:var(--text,#1a1f2b)}
-#gate-b{font:inherit;font-weight:600;padding:12px;border:0;border-radius:10px;background:#2f6fed;color:#fff;cursor:pointer}#gate-b:disabled{opacity:.6}
-.gate-r{font-size:.9rem;color:var(--muted,#667085);display:flex;gap:8px;justify-content:center;align-items:center}
-#gate-e{min-height:1.2em;margin:0;color:#d92d20;font-size:.9rem}
-</style>
-<script>
-/* Password gate: data.enc = "SHUB1" | salt(16) | iv(12) | AES-GCM ciphertext of data.js. The key is PBKDF2(password).
-   With "Remember", the derived key (not the password) stays in this browser; ?lock forgets it. */
-(() => {
-  const ITER = 600000, LS = 'studyhub.pagekey.v1', te = new TextEncoder(), $ = id => document.getElementById(id);
-  const b64 = u => btoa(String.fromCharCode(...u)), unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-  if (/[?&]lock\b/.test(location.search)) { try { localStorage.removeItem(LS); } catch (e) {} history.replaceState(null, '', location.pathname + location.hash); }
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
-    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
-      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
-    }).catch(() => {});
-    // a new version finished downloading while the app is open: show a reload button in the menu (never interrupts a set)
-    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => {
-      window.STUDYHUB_UPDATE_READY = true;
-      if (typeof toast === 'function') toast('New version ready — tap "Update ready" in the menu to reload');
-      if (typeof showUpdateBanner === 'function') showUpdateBanner();
-    });
-  }
-  let blob = null;
-  const getBlob = () => blob || (blob = fetch('data.enc', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('could not load the data (' + r.status + ')'); return r.arrayBuffer(); }).then(b => new Uint8Array(b)));
-  async function keyFrom(pw, salt) {
-    const base = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveBits']);
-    return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' }, base, 256));
-  }
-  async function open(raw) {
-    const d = await getBlob(), salt = d.slice(5, 21), iv = d.slice(21, 33), key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
-    const text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, d.slice(33)));
-    // slides: p/<name>.enc = iv(12) | AES-GCM, same key; the app asks for one when a lecture's slides are shown
-    // the same key encrypts the synced progress (two-way sync through the private GitHub repo)
-    window.STUDYHUB_CRYPT = {
-      enc: async b => { const v = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: v }, key, b)), o = new Uint8Array(12 + ct.length); o.set(v); o.set(ct, 12); return o; },
-      dec: async b => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))),
-      decAad: async (b, aad) => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: aad }, key, b.slice(12)))
-    };
-    window.STUDYHUB_OPENPDF = async name => {
-      const r = await fetch(name); if (!r.ok) throw new Error('slides not found (' + r.status + ')');
-      const b = new Uint8Array(await r.arrayBuffer());
-      if (b.length >= 16 && b[0] === 83 && b[1] === 72 && b[2] === 67 && b[3] === 49) {
-        const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
-        const csz = dv.getUint32(4), orig = Number(dv.getBigUint64(8)), wire = csz + 28;
-        const out = new Uint8Array(orig);
-        const aad = new Uint8Array(16); aad.set([83, 72, 67, 49]);
-        const adv = new DataView(aad.buffer); adv.setBigUint64(8, BigInt(orig));
-        for (let i = 0, off = 0; off < orig; i++, off += csz) {
-          const plen = Math.min(csz, orig - off), w0 = 16 + i * wire;
-          adv.setUint32(4, i);
-          const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(w0, w0 + 12), additionalData: aad }, key, b.slice(w0 + 12, w0 + plen + 28)));
-          out.set(pt, off);
-        }
-        return out;
-      }
-      return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12)));
-    };
-    return text;
-  }
-  function run(text) {
-    const add = (code) => { const s = document.createElement('script'); s.textContent = code; document.body.appendChild(s); };
-    const load = (src, next) => { const s = document.createElement('script'); s.src = src; s.onload = s.onerror = next; document.body.appendChild(s); };
-    add(text);
-    load('zh.js', () => load('de.js', () => { add(document.getElementById('studyhub-main').textContent); $('gate').hidden = true; }));
-  }
-  async function tryStored() {
-    let k = null; try { k = localStorage.getItem(LS); } catch (e) {}
-    if (!k) return false;
-    try { run(await open(unb64(k))); return true; } catch (e) { try { localStorage.removeItem(LS); } catch (e2) {} return false; }
-  }
-  $('gate-f').addEventListener('submit', async ev => {
-    ev.preventDefault(); const b = $('gate-b'); b.disabled = true; $('gate-e').textContent = ''; b.textContent = 'Opening…';
-    try {
-      const d = await getBlob(), raw = await keyFrom($('gate-p').value, d.slice(5, 21));
-      let text; try { text = await open(raw); } catch (e) { throw new Error('Wrong password'); }
-      if ($('gate-k').checked) try { localStorage.setItem(LS, b64(raw)); } catch (e) {}
-      run(text);
-    } catch (e) { $('gate-e').textContent = e.message; b.disabled = false; b.textContent = 'Open'; $('gate-p').select(); }
-  });
-  tryStored().then(ok => { if (!ok) { $('gate').hidden = false; $('gate-p').focus(); } });
-})();
-</script>
 <script type="text/plain" id="studyhub-main">
 /* ===================================================================
    StudyHub - notes, flashcards & quizzes. No dependencies.
@@ -2879,14 +2793,11 @@ function renderSidebar(r) {
   const cur = r.course;
   let h = `<a class="brand" href="#/"><span class="logo">▤</span>StudyHub</a>
     <a class="nav-link ${r.name === 'home' ? 'active' : ''}" href="#/">Dashboard</a>
-    <a class="nav-link ${r.name === 'weak' ? 'active' : ''}" href="#/weak">Weak spots</a>
-    <a class="nav-link ${r.name === 'exam' ? 'active' : ''}" href="#/exam">Exam simulation</a>
-    <a class="nav-link ${r.name === 'grades' ? 'active' : ''}" href="#/grades">Grades</a>
+    <a class="nav-link ${['weak', 'exam', 'grades'].includes(r.name) ? 'active' : ''}" href="#/weak">Practice &amp; grades</a>
     <a class="nav-link ${r.name === 'zh' ? 'active' : ''}" href="#/zh">中文 Chinese</a>
     ${typeof viewDe === 'function' ? `<a class="nav-link ${r.name === 'de' ? 'active' : ''}" href="#/de">Deutsch</a>` : ''}
     <a class="nav-link ${r.name === 'read' ? 'active' : ''}" href="#/read">Reading</a>
     <a class="nav-link ${r.name === 'notes' ? 'active' : ''}" href="#/notes">Notebooks</a>
-    <a class="nav-link ${r.name === 'manage' ? 'active' : ''}" href="#/manage">＋ Add notes &amp; data</a>
     <div class="nav-sec">Courses</div>`;
   coursesActiveFirst().forEach(c => {
     const st = progressStats(c.lectures), active = cur && cur.id === c.id;
@@ -2915,8 +2826,9 @@ const LS_PLAN = 'studyhub.plan.v1';
 let studyPlan = null;
 try { studyPlan = JSON.parse(sessionStorage.getItem(LS_PLAN) || 'null'); } catch (e) { /* unavailable storage */ }
 function saveStudyPlan() { try { if (studyPlan) sessionStorage.setItem(LS_PLAN, JSON.stringify(studyPlan)); else sessionStorage.removeItem(LS_PLAN); } catch (e) { /* usable without storage */ } }
+function safeDecode(s) { try { return decodeURIComponent(s); } catch (e) { return s; } }
 function parseRoute() {
-  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(safeDecode);
   const r = { name: 'home', parts };
   // the public copy (engine/publish.py) carries only the Chinese part: every address opens it
   if (window.STUDYHUB_ONLY_ZH && parts[0] !== 'zh') return { name: 'zh', sub: '', parts: ['zh'] };
@@ -2978,7 +2890,7 @@ function render() {
   document.body.classList.remove('nav-open');
   window.scrollTo({ top: 0, behavior: 'instant' });
   docLeave();
-  const views = { docs: viewDocs, read: viewRead, notes: viewNotes, grades: viewGrades, home: viewHome, session: viewStudySession, course: viewCourse, lecture: viewLecture, weak: viewWeak, exam: viewExamSetup, manage: viewManage, play: viewPlay, search: viewSearch, zh: viewZh, de: r => viewDe(r) };
+  const views = { docs: viewDocs, read: viewRead, notes: viewNotes, grades: viewGrades, home: viewHome, session: viewStudySession, course: viewCourse, lecture: viewLecture, weak: viewWeak, exam: viewExamSetup, manage: viewManage, play: viewPlay, search: viewSearch, zh: r => typeof viewZh === 'function' ? viewZh(r) : (main.innerHTML = '<div class="card"><h3>Chinese module did not load</h3><p class="muted small">Reload to try again.</p><button class="btn primary sm" onclick="location.reload()">Reload</button></div>'), de: r => viewDe(r) };
   document.title = 'StudyHub' + (r.lec ? ' · ' + r.lec.title : r.course ? ' · ' + r.course.name : r.name === 'read' ? ' · ' + (r.item ? r.item.split('/').pop() : 'Reading') : r.name === 'notes' ? ' · Notebooks' : '');
   prunePlanCards();
   views[r.name](r);
@@ -2989,6 +2901,7 @@ function render() {
   $$('.pdfjs:not([data-init])').forEach(mountPdfJs);
   xAnchorWatch();
   pdfPinUpdate();
+  window.__STUDYHUB_BOOTED = true;
 }
 /* The slides pane is pinned to the top of the window while you read the notes. Until it is pinned, the wheel scrolls the page
    (so the slides come up to the top first, like the notes do) and only then scrolls inside the PDF. A click on slides that are
@@ -3477,7 +3390,7 @@ function viewHome() {
     }).join('')}</div>
     <details class="card" data-dk="tools" ${dOpen.tools ? 'open' : ''} style="margin-top:22px"><summary style="cursor:pointer;font-weight:700">More study tools · reviews, Anki &amp; exports</summary>
       <p class="small muted">${dueC} flashcards due · ${newC} new cards · ${dueQ} questions due · ${newQ} unseen questions. Unseen material is separate from weak spots.</p>
-      <div class="row"><button class="btn" data-action="study-due" data-id="all">Flashcards</button><button class="btn" data-action="review-q" data-id="all">Smart quiz review</button><a class="btn" href="#/weak">Weak spots</a><a class="btn" href="#/exam">Exam simulation</a>${exportMenu('all', 'All flashcards')}</div>
+      <div class="row"><button class="btn" data-action="study-due" data-id="all">Flashcards</button><button class="btn" data-action="review-q" data-id="all">Smart quiz review</button><a class="btn" href="#/weak">Weak spots</a><a class="btn" href="#/exam">Exam simulation</a><a class="btn" href="#/grades">Grades</a>${exportMenu('all', 'All flashcards')}<a class="btn ghost" href="#/manage">Backup &amp; data</a></div>
       <label class="small" style="display:flex;gap:6px;align-items:flex-start;margin:12px 0"><input type="checkbox" data-change="core-set" ${UI.core === false ? '' : 'checked'}><span><b>Core set only</b> - key flashcards (up to ${CORE_N} per lecture) and about ${CORE_Q} questions per lecture, so the daily review stays clearable. Untick to bring back every card and question; nothing is deleted either way.</span></label>
       <div style="margin:12px 0">${batchPick()}</div>${ankiCard()}
       <p class="small muted">${streak()} day streak · ${P.days[today()] || 0} items today · ${lecs.length} lecture and practice pages.</p>
@@ -3645,6 +3558,8 @@ function courseHeaderHtml(r, C, activeTab, rvCount, taskCount) {
       ${contBtn}
       <button class="btn ${contBtn ? '' : 'primary'}" data-action="study-due" data-id="c:${esc(C.id)}">Review flashcards (${batchLabel(dueN || coreC)})</button>
       <button class="btn" data-action="review-q" data-id="${esc(C.id)}">Smart review</button>
+      <span class="spacer"></span>
+      <button class="btn ${COURSE_ADD[C.id] && COURSE_ADD[C.id].open ? 'primary' : 'ghost'}" data-action="c-add-toggle" data-c="${esc(C.id)}">${COURSE_ADD[C.id] && COURSE_ADD[C.id].open ? '✕ Close' : '＋ Add notes'}</button>
     </div>
     ${courseTabsHtml(C, activeTab, rvN, openT)}`;
 }
@@ -3795,7 +3710,8 @@ function viewCourse(r) {
       ${dd('tools', 'Export & tools', `<div class="row">${exportMenu('c:' + C.id)}<button class="btn ghost" data-action="notes-md" data-id="${esc(C.id)}">${SH_IC.dl} Notes (.md)</button>${useBox ? '' : `<button class="btn sm" data-action="mid-edit">Set a custom midterm scope</button>`}${batchPick()}</div>`)}`;
   }
 
-  main.innerHTML = `${courseHeaderHtml(r, C, tab, rv.length, openTasks)}${bodyHtml}`;
+  main.innerHTML = `${courseHeaderHtml(r, C, tab, rv.length, openTasks)}${courseAddNotesHtml(C)}${bodyHtml}`;
+  bindCourseAdder(C);
 }
 
 
@@ -5040,7 +4956,7 @@ function sectionMap(L, C) {
    =================================================================== */
 const isAssessment = L => /^(HW|Q)\d/i.test(L.code || '');
 const isMockExam = L => /^MOCK/i.test(L.code || '');
-const isCompendium = L => /^COMP$/i.test(L.code || '');
+const isCompendium = L => /^COMP/i.test(L.code || '');
 function questionSource(q) {
   const L = q.lec;
   if (L && !L.user && isAssessment(L)) return { kind: 'teacher', label: 'Teacher-sourced', detail: `${L.course.name} · ${L.code}` };
@@ -5342,8 +5258,16 @@ function gradesBlock(cid) {
     <div class="row" style="margin-top:8px"><span class="small muted">Click a group to enter or change scores.</span><span class="spacer"></span><button class="btn sm ghost" data-action="g-edit" data-c="${cid}">Edit scheme</button></div></div>`;
 }
 function refreshGrades(cid) { const el = $('#gb-' + cid); if (el) el.outerHTML = gradesBlock(cid); }
+function practiceTabsHtml(active) {
+  return `<div class="tabs" style="margin:10px 0 18px">
+    <a class="tab ${active === 'weak' ? 'active' : ''}" href="#/weak">Weak spots</a>
+    <a class="tab ${active === 'exam' ? 'active' : ''}" href="#/exam">Exam simulation</a>
+    <a class="tab ${active === 'grades' ? 'active' : ''}" href="#/grades">Grades</a>
+  </div>`;
+}
 function viewGrades() {
-  main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › Grades</div><h1>Grades</h1>
+  main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › Practice &amp; grades › Grades</div><h1>Grades</h1>
+    ${practiceTabsHtml('grades')}
     <p class="muted">Each course is split into its scoring groups. Click a group to tick attendance or type scores; the weighted grade updates as you go and syncs to your other devices. Schemes are pre-filled from each course's grading rules - "Edit scheme" if something differs.</p>
     ${COURSES.map(C => `<div class="card gcourse" style="--c:${esc(C.color)}"><h3 style="margin:0 0 4px"><a href="#/c/${esc(C.id)}" style="color:inherit"><span class="dot" style="background:${esc(C.color)}"></span> ${esc(C.name)}</a></h3>${gradesBlock(C.id)}</div>`).join('')}`;
 }
@@ -5370,7 +5294,8 @@ function gradeInput(el) {
 }
 function viewWeak() {
   const lecs = activeLectures(), wc = weakCards(lecs), wq = weakQs(lecs);
-  main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › Weak spots</div><h1>Weak spots</h1>
+  main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › Practice &amp; grades › Weak spots</div><h1>Weak spots</h1>
+    ${practiceTabsHtml('weak')}
     <p class="muted">Cards you rated “Again” (or that sit in Leitner box 1) and quiz questions you missed last time. Fixing these first is the fastest way to gain marks.</p>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
       <div class="card stat"><b>${wc.length}</b><span>weak flashcards</span><div style="margin-top:10px"><button class="btn primary sm" data-action="study-weak" ${wc.length ? '' : 'disabled'}>Practise cards</button></div></div>
@@ -5396,7 +5321,8 @@ function viewExamSetup(r) {
   const [pre, scope0] = (r.arg || '').split('~');
   const isWrittenPreset = scope0 === 'written';
   const defN = isWrittenPreset ? 8 : 20, defMin = isWrittenPreset ? 90 : 30;
-  main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › Exam simulation</div><h1>Exam simulation</h1>
+  main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › Practice &amp; grades › Exam simulation</div><h1>Exam simulation</h1>
+    ${practiceTabsHtml('exam')}
     <p class="muted">Practise under time pressure with sources and question types suited to your course. No hints or feedback until you submit. Written questions support rubric checklists, point weights, and optional Claude grading after submission.</p>
     <div class="card" style="max-width:640px">
       <div class="field"><label for="ex-course">Course</label><select id="ex-course"><option value="all">All courses</option>${coursesActiveFirst().map(c => `<option value="${esc(c.id)}" ${c.id === pre ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
@@ -5485,6 +5411,267 @@ A: First ..., then ..., finally ...
 ? [code] Write a one-line pandas expression returning column "a" sorted.
 = \`df["a"].sort_values()\`
 `;
+const TEMPLATE_COMP = `# Midterm / Exam Compendium
+code: COMP
+
+## Highlights
+- **Big-picture study guide:** Covers the core concepts, trade-offs, and worked examples in one clean reading view.
+- **How to use it:** Jump to any chapter via the Table of Contents, or print/export as PDF.
+
+## Summary
+
+## 1. Core Concepts
+Write your first chapter here in Markdown: **bold**, lists, tables, and callouts.
+
+> **Key idea:** Summarize the main takeaway of this chapter.
+
+## 2. Comparisons & Trade-offs
+| Method | When to use | Main trade-off |
+| --- | --- | --- |
+| Method A | ... | ... |
+| Method B | ... | ... |
+`;
+const TEMPLATE_MOCK = `# Practice Mock Exam
+code: MOCK
+
+## Highlights
+- **Exam-style practice:** Conceptual and written questions with marking rubrics and timed mock mode.
+
+## Summary
+Focus on stating the core mechanism, trade-off, and failure mode clearly.
+
+## Quiz
+? [tf] Example conceptual trap statement.
+= false
+> Explain why the statement is false and what the real trade-off is.
+
+? [short] (10 pts) Compare Method A and Method B and explain when you would choose each.
+= State the core difference, name the bottleneck each solves, and give one failure mode.
+~ Defines Method A accurately (3 pts)
+~ Defines Method B accurately (3 pts)
+~ Explains the trade-off and failure mode (4 pts)
+`;
+const GEN_SPEC_COMP = `Output ONLY the compendium file in exactly this Markdown format (no code fences, no commentary):
+
+# <Descriptive Compendium / Midterm Study Guide Title>
+code: COMP
+
+## Highlights
+3-5 bullets summarizing what this study guide covers, the exam focus, and how to use it.
+
+## Summary
+
+## 1. <First Major Theme / Chapter>
+Write a clear, unified conceptual textbook chapter (matching the style of a high-density exam compendium):
+- Explain *why* each method/system exists, what bottleneck it solves, how the mechanism works, what trade-off it introduces, and when it fails.
+- Use clean Markdown subheadings (###), comparison tables, worked examples with small concrete numbers, and "> **Key idea:** ..." callouts.
+- Write formulas in plain Unicode with spaces before subscripted variables (e.g. "Σ x_j²") and explain every symbol.
+
+## 2. <Second Major Theme / Chapter>
+Continue for every major topic in the attached PDF. Do NOT include ## Flashcards or ## Quiz sections — focus purely on crystal-clear, exam-ready conceptual chapters.`;
+const GEN_SPEC_MOCK = `Output ONLY the mock exam file in exactly this Markdown format (no code fences, no commentary):
+
+# <Descriptive Mock Exam / Practice Worksheet Title>
+code: MOCK
+
+## Highlights
+3-4 bullets summarizing the exam format, question breakdown, and study strategy.
+
+## Summary
+## Exam format and strategy
+Brief guidance on how to answer the professor's style of questions and common traps to avoid.
+
+## Quiz
+Create 12-18 high-value exam questions from the attached PDF:
+- Part A (6-8 True/False conceptual traps): "? [tf] ..." with "= true" or "= false" and "> explanation"
+- Part B (6-10 written exam-style questions): "? [short] (10 pts) ..." with "= concise model answer" and 3-4 "~ marking point (N pts)" rubric lines plus "> explanation"
+- Include 2-3 calculation or MCQ questions if the material is quantitative.
+Every question must be self-contained. Do not use emojis.`;
+const COURSE_ADD = {};
+function courseAddTemplate(fmt, C) {
+  if (fmt === 'compendium') return TEMPLATE_COMP;
+  if (fmt === 'mock') return TEMPLATE_MOCK;
+  const nextN = (C ? C.lectures.filter(isLectureItem).length : 0) + 1;
+  return TEMPLATE.replace(/^# Lecture 7/m, '# Lecture ' + nextN).replace(/^code: L7$/m, 'code: L' + nextN);
+}
+function courseAddState(C) {
+  if (!COURSE_ADD[C.id]) {
+    COURSE_ADD[C.id] = { open: false, fmt: 'standard', raw: courseAddTemplate('standard', C), touched: false, pdfFile: null, mdName: '', replaces: '', hint: '', genModel: 'sonnet', status: '' };
+  }
+  return COURSE_ADD[C.id];
+}
+function detectNoteFormat(raw) {
+  const m = /^code:\s*(\S+)/im.exec(raw || '');
+  if (!m) return 'standard';
+  if (/^COMP/i.test(m[1])) return 'compendium';
+  if (/^(MOCK|HW\d|Q\d)/i.test(m[1])) return 'mock';
+  return 'standard';
+}
+function courseAddNotesHtml(C) {
+  const st = courseAddState(C);
+  if (!st.open) return '';
+  const fmts = [
+    ['standard', 'Standard lecture', 'L#', 'Preview → Study (Notes + Slides) → Recall (Cards) → Test (Quiz)'],
+    ['compendium', 'Compendium / Guide', 'COMP', 'Midterm or final study guide with Table of Contents & Print/PDF (like Distributed ML)'],
+    ['mock', 'Mock exam / Sheet', 'MOCK', 'Interactive conceptual & written exam questions with rubrics & timer']
+  ];
+  const fileInfo = st.pdfFile
+    ? `<div class="row" style="justify-content:center;margin-top:8px"><span class="pill">${esc(st.pdfFile.name)} (${Math.max(1, Math.round(st.pdfFile.size / 1024))} KB)</span><button type="button" class="btn sm ghost" data-action="c-add-clear-pdf" data-c="${esc(C.id)}">Remove</button></div>`
+    : st.mdName
+      ? `<div class="small muted" style="margin-top:6px">Loaded from <b>${esc(st.mdName)}</b></div>`
+      : '';
+  return `<div class="card c-add-panel" style="--c:${esc(C.color)}" id="c-add-panel">
+    <div class="row" style="align-items:baseline;margin-bottom:6px">
+      <h3 style="margin:0">Add notes to ${esc(C.name.replace(/\s*\(.*\)$/, ''))}</h3>
+      <span class="spacer"></span>
+      <select id="ca-rep" aria-label="New or replace" style="padding:5px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:.82rem;max-width:260px">
+        <option value="">New note / lecture</option>
+        ${C.lectures.map(l => `<option value="${esc(l.slug)}" ${st.replaces === l.slug ? 'selected' : ''}>Replace: ${esc((l.code ? l.code + ' – ' : '') + l.title.slice(0, 48))}</option>`).join('')}
+      </select>
+    </div>
+    <div class="small muted" style="margin-bottom:4px">1. Choose the layout style</div>
+    <div class="fmt-grid" role="radiogroup" aria-label="Note format">
+      ${fmts.map(([k, title, tag, desc]) => `<button type="button" class="fmt-card ${st.fmt === k ? 'on' : ''}" data-action="c-add-fmt" data-c="${esc(C.id)}" data-fmt="${k}" aria-pressed="${st.fmt === k}"><b>${esc(title)} <span class="fmt-tag">${tag}</span></b><span>${esc(desc)}</span></button>`).join('')}
+    </div>
+    <div class="small muted" style="margin-bottom:6px">2. Drop a PDF (slides/reading) or Markdown file, or write below</div>
+    <label class="note-drop" id="ca-drop" tabindex="0">
+      <input type="file" id="ca-file" accept=".pdf,.md,.markdown,.txt,application/pdf,text/markdown,text/plain">
+      <div class="note-drop-title">Drop a PDF or .md file here, or click to browse</div>
+      <div class="small muted">PDFs attach as slides and can be turned into notes in the chosen format with Claude · .md files load straight into the editor</div>
+      ${fileInfo}
+    </label>
+    ${st.pdfFile ? `<div class="row" style="margin-top:10px;align-items:center">
+      <select id="ca-gm" style="padding:7px 8px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font-size:.86rem"><option value="sonnet" ${st.genModel !== 'haiku' ? 'selected' : ''}>Sonnet (best notes)</option><option value="haiku" ${st.genModel === 'haiku' ? 'selected' : ''}>Haiku (faster, cheaper)</option></select>
+      <input id="ca-hint" value="${esc(st.hint || '')}" placeholder="Optional instructions (e.g. focus on midterm chapters 1–5)" style="flex:1;min-width:180px;padding:7px 10px;border-radius:8px;border:1px solid var(--border);background:var(--surface);font:inherit;font-size:.86rem">
+      <button type="button" class="btn primary" data-action="c-add-gen" data-c="${esc(C.id)}">Generate ${st.fmt === 'compendium' ? 'compendium' : st.fmt === 'mock' ? 'mock exam' : 'lecture'}</button>
+    </div>` : ''}
+    <div id="ca-status" class="small muted" style="margin-top:8px">${st.status ? esc(st.status) : (st.pdfFile && !askKey() ? 'Generating needs a Claude API key (add one under “Ask a question” on any lecture, or in local-config.js). You can still save the PDF with your own Markdown below.' : '')}</div>
+    <div class="field" style="margin-top:10px"><label for="ca-raw">Markdown notes</label><textarea id="ca-raw" spellcheck="false" style="min-height:200px">${esc(st.raw)}</textarea></div>
+    <div id="ca-preview"></div>
+    <div class="row" style="margin-top:10px">
+      <button type="button" class="btn primary" data-action="c-add-save" data-c="${esc(C.id)}">${st.replaces ? 'Replace in course' : 'Save to course'}</button>
+      <button type="button" class="btn ghost" data-action="c-add-reset" data-c="${esc(C.id)}">Reset template</button>
+      <span class="spacer"></span>
+      <a class="small muted" href="#/manage">Advanced / backup →</a>
+    </div>
+  </div>`;
+}
+function bindCourseAdder(C) {
+  const st = courseAddState(C);
+  if (!st.open) return;
+  const rawEl = $('#ca-raw'), prevEl = $('#ca-preview'), drop = $('#ca-drop'), fileEl = $('#ca-file'), repEl = $('#ca-rep'), gmEl = $('#ca-gm'), hintEl = $('#ca-hint');
+  const updatePrev = () => {
+    if (!rawEl || !prevEl) return;
+    const p = parseLecture(rawEl.value);
+    const kindLbl = isCompendium({ code: p.code }) ? 'Compendium' : isMockExam({ code: p.code }) || isAssessment({ code: p.code }) ? 'Mock / Worksheet' : 'Standard lecture';
+    prevEl.innerHTML = `<div class="${p.warnings.length ? 'warn-box' : 'ok-box'} small"><b>${esc(p.title || '(no title)')}</b> · <span class="pill small">${kindLbl}</span> — ${pluralize(p.cards.length, 'flashcard')}, ${pluralize(p.questions.length, 'question')}, ${p.summary ? p.summary.split('\n').length : 0} note lines${p.warnings.length ? '<br>' + p.warnings.map(esc).join('<br>') : ' ✓ ready'}</div>`;
+  };
+  updatePrev();
+  if (rawEl) rawEl.addEventListener('input', () => { st.raw = rawEl.value; st.touched = true; updatePrev(); });
+  if (repEl) repEl.addEventListener('change', () => {
+    const v = repEl.value; st.replaces = v;
+    if (v) { const L = C.lectures.find(x => x.slug === v); if (L) { st.raw = L.raw; st.touched = true; st.fmt = detectNoteFormat(L.raw); } }
+    viewCourse(parseRoute());
+  });
+  if (gmEl) gmEl.addEventListener('change', () => { st.genModel = gmEl.value; });
+  if (hintEl) hintEl.addEventListener('input', () => { st.hint = hintEl.value; });
+  const handleFile = f => {
+    if (!f) return;
+    const name = f.name || '';
+    if (/\.pdf$/i.test(name) || f.type === 'application/pdf') {
+      st.pdfFile = f;
+      st.status = `Attached ${name}. Press Generate to draft ${st.fmt === 'compendium' ? 'a compendium' : st.fmt === 'mock' ? 'a mock exam' : 'a lecture'}, or edit the Markdown below and save.`;
+      viewCourse(parseRoute());
+    } else if (/\.(md|markdown|txt)$/i.test(name) || /^text\//.test(f.type)) {
+      const rd = new FileReader();
+      rd.onload = () => {
+        const txt = String(rd.result || '');
+        const cleanTitle = name.replace(/\.(md|markdown|txt)$/i, '').replace(/[-_]+/g, ' ').trim();
+        let nextRaw = txt;
+        if (!/^# /m.test(nextRaw)) {
+          const code = st.fmt === 'compendium' ? 'COMP' : st.fmt === 'mock' ? 'MOCK' : 'L' + (C.lectures.filter(isLectureItem).length + 1);
+          nextRaw = `# ${cleanTitle || 'Notes'}\ncode: ${code}\n\n## Summary\n\n${nextRaw}`;
+        }
+        st.raw = nextRaw; st.touched = true; st.mdName = name; st.fmt = detectNoteFormat(nextRaw);
+        st.status = `Loaded ${name} — review the preview below and press Save to course.`;
+        viewCourse(parseRoute());
+      };
+      rd.readAsText(f);
+    } else {
+      toast('Drop a .pdf, .md, or .txt file');
+    }
+  };
+  if (fileEl) fileEl.addEventListener('change', () => handleFile(fileEl.files[0]));
+  if (drop) {
+    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); drop.classList.add('over'); }));
+    ['dragleave', 'dragend'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); handleFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
+  }
+}
+async function saveCourseNote(cid) {
+  const C = getCourse(cid); if (!C) return;
+  const st = courseAddState(C);
+  st.raw = ($('#ca-raw') || { value: st.raw }).value;
+  let raw = st.raw;
+  // Ensure the code matches the chosen format if user didn't specify a conflicting code
+  if (!/^code:/m.test(raw)) {
+    const code = st.fmt === 'compendium' ? 'COMP' : st.fmt === 'mock' ? 'MOCK' : 'L' + (C.lectures.filter(isLectureItem).length + 1);
+    raw = raw.replace(/^(# .*)$/m, '$1\ncode: ' + code);
+  }
+  const p = parseLecture(raw);
+  if (!p.title) { toast('Add a "# Title" line first'); return; }
+  if (!p.cards.length && !p.questions.length && !p.summary) { toast('The note is empty'); return; }
+  const uid = 'my-' + slugify(p.title).slice(0, 36) + '-' + Date.now().toString(36).slice(-4);
+  if (st.pdfFile) {
+    const key = 'idb:pdf-' + uid;
+    try { await Promise.race([idb.put(key, st.pdfFile), new Promise((_, rej) => setTimeout(() => rej(new Error('timed out')), 8000))]); delete blobUrls[key]; delete pdfTried[key]; raw = setPdfLine(raw, key); }
+    catch (x) { raw = setPdfLine(raw, key); blobUrls[key] = URL.createObjectURL(st.pdfFile); toast('PDF kept for this session only'); }
+  }
+  U.lectures.push(Object.assign({ uid, courseId: C.id, raw, t: Date.now() }, st.replaces ? { replaces: st.replaces } : {}));
+  saveU(); buildCourses();
+  delete COURSE_ADD[C.id];
+  toast(st.replaces ? 'Note replaced' : 'Note added to ' + C.name.replace(/\s*\(.*\)$/, ''));
+  const C2 = getCourse(C.id), L = C2 && C2.lectures.find(l => l.uid === uid);
+  if (L) go(`#/c/${C2.id}/${L.slug}`); else render();
+}
+async function genCourseNoteFromPdf(cid) {
+  const C = getCourse(cid); if (!C) return;
+  const st = courseAddState(C), stEl = $('#ca-status');
+  st.raw = ($('#ca-raw') || { value: st.raw }).value;
+  st.hint = ($('#ca-hint') || { value: st.hint || '' }).value;
+  if (!st.pdfFile) { toast('Drop or choose a PDF first'); return; }
+  if (!askKey()) { toast('Generating needs a Claude API key (see Ask on any lecture)'); return; }
+  if (st.pdfFile.size > 30 * 1024 * 1024) { toast('That PDF is over 30 MB - split it first'); return; }
+  const btn = $('[data-action="c-add-gen"]'); if (btn) btn.disabled = true;
+  const spec = st.fmt === 'compendium' ? GEN_SPEC_COMP : st.fmt === 'mock' ? GEN_SPEC_MOCK : GEN_SPEC;
+  const kindWord = st.fmt === 'compendium' ? 'compendium study guide' : st.fmt === 'mock' ? 'mock exam worksheet' : 'lecture file';
+  st.status = `Reading ${st.pdfFile.name} and writing your ${kindWord} (1–3 min)…`;
+  if (stEl) stEl.textContent = st.status;
+  try {
+    const b64 = await new Promise((res, rej) => { const rd = new FileReader(); rd.onload = () => res(String(rd.result).split(',')[1]); rd.onerror = () => rej(rd.error); rd.readAsDataURL(st.pdfFile); });
+    const ctx = `Course: ${C.name}.${C.exam ? '\nHow this professor tests:\n' + C.exam.slice(0, 3000) : ''}${st.hint ? '\nExtra instructions from the student: ' + st.hint : ''}${st.replaces ? '\nThis replaces an existing lecture; write a complete new version.' : ''}`;
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': askKey(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
+      body: JSON.stringify({ model: ASK_MODELS[st.genModel || 'sonnet'], max_tokens: 14000,
+        messages: [{ role: 'user', content: [{ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: b64 } }, { type: 'text', text: ctx + `\n\nTurn the attached PDF into a StudyHub ${kindWord}.\n\n` + spec }] }] })
+    });
+    const j = await res.json();
+    if (!res.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + res.status));
+    let out = (j.content || []).map(b => b.text || '').join('\n').trim().replace(/^```(?:markdown|md)?\n/, '').replace(/\n```\s*$/, '');
+    if (!/^# /m.test(out)) throw new Error('The answer was not in Markdown note format — try again');
+    st.raw = out; st.touched = true;
+    const rawEl = $('#ca-raw'); if (rawEl) { rawEl.value = out; rawEl.dispatchEvent(new Event('input')); }
+    const warn = j.stop_reason === 'max_tokens' ? ' (hit length limit)' : '';
+    st.status = 'Done' + warn + '. Review below, then press Save to course.';
+    if (stEl) stEl.textContent = st.status;
+    toast('Generated — review and save');
+  } catch (x) {
+    st.status = 'Could not generate: ' + x.message;
+    if (stEl) stEl.textContent = st.status;
+  }
+  if (btn) btn.disabled = false;
+}
 let editState = null;
 function viewManage(r) {
   const arg = (r && r.arg) || '';
@@ -6373,6 +6560,12 @@ function handleClick(ev) {
       picked.length ? startCards(picked, C.name.replace(/\s*\(.*\)$/, '') + ' · weak & overdue cram', location.hash) : toast('All cards are mastered and not due yet!'); break; }
     case 'retry-missed': { const miss = session.items.filter(x => x.ok !== true).map(x => x.q), opts = isPlanExercise(session) ? { planCreated: session.planCreated, planIndex: session.planIndex } : {}; startQuiz(shuffle(miss), session.title + ' - retry', session.back, opts); break; }
     case 'leave-session': if (window._tmr) { clearInterval(window._tmr); window._tmr = null; } break;
+    case 'c-add-toggle': { const C = getCourse(d.c); if (C) { const st = courseAddState(C); st.open = !st.open; viewCourse(parseRoute()); } break; }
+    case 'c-add-fmt': { const C = getCourse(d.c); if (C) { const st = courseAddState(C); st.fmt = d.fmt || 'standard'; if (!st.touched) st.raw = courseAddTemplate(st.fmt, C); else { const wantCode = st.fmt === 'compendium' ? 'COMP' : st.fmt === 'mock' ? 'MOCK' : 'L' + (C.lectures.filter(isLectureItem).length + 1); if (/^code:.*$/m.test(st.raw)) st.raw = st.raw.replace(/^code:.*$/m, 'code: ' + wantCode); } viewCourse(parseRoute()); } break; }
+    case 'c-add-clear-pdf': { const C = getCourse(d.c); if (C) { const st = courseAddState(C); st.pdfFile = null; st.status = ''; viewCourse(parseRoute()); } break; }
+    case 'c-add-reset': { const C = getCourse(d.c); if (C) { const st = courseAddState(C); st.raw = courseAddTemplate(st.fmt, C); st.touched = false; st.mdName = ''; st.replaces = ''; st.status = ''; viewCourse(parseRoute()); } break; }
+    case 'c-add-save': saveCourseNote(d.c); break;
+    case 'c-add-gen': genCourseNoteFromPdf(d.c); break;
     case 'mg-save': saveLecture(); break;
     case 'mg-gen': genFromPdf(); break;
     case 'mg-template': editState.raw = TEMPLATE; editState.uid = null; editState.replaces = ''; editState._arg = ''; viewManage(); break;
@@ -14933,10 +15126,18 @@ if (window.STUDYHUB_SEED && (STUDYHUB_SEED.at || 0) > ls.get('studyhub.seed.v1',
   ls.set(LS_PROGRESS, P); ls.set(LS_USER, U); ls.set('studyhub.seed.v1', STUDYHUB_SEED.at || 1);
 }
 if (matchMedia('(max-width:600px)').matches) $('#search').placeholder = 'Search…';
-buildCourses();
-if (migrateAliases()) { ls.set(LS_PROGRESS, P); ls.set(LS_USER, U); }
-if (!location.hash) location.hash = '#/';
-render();
+try {
+  buildCourses();
+  if (migrateAliases()) { ls.set(LS_PROGRESS, P); ls.set(LS_USER, U); }
+  if (!location.hash) location.hash = '#/';
+  render();
+} catch (bootErr) {
+  console.error('StudyHub boot error:', bootErr);
+  try {
+    const m = $('#main');
+    if (m) m.innerHTML = `<div class="card" style="max-width:520px;margin:40px auto"><h2 style="margin-top:0">StudyHub didn't finish loading</h2><p class="small muted">${esc(bootErr && bootErr.message || String(bootErr))}</p><div class="row" style="margin-top:12px"><button class="btn primary" onclick="location.reload()">Reload</button><button class="btn" data-action="app-force-pull">Clear cache &amp; reload</button></div></div>`;
+  } catch (e2) {}
+}
 syncNow(true);
 ghStart();
 nbSyncStart();
@@ -14944,6 +15145,142 @@ docsSyncStart();
 setInterval(() => { if (SYNC.on && document.visibilityState === 'visible') syncNow(); }, 30000);
 document.addEventListener('visibilitychange', () => { if (SYNC.on && document.visibilityState === 'visible') syncNow(); });
 </script>
+<div id="gate" role="dialog" aria-labelledby="gate-t">
+  <form id="gate-f" autocomplete="on">
+    <div class="gate-logo">▤</div>
+    <h1 id="gate-t">StudyHub</h1>
+    <input type="text" name="username" value="studyhub" autocomplete="username" hidden>
+    <input id="gate-p" type="password" autocomplete="current-password" placeholder="Password" aria-label="Password" required>
+    <label class="gate-r"><input id="gate-k" type="checkbox" checked> Remember on this device</label>
+    <button id="gate-b" type="submit">Open</button>
+    <p id="gate-e" role="alert"></p>
+  </form>
+</div>
+<style>
+#gate{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:var(--bg,#f5f6fa);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:16px}
+#gate[hidden]{display:none}#gate form{width:min(340px,100%);display:grid;gap:12px;text-align:center}
+.gate-logo{width:56px;height:56px;margin:0 auto;border-radius:14px;background:#2f6fed;color:#fff;display:grid;place-items:center;font-size:26px}
+#gate h1{margin:0 0 6px;font-size:1.5rem;color:var(--text,#1a1f2b)}
+#gate-p{font:inherit;font-size:16px;padding:12px 14px;border-radius:10px;border:1px solid var(--border,#e3e7ef);background:var(--surface,#fff);color:var(--text,#1a1f2b)}
+#gate-b{font:inherit;font-weight:600;padding:12px;border:0;border-radius:10px;background:#2f6fed;color:#fff;cursor:pointer}#gate-b:disabled{opacity:.6}
+.gate-r{font-size:.9rem;color:var(--muted,#667085);display:flex;gap:8px;justify-content:center;align-items:center}
+#gate-e{min-height:1.2em;margin:0;color:#d92d20;font-size:.9rem}
+</style>
+<script>
+/* Password gate: data.enc = "SHUB1" | salt(16) | iv(12) | AES-GCM ciphertext of data.js. The key is PBKDF2(password).
+   With "Remember", the derived key (not the password) stays in this browser; ?lock forgets it. */
+(() => {
+  const ITER = 600000, LS = 'studyhub.pagekey.v1', te = new TextEncoder(), $ = id => document.getElementById(id);
+  const b64 = u => btoa(String.fromCharCode(...u)), unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  if (/[?&]lock\b/.test(location.search)) { try { localStorage.removeItem(LS); } catch (e) {} history.replaceState(null, '', location.pathname + location.hash); }
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(reg => {
+      document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+    }).catch(() => {});
+    // a new version finished downloading while the app is open: show a reload button in the menu (never interrupts a set)
+    if (navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => {
+      window.STUDYHUB_UPDATE_READY = true;
+      if (typeof toast === 'function') toast('New version ready — tap "Update ready" in the menu to reload');
+      if (typeof showUpdateBanner === 'function') showUpdateBanner();
+    });
+  }
+  let blob = null;
+  const getBlob = () => blob || (blob = fetch('data.enc', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error('could not load the data (' + r.status + ')'); return r.arrayBuffer(); }).then(b => new Uint8Array(b)));
+  async function keyFrom(pw, salt) {
+    const base = await crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveBits']);
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt, iterations: ITER, hash: 'SHA-256' }, base, 256));
+  }
+  async function open(raw) {
+    const d = await getBlob(), salt = d.slice(5, 21), iv = d.slice(21, 33), key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+    const text = new TextDecoder().decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, d.slice(33)));
+    // slides: p/<name>.enc = iv(12) | AES-GCM, same key; the app asks for one when a lecture's slides are shown
+    // the same key encrypts the synced progress (two-way sync through the private GitHub repo)
+    window.STUDYHUB_CRYPT = {
+      enc: async b => { const v = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: v }, key, b)), o = new Uint8Array(12 + ct.length); o.set(v); o.set(ct, 12); return o; },
+      dec: async b => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))),
+      decAad: async (b, aad) => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: aad }, key, b.slice(12)))
+    };
+    window.STUDYHUB_OPENPDF = async name => {
+      const r = await fetch(name); if (!r.ok) throw new Error('slides not found (' + r.status + ')');
+      const b = new Uint8Array(await r.arrayBuffer());
+      if (b.length >= 16 && b[0] === 83 && b[1] === 72 && b[2] === 67 && b[3] === 49) {
+        const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+        const csz = dv.getUint32(4), orig = Number(dv.getBigUint64(8)), wire = csz + 28;
+        const out = new Uint8Array(orig);
+        const aad = new Uint8Array(16); aad.set([83, 72, 67, 49]);
+        const adv = new DataView(aad.buffer); adv.setBigUint64(8, BigInt(orig));
+        for (let i = 0, off = 0; off < orig; i++, off += csz) {
+          const plen = Math.min(csz, orig - off), w0 = 16 + i * wire;
+          adv.setUint32(4, i);
+          const pt = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(w0, w0 + 12), additionalData: aad }, key, b.slice(w0 + 12, w0 + plen + 28)));
+          out.set(pt, off);
+        }
+        return out;
+      }
+      return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12)));
+    };
+    return text;
+  }
+  function run(text) {
+    const add = (code) => { const s = document.createElement('script'); s.textContent = code; document.body.appendChild(s); };
+    const load = (src, next, tries) => {
+      const s = document.createElement('script');
+      s.src = tries ? src + '?_v=' + Date.now() : src;
+      s.onload = next;
+      s.onerror = () => { if (!tries) load(src, next, 1); else next(); };
+      document.body.appendChild(s);
+    };
+    const showBootError = (msg) => {
+      const g = $('gate'), e = $('gate-e'), b = $('gate-b');
+      if (g) g.hidden = false;
+      if (b) { b.disabled = false; b.textContent = 'Open'; }
+      if (e) e.innerHTML = msg + ' <button type="button" id="gate-reload" style="margin-left:6px;padding:4px 10px;border-radius:6px;border:1px solid currentColor;background:transparent;color:inherit;cursor:pointer;font:inherit">Reload</button>';
+      const r = $('gate-reload');
+      if (r) r.addEventListener('click', async () => {
+        try { if ('caches' in window) { const ks = await caches.keys(); await Promise.all(ks.map(k => caches.delete(k).catch(() => {}))); } } catch (err) {}
+        location.replace(location.pathname + '?_v=' + Date.now() + location.hash);
+      });
+    };
+    const startMain = () => {
+      const mainEl = document.getElementById('studyhub-main');
+      if (!mainEl || !mainEl.textContent.trim()) { showBootError('App bundle incomplete.'); return; }
+      window.__STUDYHUB_BOOTED = false;
+      add(mainEl.textContent);
+      if (window.__STUDYHUB_BOOTED) {
+        $('gate').hidden = true;
+      } else {
+        showBootError('StudyHub failed to finish loading.');
+      }
+    };
+    add(text);
+    const whenReady = fn => document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', fn, { once: true }) : fn();
+    load('zh.js', () => load('de.js', () => whenReady(startMain), 0), 0);
+  }
+  async function tryStored() {
+    let k = null; try { k = localStorage.getItem(LS); } catch (e) {}
+    if (!k) return false;
+    try {
+      const text = await open(unb64(k));
+      run(text);
+      return true;
+    } catch (e) {
+      if (e && e.name === 'OperationError') { try { localStorage.removeItem(LS); } catch (e2) {} }
+      return false;
+    }
+  }
+  $('gate-f').addEventListener('submit', async ev => {
+    ev.preventDefault(); const b = $('gate-b'); b.disabled = true; $('gate-e').textContent = ''; b.textContent = 'Opening…';
+    try {
+      const d = await getBlob(), raw = await keyFrom($('gate-p').value, d.slice(5, 21));
+      let text; try { text = await open(raw); } catch (e) { throw new Error('Wrong password'); }
+      if ($('gate-k').checked) try { localStorage.setItem(LS, b64(raw)); } catch (e) {}
+      run(text);
+    } catch (e) { $('gate-e').textContent = e.message; b.disabled = false; b.textContent = 'Open'; $('gate-p').select(); }
+  });
+  tryStored().then(ok => { if (!ok) { $('gate').hidden = false; $('gate-p').focus(); } });
+})();
+</script>
+
 <script type="text/plain" id="pyrunner">import ast, copy, io, json as _json, contextlib, math as _math, re as _re, traceback
 
 _NOVAL = object()
