@@ -11939,29 +11939,42 @@ async function libDeleteItem(id) {
       ? `Delete "${it.name}"? It is moved to Reading/.trash, so you can still recover it in Finder.`
       : `Delete "${it.name}" from your Reading library?`;
   if (!confirm(msg)) return;
+  // Optimistic instant removal from screen; backend sync runs in the background
+  const now = Date.now();
+  const prevRead = P.reading ? P.reading[id] : undefined;
+  const prevGhItems = (LIB.ghItems || []).slice();
+  const prevItems = (LIB.items || []).slice();
+  const prevOv = LIB.ghOverrides ? LIB.ghOverrides[id] : undefined;
+  P.reading = P.reading || {};
+  P.reading[id] = { del: true, t: now };
+  saveP();
+  LIB.ghItems = (LIB.ghItems || []).filter(x => x.id !== id);
+  LIB.items = (LIB.items || []).filter(x => x.id !== id);
+  if (!it.gh && !LIB.serverOk) {
+    LIB.ghOverrides = LIB.ghOverrides || {};
+    LIB.ghOverrides[id] = { del: true, t: now };
+  }
+  renderLibList();
+  toast(LIB.serverOk && !it.gh ? 'Deleted — moved to Reading/.trash' : 'Deleted "' + it.name + '"');
   try {
-    P.reading = P.reading || {};
     if (it.gh) {
-      await libGhCommit(st => { delete st.index.items[id]; });
       if (it.blob) idb.del('ghpdf:' + it.blob).catch(() => {});
-      P.reading[id] = { del: true, t: Date.now() }; saveP();
-      toast('Deleted "' + it.name + '"');
-      renderLibList();
+      await libGhCommit(st => { delete st.index.items[id]; });
     } else if (LIB.serverOk) {
       await libApi('delete', 'POST', { id });
-      P.reading[id] = { del: true, t: Date.now() }; saveP();
-      toast('Moved to Reading/.trash');
-      await libRefresh();
-      renderLibList();
-    } else {
-      P.reading[id] = { del: true, t: Date.now() }; saveP();
-      if (libGhEnabled()) {
-        await libGhCommit(st => { st.index.overrides = st.index.overrides || {}; st.index.overrides[id] = { del: true, t: Date.now() }; });
-      }
-      toast('Deleted "' + it.name + '"');
-      renderLibList();
+      libRefresh().then(() => { if (parseRoute().name === 'read' && !parseRoute().item) renderLibList(); }).catch(() => {});
+    } else if (libGhEnabled()) {
+      await libGhCommit(st => { st.index.overrides = st.index.overrides || {}; st.index.overrides[id] = { del: true, t: now }; });
     }
-  } catch (e) { toast('Could not delete: ' + e.message); }
+  } catch (e) {
+    if (prevRead === undefined) delete P.reading[id]; else P.reading[id] = prevRead;
+    saveP();
+    LIB.ghItems = prevGhItems;
+    LIB.items = prevItems;
+    if (LIB.ghOverrides) { if (prevOv === undefined) delete LIB.ghOverrides[id]; else LIB.ghOverrides[id] = prevOv; }
+    if (parseRoute().name === 'read' && !parseRoute().item) renderLibList();
+    toast('Could not finish deleting "' + it.name + '": ' + e.message);
+  }
 }
 async function libDeleteFolder(folder) {
   const f = (folder || '').trim();
@@ -11971,6 +11984,14 @@ async function libDeleteFolder(folder) {
     ? `Delete folder "${f}"? Its ${pluralize(inside.length, 'book')} will be moved to Unfiled.`
     : `Delete empty folder "${f}"?`;
   if (!confirm(msg)) return;
+  // Optimistic instant UI update
+  (LIB.items || []).forEach(x => { if (x.folder === f || (x.folder || '').startsWith(f + '/')) x.folder = ''; });
+  (LIB.ghItems || []).forEach(x => { if (x.folder === f || (x.folder || '').startsWith(f + '/')) x.folder = ''; });
+  LIB.folders = (LIB.folders || []).filter(x => x !== f && !x.startsWith(f + '/'));
+  LIB.ghFolders = (LIB.ghFolders || []).filter(x => x !== f && !x.startsWith(f + '/'));
+  LIB.shelf = 'all';
+  renderLibList();
+  toast('Deleted folder "' + f + '"');
   try {
     for (const it of inside) await libUpdateItem(it.id, { folder: '' });
     if (libGhEnabled()) {
@@ -11978,21 +11999,18 @@ async function libDeleteFolder(folder) {
         st.index.folders = (st.index.folders || []).filter(x => x !== f && !x.startsWith(f + '/'));
       });
     }
-    LIB.folders = (LIB.folders || []).filter(x => x !== f && !x.startsWith(f + '/'));
-    LIB.ghFolders = (LIB.ghFolders || []).filter(x => x !== f && !x.startsWith(f + '/'));
-    LIB.shelf = 'all';
-    renderLibList();
-    toast('Deleted folder "' + f + '"');
-  } catch (e) { toast('Could not delete folder: ' + e.message); }
+  } catch (e) { toast('Could not finish deleting folder: ' + e.message); }
 }
 
 async function libDeleteLocal(id) {
   const arr = libLocalList(), it = arr.find(x => x.id === id);
   if (!it || !confirm(`Remove "${it.name}" from this browser?`)) return;
-  try { await idb.del('idb:' + id); } catch (e) {}
   saveLibLocal(arr.filter(x => x.id !== id));
-  if (P.reading && P.reading[id]) { P.reading[id] = { del: true, t: Date.now() }; saveP(); }
+  P.reading = P.reading || {};
+  P.reading[id] = { del: true, t: Date.now() }; saveP();
   renderLibList();
+  toast('Removed "' + it.name + '"');
+  idb.del('idb:' + id).catch(() => {});
 }
 
 async function viewReadOpen(id) {
