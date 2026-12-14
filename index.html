@@ -622,7 +622,10 @@ textarea.answer-input{min-height:96px;font-family:var(--mono);font-size:.95rem;r
 .warn-box{background:rgba(217,119,6,.12);border:1px solid var(--warn);border-radius:10px;padding:10px 14px;margin:10px 0}
 .ok-box{background:var(--good-soft);border:1px solid var(--good);border-radius:10px;padding:10px 14px;margin:10px 0}
 .empty{text-align:center;color:var(--muted);padding:40px 10px}
-.toast{pointer-events:none;position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 18px;border-radius:10px;box-shadow:var(--shadow);z-index:100;font-weight:600}
+.toast{pointer-events:none;position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--text);color:var(--bg);padding:10px 18px;border-radius:10px;box-shadow:var(--shadow);z-index:100;font-weight:600;display:inline-flex;align-items:center;gap:12px;max-width:min(92vw,520px)}
+.toast.has-act{pointer-events:auto;padding-right:10px}
+.toast-undo{border:1px solid color-mix(in srgb,var(--bg) 35%,transparent);background:color-mix(in srgb,var(--bg) 14%,transparent);color:var(--bg);font:inherit;font-size:.84rem;font-weight:700;padding:4px 10px;border-radius:7px;cursor:pointer;white-space:nowrap}
+.toast-undo:hover{background:color-mix(in srgb,var(--bg) 26%,transparent)}
 mark{background:rgba(250,204,21,.4);color:var(--text);border-radius:3px;padding:0 2px}
 .result{display:block;padding:12px 14px;border-bottom:1px solid var(--border);color:inherit}
 .result:hover{background:var(--surface2);text-decoration:none}
@@ -2739,9 +2742,56 @@ const weakQs = lecs => lecs.flatMap(L => L.questions).filter(q => qstat(q.id).la
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const main = $('#main');
-function toast(msg) {
-  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg; t.setAttribute('role', 'status');
-  $('#toast-host').appendChild(t); setTimeout(() => t.remove(), 2600);
+const PENDING_UNDO = new Set();
+function flushPendingUndos() {
+  for (const job of [...PENDING_UNDO]) job.flush();
+}
+function toast(msg, opts) {
+  const host = $('#toast-host');
+  if (!host) return;
+  const t = document.createElement('div');
+  t.className = 'toast' + (opts && opts.undo ? ' has-act' : '');
+  t.setAttribute('role', 'status');
+  const sp = document.createElement('span'); sp.textContent = msg; t.appendChild(sp);
+  let timer = 0;
+  const close = () => { clearTimeout(timer); t.remove(); };
+  if (opts && typeof opts.undo === 'function') {
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = 'toast-undo'; btn.textContent = opts.label || 'Undo';
+    btn.addEventListener('click', () => { close(); opts.undo(); });
+    t.appendChild(btn);
+  }
+  host.appendChild(t);
+  timer = setTimeout(close, (opts && opts.ms) || (opts && opts.undo ? 5500 : 2600));
+  return close;
+}
+function deferUndo(msg, commitFn, undoFn, ms = 5500) {
+  let done = false;
+  const job = {
+    flush() {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      PENDING_UNDO.delete(job);
+      Promise.resolve().then(commitFn).catch(e => {
+        if (typeof undoFn === 'function') undoFn();
+        toast('Action failed: ' + (e && e.message || e));
+      });
+    }
+  };
+  PENDING_UNDO.add(job);
+  const timer = setTimeout(() => job.flush(), ms);
+  toast(msg, {
+    ms,
+    undo: () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      PENDING_UNDO.delete(job);
+      if (typeof undoFn === 'function') undoFn();
+      toast('Undone');
+    }
+  });
 }
 function download(name, text, mime = 'text/plain') {
   const blob = new Blob([text], { type: mime + ';charset=utf-8' });
@@ -2893,6 +2943,21 @@ async function forceAppPull() {
   location.replace(location.pathname + '?_v=' + Date.now() + location.hash);
 }
 function go(h) { if (location.hash !== h) { skipHash = h; location.hash = h; } render(); }
+function openLangView(lang, r, fn) {
+  const loaded = lang === 'zh' ? !!window.STUDYHUB_ZH : !!window.STUDYHUB_DE;
+  if (loaded) { fn(r); return; }
+  if (typeof window.STUDYHUB_LOAD_LANG === 'function') {
+    const label = lang === 'zh' ? 'Chinese' : 'German';
+    main.innerHTML = `<div class="card"><div class="empty small">Loading ${label} deck…</div></div>`;
+    window.STUDYHUB_LOAD_LANG(lang).then(() => {
+      if (parseRoute().name === lang) fn(parseRoute());
+    }).catch(e => {
+      main.innerHTML = `<div class="card"><h3>Could not load ${label} deck</h3><p class="small muted">${esc(e && e.message || String(e))}</p><button class="btn primary sm" onclick="render()">Try again</button></div>`;
+    });
+    return;
+  }
+  fn(r);
+}
 function render() {
   const r = parseRoute();
   r.fresh = location.hash !== lastHash; lastHash = location.hash;   // a new address, not a redraw of the same page
@@ -2909,7 +2974,7 @@ function render() {
   document.body.classList.remove('nav-open');
   window.scrollTo({ top: 0, behavior: 'instant' });
   docLeave();
-  const views = { docs: viewDocs, read: viewRead, notes: viewNotes, grades: viewGrades, home: viewHome, session: viewStudySession, course: viewCourse, lecture: viewLecture, weak: viewWeak, exam: viewExamSetup, manage: viewManage, play: viewPlay, search: viewSearch, zh: r => typeof viewZh === 'function' ? viewZh(r) : (main.innerHTML = '<div class="card"><h3>Chinese module did not load</h3><p class="muted small">Reload to try again.</p><button class="btn primary sm" onclick="location.reload()">Reload</button></div>'), de: r => viewDe(r) };
+  const views = { docs: viewDocs, read: viewRead, notes: viewNotes, grades: viewGrades, home: viewHome, session: viewStudySession, course: viewCourse, lecture: viewLecture, weak: viewWeak, exam: viewExamSetup, manage: viewManage, play: viewPlay, search: viewSearch, zh: r => typeof viewZh === 'function' ? openLangView('zh', r, viewZh) : (main.innerHTML = '<div class="card"><h3>Chinese module did not load</h3><p class="muted small">Reload to try again.</p><button class="btn primary sm" onclick="location.reload()">Reload</button></div>'), de: r => openLangView('de', r, viewDe) };
   document.title = 'StudyHub' + (r.lec ? ' · ' + r.lec.title : r.course ? ' · ' + r.course.name : r.name === 'read' ? ' · ' + (r.item ? r.item.split('/').pop() : 'Reading') : r.name === 'notes' ? ' · Notebooks' : '');
   prunePlanCards();
   views[r.name](r);
@@ -6653,7 +6718,7 @@ function handleClick(ev) {
     case 'lib-folder-pick': libOpenFolderMenu(d.id, el); break;
     case 'lib-folder-set': libPickFolderChoice(d.id, d.f); break;
     case 'lib-del': libDeleteItem(d.id); break;
-    case 'lib-folder-del': libDeleteFolder(d.f); break;
+    case 'lib-folder-del': ev.stopPropagation(); libDeleteFolder(d.f); break;
     case 'lib-local-del': libDeleteLocal(d.id); break;
     case 'lib-toc': libToggleMore(false); libToggleToc(); break;
     case 'lib-toc-go': libJumpPage(+d.p); if (window.innerWidth <= 900) libToggleToc(false); break;
@@ -7522,7 +7587,7 @@ function docLeave() {          // called on every navigation: save pending text,
   if (DOC.dirty && !DOC.conflict) docSave();
   const ed = DOC.ed; DOC.ed = null; setTimeout(() => { try { ed.remove(); } catch (e) { /* already gone */ } }, 0);
 }
-window.addEventListener('beforeunload', ev => { if (typeof libFlushPos === 'function') libFlushPos(); if (typeof nbFlushSave === 'function') nbFlushSave(); if (SLIDES.dirty && slDoc()) { slSave(); ev.preventDefault(); ev.returnValue = ''; } if (TEX.cm && TEX.dirty) { texSave(); ev.preventDefault(); ev.returnValue = ''; } if (DOC.ed && DOC.dirty) { docSave(); ev.preventDefault(); ev.returnValue = ''; } });
+window.addEventListener('beforeunload', ev => { flushPendingUndos(); if (typeof libFlushPos === 'function') libFlushPos(); if (typeof nbFlushSave === 'function') nbFlushSave(); if (SLIDES.dirty && slDoc()) { slSave(); ev.preventDefault(); ev.returnValue = ''; } if (TEX.cm && TEX.dirty) { texSave(); ev.preventDefault(); ev.returnValue = ''; } if (DOC.ed && DOC.dirty) { docSave(); ev.preventDefault(); ev.returnValue = ''; } });
 function renderDocGhList(C) {
   const el = $('#doc-list'); if (!el || !C) return;
   docGhLoadCache();
@@ -7553,13 +7618,20 @@ function viewDocs(r) {
   }
   if (r.doc) return docOpen(C.id, r.doc);
   const head = courseHeaderHtml(r, C, 'docs');
+  const dropHtml = `<label class="note-drop" id="doc-drop" style="display:block;margin-bottom:14px;padding:16px" tabindex="0">
+    <input type="file" id="doc-upload-in" accept=".pdf,.tex,.md,.html,.txt,application/pdf,text/plain,text/markdown,text/html" multiple>
+    <div class="note-drop-title">Drop files here to add to ${esc(C.name.replace(/\s*\(.*\)$/, ''))} Documents, or click to browse</div>
+    <div class="small muted">${docsGhMode() ? 'Supports .tex, .md, .html, and .txt (synced encrypted across devices)' : 'Supports .pdf (papers/handouts), .tex (LaTeX), .md, and .html (saved straight into Documents/)'}</div>
+  </label>`;
   if (docsGhMode()) {
     main.innerHTML = `${head}
       <div class="row" style="align-items:center;margin-bottom:10px;gap:8px"><span class="small muted" style="flex:1">Reports and LaTeX files synced encrypted across your Mac, iPad, and iPhone. <span id="doc-sync-msg">${esc(docGhSyncLabel())}</span></span>
         <button class="btn sm primary" data-action="doc-new" data-c="${esc(C.id)}">+ New document</button>
         <button class="btn sm" data-action="doc-sync">Sync now</button></div>
+      ${dropHtml}
       <div class="card list-card" id="doc-list"><div class="empty small">Loading…</div></div>
       <div id="tex-list"></div>`;
+    bindDocDrop(C);
     renderDocGhList(C);
     docsSyncNow(false);
     return;
@@ -7567,10 +7639,12 @@ function viewDocs(r) {
   main.innerHTML = `${head}
     <div class="row" style="align-items:center;margin-bottom:10px;gap:8px"><span class="small muted" style="flex:1">Reports and notes in <code>${esc(dir)}/Documents</code>. <span id="doc-sync-msg">${esc(docGhSyncLabel())}</span></span>
       <button class="btn sm primary" data-action="doc-new" data-c="${esc(C.id)}">+ New document</button>${docsGhEnabled() ? `<button class="btn sm" data-action="doc-sync">Sync now</button>` : ''}</div>
+    ${dropHtml}
     <div class="card list-card" id="doc-list"><div class="empty small">Loading…</div></div>
     <div id="pdf-list"></div>
     <div id="slides-list"></div>
     <div id="tex-list"></div>`;
+  bindDocDrop(C);
   docsApi('../tex-api/list?dir=' + encodeURIComponent(dir)).then(j => {
     const el = $('#tex-list'); if (!el || !j.files.length) return;
     texEnsureCm().catch(() => {});
@@ -7598,6 +7672,71 @@ function viewDocs(r) {
       + (other.length ? `<h3 style="margin:22px 0 4px">Links</h3><div class="card list-card">${other.map(l => `<div class="lec-row"><span class="code">URL</span><a style="flex:1" href="${esc(l.url)}" target="_blank" rel="noopener"><b>${esc(l.name)}</b> <span class="small muted">${esc(l.url.replace(/^https?:\/\//, '').slice(0, 60))}</span></a></div>`).join('')}</div>` : '');
   }).catch(e => { const el = $('#doc-list'); if (el) el.innerHTML = `<div class="empty small">Could not list the documents: ${esc(e.message)}. Restart Start StudyHub if it was running before this update.</div>`; });
 }
+async function docUploadFiles(C, files) {
+  const list = [...(files || [])];
+  if (!list.length || !C) return;
+  const dir = courseDir(C);
+  let ok = 0;
+  for (const f of list) {
+    const rawName = f.name || 'Untitled';
+    const m = /\.([^.]+)$/.exec(rawName);
+    const ext = m ? '.' + m[1].toLowerCase() : '';
+    const base = rawName.replace(/\.[^.]+$/, '').replace(/[\\/]+/g, ' ').trim() || 'Untitled';
+    try {
+      if (docsGhMode()) {
+        if (ext === '.tex') {
+          const text = await f.text(), relPath = 'Documents/' + base + '.tex', k = texKey(C.id, relPath), slug = await docSlug(k), now = Date.now();
+          await docGhCommit(async st => {
+            const b64 = await nbPack({ cid: C.id, path: relPath, text, mtime: now });
+            const blob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: b64, encoding: 'base64' }) });
+            st.tex[k] = { cid: C.id, path: relPath, mtime: now, slug, blob: blob.sha };
+          });
+          await idb.put('tex:' + k, { cid: C.id, path: relPath, text, mtime: now });
+          ok++;
+        } else if (['.md', '.txt', '.html'].includes(ext)) {
+          const text = await f.text();
+          const html = ext === '.html' ? text : (ext === '.md' ? mdBlock(text) : '<p>' + esc(text).replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br>') + '</p>');
+          const k = docKey(C.id, base), slug = await docSlug(k), now = Date.now();
+          await docGhCommit(async st => {
+            const b64 = await nbPack({ cid: C.id, name: base, html, mtime: now });
+            const blob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: b64, encoding: 'base64' }) });
+            st.docs[k] = { cid: C.id, name: base, mtime: now, slug, blob: blob.sha };
+          });
+          await idb.put('doc:' + k, { cid: C.id, name: base, html, mtime: now });
+          ok++;
+        } else {
+          toast(`Skipped ${rawName} (on GitHub Pages, drop .tex, .md, .html, or .txt)`);
+        }
+      } else {
+        if (ext === '.pdf' || ext === '.tex' || ext === '.html') {
+          const b64 = await new Promise((res, rej) => { const rd = new FileReader(); rd.onload = () => res(String(rd.result).split(',')[1] || ''); rd.onerror = () => rej(rd.error); rd.readAsDataURL(f); });
+          await docsApi('upload-file', 'POST', { dir, name: base, ext, data: b64 });
+          ok++;
+        } else if (ext === '.md' || ext === '.txt') {
+          const text = await f.text();
+          const html = ext === '.md' ? mdBlock(text) : '<p>' + esc(text).replace(/\n\n+/g, '</p><p>').replace(/\n/g, '<br>') + '</p>';
+          await docsApi('file', 'PUT', { dir, name: base, html, create: false });
+          ok++;
+        } else {
+          toast(`Unsupported file type: ${rawName}`);
+        }
+      }
+    } catch (e) { toast(`Could not upload ${rawName}: ` + e.message); }
+  }
+  if (ok) {
+    toast(`Uploaded ${pluralize(ok, 'file')} to ${C.name.replace(/\s*\(.*\)$/, '')}`);
+    if (docsGhMode()) renderDocGhList(C); else render();
+  }
+}
+function bindDocDrop(C) {
+  const drop = $('#doc-drop'), inp = $('#doc-upload-in');
+  if (inp) inp.addEventListener('change', () => { const fs = inp.files; if (fs && fs.length) docUploadFiles(C, fs); inp.value = ''; });
+  if (drop) {
+    ['dragenter', 'dragover'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); e.stopPropagation(); drop.classList.add('over'); }));
+    ['dragleave', 'dragend'].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); drop.classList.remove('over'); if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) docUploadFiles(C, e.dataTransfer.files); });
+  }
+}
 async function docNew(cid) {
   const name = (prompt('Name of the new document (e.g. "Project report"):') || '').trim();
   if (!name) return;
@@ -7621,72 +7760,94 @@ async function docNew(cid) {
   } catch (e) { toast(e.status === 409 ? 'A document with that name already exists' : 'Could not create it: ' + e.message); }
 }
 async function docDel(cid, name) {
-  const msg = docsGhMode()
-    ? `Delete "${name}" from your synced documents across all devices?`
-    : `Delete "${name}"? It is moved to the Documents/.trash folder, so you can still get it back in Finder.`;
-  if (!confirm(msg)) return;
-  try {
-    const k = docKey(cid, name), now = Date.now();
+  const k = docKey(cid, name), now = Date.now(), C = getCourse(cid);
+  const prevGh = DOCGH.docs ? DOCGH.docs[k] : undefined;
+  const row = document.querySelector(`[data-action="doc-del"][data-c="${CSS.escape(cid)}"][data-n="${CSS.escape(name)}"]`)?.closest('.lec-row');
+  if (docsGhMode()) {
+    DOCGH.docs = DOCGH.docs || {};
+    DOCGH.docs[k] = { cid, name, mtime: now, del: true };
+    renderDocGhList(C);
+  } else if (row) {
+    row.style.display = 'none';
+  }
+  deferUndo(`Deleted "${name}"`, async () => {
     if (docsGhMode()) {
       const slug = await docSlug(k);
       await docGhCommit(st => { st.docs[k] = { cid, name, mtime: now, slug, del: true }; });
       idb.del('doc:' + k).catch(() => {});
-      renderDocGhList(getCourse(cid));
     } else {
-      await docsApi('delete', 'POST', { dir: courseDir(getCourse(cid)), name });
+      await docsApi('delete', 'POST', { dir: courseDir(C), name });
       const dm = docDelMap(); dm[k] = now; saveDocDelMap(dm);
       docsSyncSoon(600);
-      render();
+      if (row) row.remove();
     }
-  } catch (e) { toast('Could not delete: ' + e.message); }
+  }, () => {
+    if (docsGhMode()) {
+      if (prevGh === undefined) delete DOCGH.docs[k]; else DOCGH.docs[k] = prevGh;
+      if (parseRoute().name === 'docs') renderDocGhList(C);
+    } else if (row) {
+      row.style.display = '';
+    }
+  });
 }
 async function docPdfDel(cid, name) {
-  if (!confirm(`Delete "${name}.pdf"? It is moved to Documents/.trash so you can recover it in Finder.`)) return;
-  try {
-    await docsApi('delete-pdf', 'POST', { dir: courseDir(getCourse(cid)), name });
-    toast('Moved to Documents/.trash');
-    render();
-  } catch (e) { toast('Could not delete PDF: ' + e.message); }
+  const C = getCourse(cid);
+  const row = document.querySelector(`[data-action="doc-pdf-del"][data-c="${CSS.escape(cid)}"][data-n="${CSS.escape(name)}"]`)?.closest('.lec-row');
+  if (row) row.style.display = 'none';
+  deferUndo(`Deleted "${name}.pdf"`, async () => {
+    await docsApi('delete-pdf', 'POST', { dir: courseDir(C), name });
+    if (row) row.remove();
+  }, () => {
+    if (row) row.style.display = '';
+  });
 }
 async function texDel(cid, relPath) {
-  const fn = relPath.split('/').pop();
-  const msg = docsGhMode()
-    ? `Delete "${fn}" from your synced LaTeX files across all devices?`
-    : `Delete "${fn}"? It is moved to .trash so you can recover it in Finder.`;
-  if (!confirm(msg)) return;
-  try {
-    const k = texKey(cid, relPath), now = Date.now();
+  const fn = relPath.split('/').pop(), k = texKey(cid, relPath), now = Date.now(), C = getCourse(cid);
+  const prevGh = DOCGH.tex ? DOCGH.tex[k] : undefined;
+  const row = document.querySelector(`[data-action="tex-del"][data-c="${CSS.escape(cid)}"][data-p="${CSS.escape(relPath)}"]`)?.closest('.lec-row');
+  if (docsGhMode()) {
+    DOCGH.tex = DOCGH.tex || {};
+    DOCGH.tex[k] = { cid, path: relPath, mtime: now, del: true };
+    renderDocGhList(C);
+  } else if (row) {
+    row.style.display = 'none';
+  }
+  deferUndo(`Deleted "${fn}"`, async () => {
     if (docsGhMode()) {
       const slug = await docSlug(k);
       await docGhCommit(st => { st.tex[k] = { cid, path: relPath, mtime: now, slug, del: true }; });
       idb.del('tex:' + k).catch(() => {});
-      renderDocGhList(getCourse(cid));
-      toast('Deleted "' + fn + '"');
     } else {
-      await docsApi('../tex-api/delete', 'POST', { dir: courseDir(getCourse(cid)), path: relPath });
-      toast('Moved to .trash');
-      render();
+      await docsApi('../tex-api/delete', 'POST', { dir: courseDir(C), path: relPath });
+      if (row) row.remove();
     }
-  } catch (e) { toast('Could not delete LaTeX file: ' + e.message); }
+  }, () => {
+    if (docsGhMode()) {
+      if (prevGh === undefined) delete DOCGH.tex[k]; else DOCGH.tex[k] = prevGh;
+      if (parseRoute().name === 'docs') renderDocGhList(C);
+    } else if (row) {
+      row.style.display = '';
+    }
+  });
 }
 function deleteLectureFromCourse(cid, slug) {
   const C = getCourse(cid), L = C && C.lectures.find(x => x.slug === slug);
   if (!L) return;
-  const msg = L.user
-    ? (L.replaces ? `Remove your replacement for "${L.title}" and restore the original notes?` : `Delete "${L.title}" from ${C.name}?`)
-    : `Delete "${L.title}" from ${C.name}? (You can restore built-in lectures later under Backup & data.)`;
-  if (!confirm(msg)) return;
+  const snapLec = L.user ? Object.assign({}, U.lectures.find(x => x.uid === L.uid)) : null;
+  const delKey = L.user ? L.uid : ('builtin:' + cid + '/' + slug);
   U.deleted = U.deleted || {};
-  if (L.user) {
-    const m = /^pdf:\s*(idb:\S+)/m.exec(L.raw); if (m) idb.del(m[1]).catch(() => {});
-    U.lectures = U.lectures.filter(x => x.uid !== L.uid);
-    U.deleted[L.uid] = Date.now();
-  } else {
-    U.deleted['builtin:' + cid + '/' + slug] = Date.now();
-  }
+  const prevDel = U.deleted[delKey];
+  if (L.user) U.lectures = U.lectures.filter(x => x.uid !== L.uid);
+  U.deleted[delKey] = Date.now();
   saveU(); buildCourses();
-  toast(L.replaces ? 'Original notes restored' : 'Deleted "' + L.title + '"');
   go('#/c/' + encodeURIComponent(cid));
+  deferUndo(L.replaces ? `Restored original "${L.title}"` : `Deleted "${L.title}"`, () => {
+    if (snapLec) { const m = /^pdf:\s*(idb:\S+)/m.exec(snapLec.raw); if (m) idb.del(m[1]).catch(() => {}); }
+  }, () => {
+    if (snapLec) U.lectures.push(snapLec);
+    if (prevDel === undefined) delete U.deleted[delKey]; else U.deleted[delKey] = prevDel;
+    saveU(); buildCourses(); render();
+  });
 }
 async function docOpen(cid, name, reload) {
   const C = getCourse(cid), ghOnly = docsGhMode();
@@ -10525,8 +10686,16 @@ function libAllItems() {
   return [...base, ...gh, ...local];
 }
 function libAllFolders() {
-  const s = new Set([...(LIB.folders || []), ...(LIB.ghFolders || [])]);
-  libAllItems().forEach(it => { if (it.folder) s.add(it.folder); });
+  const s = new Set();
+  const addAnc = f => {
+    const clean = libCleanFolderName(f);
+    if (!clean) return;
+    const parts = clean.split('/');
+    for (let i = 1; i <= parts.length; i++) s.add(parts.slice(0, i).join('/'));
+  };
+  (LIB.folders || []).forEach(addAnc);
+  (LIB.ghFolders || []).forEach(addAnc);
+  libAllItems().forEach(it => addAnc(it.folder));
   return [...s].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 }
 function libItemSrc(it) {
@@ -10836,33 +11005,37 @@ function libBindListInteractions() {
     LIB.dragId = '';
     $$('#lib-list .lib-row.dragging').forEach(x => x.classList.remove('dragging'));
     shelves.classList.remove('lib-dragging');
-    $$('#lib-shelves .lib-shelf.drop-over').forEach(x => x.classList.remove('drop-over'));
+    $$('[data-drop-folder].drop-over, [data-drop-folder].over').forEach(x => x.classList.remove('drop-over', 'over'));
   });
-  shelves.addEventListener('dragover', ev => {
-    if (!LIB.dragId) return;
-    const pill = ev.target.closest && ev.target.closest('.lib-shelf[data-drop-folder]');
-    if (!pill) return;
-    ev.preventDefault();
-    try { ev.dataTransfer.dropEffect = 'move'; } catch (e) {}
-    $$('#lib-shelves .lib-shelf.drop-over').forEach(x => { if (x !== pill) x.classList.remove('drop-over'); });
-    pill.classList.add('drop-over');
-  });
-  shelves.addEventListener('dragleave', ev => {
-    const pill = ev.target.closest && ev.target.closest('.lib-shelf[data-drop-folder]');
-    if (pill && !pill.contains(ev.relatedTarget)) pill.classList.remove('drop-over');
-  });
-  shelves.addEventListener('drop', ev => {
-    if (!LIB.dragId) return;
-    const pill = ev.target.closest && ev.target.closest('.lib-shelf[data-drop-folder]');
-    if (!pill) return;
-    ev.preventDefault();
-    const id = LIB.dragId, folder = pill.dataset.dropFolder || '';
-    LIB.dragId = '';
-    $$('#lib-list .lib-row.dragging').forEach(x => x.classList.remove('dragging'));
-    shelves.classList.remove('lib-dragging');
-    $$('#lib-shelves .lib-shelf.drop-over').forEach(x => x.classList.remove('drop-over'));
-    libUpdateItem(id, { folder });
-  });
+  const bindDropHost = host => {
+    host.addEventListener('dragover', ev => {
+      if (!LIB.dragId) return;
+      const target = ev.target.closest && ev.target.closest('[data-drop-folder]');
+      if (!target) return;
+      ev.preventDefault();
+      try { ev.dataTransfer.dropEffect = 'move'; } catch (e) {}
+      $$('[data-drop-folder].drop-over, [data-drop-folder].over').forEach(x => { if (x !== target) x.classList.remove('drop-over', 'over'); });
+      target.classList.add('drop-over', 'over');
+    });
+    host.addEventListener('dragleave', ev => {
+      const target = ev.target.closest && ev.target.closest('[data-drop-folder]');
+      if (target && !target.contains(ev.relatedTarget)) target.classList.remove('drop-over', 'over');
+    });
+    host.addEventListener('drop', ev => {
+      if (!LIB.dragId) return;
+      const target = ev.target.closest && ev.target.closest('[data-drop-folder]');
+      if (!target) return;
+      ev.preventDefault();
+      const id = LIB.dragId, folder = target.dataset.dropFolder || '';
+      LIB.dragId = '';
+      $$('#lib-list .lib-row.dragging').forEach(x => x.classList.remove('dragging'));
+      shelves.classList.remove('lib-dragging');
+      $$('[data-drop-folder].drop-over, [data-drop-folder].over').forEach(x => x.classList.remove('drop-over', 'over'));
+      libUpdateItem(id, { folder });
+    });
+  };
+  bindDropHost(shelves);
+  bindDropHost(list);
 
   // Touch / Apple Pencil drag from the ⋮⋮ grip handle onto folder pills
   list.addEventListener('pointerdown', ev => {
@@ -10890,7 +11063,7 @@ function libBindListInteractions() {
       ghost.style.left = e.clientX + 'px';
       ghost.style.top = e.clientY + 'px';
       const el = document.elementFromPoint(e.clientX, e.clientY);
-      const pill = el && el.closest && el.closest('#lib-shelves .lib-shelf[data-drop-folder]');
+      const pill = el && el.closest && el.closest('[data-drop-folder]');
       if (overPill !== pill) {
         if (overPill) overPill.classList.remove('drop-over');
         overPill = pill || null;
@@ -10951,21 +11124,40 @@ function renderLibList() {
         </a>`;
       }).join('')}</div>` : '';
   }
-  // Shelf filter pills (also drag-and-drop targets!)
+  // Shelf filter pills + nested breadcrumbs (all drag-and-drop targets!)
+  const inFolder = LIB.shelf !== 'all' && LIB.shelf !== '__root' ? LIB.shelf : '';
   if (shelves) {
     const counts = { all: all.length, __root: all.filter(x => !x.folder).length };
     folders.forEach(f => { counts[f] = all.filter(x => x.folder === f || x.folder.startsWith(f + '/')).length; });
     const pill = (k, label, n, dropFolder) => `<button class="lib-shelf ${LIB.shelf === k ? 'active' : ''}" data-action="lib-shelf" data-k="${esc(k)}"${dropFolder !== undefined ? ` data-drop-folder="${esc(dropFolder)}" title="Click to filter, or drop a PDF here to move it"` : ''}>${esc(label)} <span class="cnt">${n}</span></button>`;
+    const topFolders = folders.filter(f => !f.includes('/'));
+    const segs = inFolder ? inFolder.split('/') : [];
+    const crumbsHtml = inFolder ? `<div class="nb-crumbs" style="width:100%;margin:4px 0 0" aria-label="Reading folder path">
+      <button type="button" class="nb-crumb" data-action="lib-shelf" data-k="all" data-drop-folder="">All</button>
+      ${segs.map((s, i) => {
+        const fp = segs.slice(0, i + 1).join('/');
+        const isLast = i === segs.length - 1;
+        return `<span class="muted">›</span><button type="button" class="nb-crumb ${isLast ? 'cur' : ''}" data-action="lib-shelf" data-k="${esc(fp)}" data-drop-folder="${esc(fp)}">${esc(s)}</button>`;
+      }).join('')}
+      ${(LIB.serverOk || libGhEnabled()) ? `<button type="button" class="btn sm ghost" data-action="lib-folder-del" data-f="${esc(inFolder)}" style="margin-left:auto" title="Remove this folder (books move up)">Delete folder</button>` : ''}
+    </div>` : '';
     shelves.innerHTML = pill('all', 'All', counts.all)
-      + folders.map(f => pill(f, f, counts[f] || 0, f)).join('')
+      + topFolders.map(f => pill(f, f, counts[f] || 0, f)).join('')
       + (all.length > 0 ? pill('__root', 'Unfiled', counts.__root, '') : '')
-      + (LIB.shelf !== 'all' && LIB.shelf !== '__root' && (LIB.serverOk || libGhEnabled()) ? `<button type="button" class="btn sm ghost" data-action="lib-folder-del" data-f="${esc(LIB.shelf)}" style="margin-left:auto" title="Remove this folder (books inside move to Unfiled)">Delete folder</button>` : '');
+      + crumbsHtml;
   }
-  // Filtered PDF list
+  // Direct subfolders when inside a folder (or top-level when browsing a folder) and not searching
   const q = (LIB.q || '').trim().toLowerCase();
+  const directSubfolders = !q && LIB.shelf !== '__root'
+    ? folders.filter(f => inFolder ? (f.startsWith(inFolder + '/') && !f.slice(inFolder.length + 1).includes('/')) : !f.includes('/'))
+    : [];
+  // Filtered PDF list
   const shown = all.filter(it => {
     if (LIB.shelf === '__root' && it.folder) return false;
-    if (LIB.shelf !== 'all' && LIB.shelf !== '__root' && it.folder !== LIB.shelf && !it.folder.startsWith(LIB.shelf + '/')) return false;
+    if (inFolder) {
+      if (q) { if (it.folder !== inFolder && !it.folder.startsWith(inFolder + '/')) return false; }
+      else { if (it.folder !== inFolder) return false; }
+    }
     if (q && !(it.name.toLowerCase().includes(q) || (it.folder || '').toLowerCase().includes(q))) return false;
     return true;
   }).sort((a, b) => {
@@ -10975,11 +11167,22 @@ function renderLibList() {
     if (!pa && pb) return 1;
     return a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
   });
-  if (!shown.length) {
-    list.innerHTML = `<div class="empty">${all.length ? 'No PDFs match this filter.' : 'No PDFs yet — drop a book or paper above, or put PDFs in the <code>Reading/</code> folder.'}</div>`;
+  const subFolderRows = inFolder ? directSubfolders.map(fp => {
+    const name = fp.split('/').pop();
+    const nBooks = all.filter(x => x.folder === fp || (x.folder || '').startsWith(fp + '/')).length;
+    const nSubs = folders.filter(x => x.startsWith(fp + '/')).length;
+    const meta = (nBooks ? pluralize(nBooks, 'book') : '') + (nBooks && nSubs ? ' · ' : '') + (nSubs ? pluralize(nSubs, 'subfolder') : '') || 'Empty';
+    return `<div class="nb-folder-row" data-action="lib-shelf" data-k="${esc(fp)}" data-drop-folder="${esc(fp)}">
+      <span class="code" style="background:color-mix(in srgb,var(--accent) 12%,var(--surface2));color:var(--accent)">DIR</span>
+      <div style="flex:1;min-width:140px"><b>📁 ${esc(name)}</b><div class="small muted">${meta}</div></div>
+      ${(LIB.serverOk || libGhEnabled()) ? `<button type="button" class="btn sm ghost" data-action="lib-folder-del" data-f="${esc(fp)}">Remove</button>` : ''}
+    </div>`;
+  }).join('') : '';
+  if (!shown.length && !subFolderRows) {
+    list.innerHTML = `<div class="empty">${all.length ? 'No PDFs in this folder yet — drop a book above, add a subfolder, or drag a book onto this folder.' : 'No PDFs yet — drop a book or paper above, or put PDFs in the <code>Reading/</code> folder.'}</div>`;
     return;
   }
-  list.innerHTML = shown.map(it => {
+  list.innerHTML = subFolderRows + shown.map(it => {
     const pr = libProgress(it.id), pct = pr && pr.n ? Math.min(100, Math.round(100 * pr.p / pr.n)) : 0, done = pr && pr.n && pr.p >= pr.n;
     const unavail = !it.local && !it.gh && window.STUDYHUB_PDFMAP && !STUDYHUB_PDFMAP[it.rel];
     const canManage = it.local || LIB.serverOk || libGhEnabled();
@@ -11116,21 +11319,24 @@ async function libUploadFiles(files) {
 
 async function libNewFolder() {
   if (!LIB.serverOk && !libGhEnabled()) { toast('Open with Start StudyHub or sign in to sync to create folders'); return; }
-  const name = libCleanFolderName(prompt('New folder name (e.g. "Books", "Papers", or "Papers/ML"):') || '');
-  if (!name) return;
+  const cur = LIB.shelf !== 'all' && LIB.shelf !== '__root' ? LIB.shelf : '';
+  const raw = libCleanFolderName(prompt(cur ? `New subfolder inside "${cur}" (use / for deeper nesting):` : 'New folder name (e.g. "Books", "Papers", or "Papers/ML"):') || '');
+  if (!raw) return;
+  const name = cur ? libCleanFolderName(cur + '/' + raw) : raw;
+  // Optimistic instant creation
+  if (LIB.serverOk) { if (!LIB.folders.includes(name)) LIB.folders.push(name); }
+  else { if (!LIB.ghFolders.includes(name)) LIB.ghFolders.push(name); }
+  LIB.shelf = name;
+  renderLibList();
+  toast('Created folder "' + name + '"');
   try {
     if (LIB.serverOk) {
       const j = await libApi('folder', 'POST', { folder: name });
       LIB.folders = j.folders || LIB.folders;
-      LIB.shelf = j.folder || 'all';
-      toast('Created folder "' + j.folder + '"');
     } else {
       await libGhCommit(st => { if (!st.index.folders.includes(name)) st.index.folders.push(name); });
-      LIB.shelf = name;
-      toast('Created folder "' + name + '"');
     }
-    renderLibList();
-  } catch (e) { toast('Could not create folder: ' + e.message); }
+  } catch (e) { toast('Could not sync folder: ' + e.message); }
 }
 
 /* ---------- Boox / KOReader Sync (GitHub Pages Cloud + optional Local Wi-Fi) ---------- */
@@ -11933,13 +12139,6 @@ async function libUpdateItem(id, patch) {
 async function libDeleteItem(id) {
   const it = libAllItems().find(x => x.id === id);
   if (!it) return;
-  const msg = it.gh
-    ? `Delete "${it.name}" from your synced Reading library on all devices?`
-    : LIB.serverOk
-      ? `Delete "${it.name}"? It is moved to Reading/.trash, so you can still recover it in Finder.`
-      : `Delete "${it.name}" from your Reading library?`;
-  if (!confirm(msg)) return;
-  // Optimistic instant removal from screen; backend sync runs in the background
   const now = Date.now();
   const prevRead = P.reading ? P.reading[id] : undefined;
   const prevGhItems = (LIB.ghItems || []).slice();
@@ -11955,8 +12154,7 @@ async function libDeleteItem(id) {
     LIB.ghOverrides[id] = { del: true, t: now };
   }
   renderLibList();
-  toast(LIB.serverOk && !it.gh ? 'Deleted — moved to Reading/.trash' : 'Deleted "' + it.name + '"');
-  try {
+  deferUndo(`Deleted "${it.name}"`, async () => {
     if (it.gh) {
       if (it.blob) idb.del('ghpdf:' + it.blob).catch(() => {});
       await libGhCommit(st => { delete st.index.items[id]; });
@@ -11966,51 +12164,60 @@ async function libDeleteItem(id) {
     } else if (libGhEnabled()) {
       await libGhCommit(st => { st.index.overrides = st.index.overrides || {}; st.index.overrides[id] = { del: true, t: now }; });
     }
-  } catch (e) {
+  }, () => {
     if (prevRead === undefined) delete P.reading[id]; else P.reading[id] = prevRead;
     saveP();
     LIB.ghItems = prevGhItems;
     LIB.items = prevItems;
     if (LIB.ghOverrides) { if (prevOv === undefined) delete LIB.ghOverrides[id]; else LIB.ghOverrides[id] = prevOv; }
     if (parseRoute().name === 'read' && !parseRoute().item) renderLibList();
-    toast('Could not finish deleting "' + it.name + '": ' + e.message);
-  }
+  });
 }
 async function libDeleteFolder(folder) {
   const f = (folder || '').trim();
   if (!f) return;
+  const parent = f.includes('/') ? f.slice(0, f.lastIndexOf('/')) : '';
   const inside = libAllItems().filter(x => x.folder === f || (x.folder || '').startsWith(f + '/'));
-  const msg = inside.length
-    ? `Delete folder "${f}"? Its ${pluralize(inside.length, 'book')} will be moved to Unfiled.`
-    : `Delete empty folder "${f}"?`;
-  if (!confirm(msg)) return;
-  // Optimistic instant UI update
-  (LIB.items || []).forEach(x => { if (x.folder === f || (x.folder || '').startsWith(f + '/')) x.folder = ''; });
-  (LIB.ghItems || []).forEach(x => { if (x.folder === f || (x.folder || '').startsWith(f + '/')) x.folder = ''; });
+  const prevFolders = (LIB.folders || []).slice(), prevGhFolders = (LIB.ghFolders || []).slice(), prevShelf = LIB.shelf;
+  const prevItemFolders = inside.map(x => [x.id, x.folder || '']);
+  (LIB.items || []).forEach(x => { if (x.folder === f || (x.folder || '').startsWith(f + '/')) x.folder = parent; });
+  (LIB.ghItems || []).forEach(x => { if (x.folder === f || (x.folder || '').startsWith(f + '/')) x.folder = parent; });
   LIB.folders = (LIB.folders || []).filter(x => x !== f && !x.startsWith(f + '/'));
   LIB.ghFolders = (LIB.ghFolders || []).filter(x => x !== f && !x.startsWith(f + '/'));
-  LIB.shelf = 'all';
+  LIB.shelf = parent || 'all';
   renderLibList();
-  toast('Deleted folder "' + f + '"');
-  try {
-    for (const it of inside) await libUpdateItem(it.id, { folder: '' });
+  deferUndo(`Removed folder "${f}"`, async () => {
+    for (const it of inside) await libUpdateItem(it.id, { folder: parent });
     if (libGhEnabled()) {
       await libGhCommit(st => {
         st.index.folders = (st.index.folders || []).filter(x => x !== f && !x.startsWith(f + '/'));
       });
     }
-  } catch (e) { toast('Could not finish deleting folder: ' + e.message); }
+  }, () => {
+    const map = new Map(prevItemFolders);
+    (LIB.items || []).forEach(x => { if (map.has(x.id)) x.folder = map.get(x.id); });
+    (LIB.ghItems || []).forEach(x => { if (map.has(x.id)) x.folder = map.get(x.id); });
+    LIB.folders = prevFolders; LIB.ghFolders = prevGhFolders; LIB.shelf = prevShelf;
+    if (parseRoute().name === 'read' && !parseRoute().item) renderLibList();
+  });
 }
 
 async function libDeleteLocal(id) {
   const arr = libLocalList(), it = arr.find(x => x.id === id);
-  if (!it || !confirm(`Remove "${it.name}" from this browser?`)) return;
+  if (!it) return;
+  const prevArr = arr.slice(), prevRead = P.reading ? P.reading[id] : undefined;
   saveLibLocal(arr.filter(x => x.id !== id));
   P.reading = P.reading || {};
   P.reading[id] = { del: true, t: Date.now() }; saveP();
   renderLibList();
-  toast('Removed "' + it.name + '"');
-  idb.del('idb:' + id).catch(() => {});
+  deferUndo(`Removed "${it.name}"`, () => {
+    idb.del('idb:' + id).catch(() => {});
+  }, () => {
+    saveLibLocal(prevArr);
+    if (prevRead === undefined) delete P.reading[id]; else P.reading[id] = prevRead;
+    saveP();
+    if (parseRoute().name === 'read' && !parseRoute().item) renderLibList();
+  });
 }
 
 async function viewReadOpen(id) {
@@ -12376,13 +12583,13 @@ function libSetDict(mode) {
   if (lbl) lbl.textContent = LR.dict === 'de' ? ' DE' : LR.dict === 'zh' ? ' 中文' : ' Lookup';
   $$('#lib-dict-mob button').forEach(b => b.classList.toggle('on', (b.dataset.m || '') === LR.dict));
   if (LR.dict === 'de') {
-    if (typeof deInit === 'function') deInit();
-    if (typeof deDict === 'function') deDict();
-    toast('German PDF lookup ON — hover or click any word');
+    const startDe = () => { if (typeof deInit === 'function') deInit(); if (typeof deDict === 'function') deDict(); toast('German PDF lookup ON — hover or click any word'); };
+    if (!window.STUDYHUB_DE && typeof window.STUDYHUB_LOAD_LANG === 'function') { toast('Loading German dictionary…'); window.STUDYHUB_LOAD_LANG('de').then(() => { if (LR.dict === 'de') startDe(); }).catch(e => toast('Could not load German deck: ' + e.message)); }
+    else startDe();
   } else if (LR.dict === 'zh') {
-    if (typeof zhInit === 'function') zhInit();
-    if (typeof zhDict === 'function') zhDict();
-    toast('Chinese PDF lookup ON — hover or click any word');
+    const startZh = () => { if (typeof zhInit === 'function') zhInit(); if (typeof zhDict === 'function') zhDict(); toast('Chinese PDF lookup ON — hover or click any word'); };
+    if (!window.STUDYHUB_ZH && typeof window.STUDYHUB_LOAD_LANG === 'function') { toast('Loading Chinese dictionary…'); window.STUDYHUB_LOAD_LANG('zh').then(() => { if (LR.dict === 'zh') startZh(); }).catch(e => toast('Could not load Chinese deck: ' + e.message)); }
+    else startZh();
   } else {
     if (typeof zhSheetClose === 'function') zhSheetClose();
     if (typeof deSheetClose === 'function') deSheetClose();
@@ -13686,10 +13893,9 @@ async function nbDeleteFolder(scopeCourse, folderPath) {
   const scope = scopeCourse === '__all' ? null : scopeCourse;
   const parent = clean.includes('/') ? clean.slice(0, clean.lastIndexOf('/')) : '';
   const affected = (NB.list || []).filter(it => nbMatchesCourse(it.course, scope) && (nbNormFolder(it.folder) === clean || nbNormFolder(it.folder).startsWith(clean + '/')));
-  const msg = affected.length
-    ? `Remove folder "${clean}"? Its ${pluralize(affected.length, 'notebook')} will be moved ${parent ? 'up to "' + parent + '"' : 'to the top level'}.`
-    : `Remove empty folder "${clean}"?`;
-  if (!confirm(msg)) return;
+  const prevFolders = JSON.parse(JSON.stringify(P.nbFolders || {}));
+  const prevList = (NB.list || []).map(x => Object.assign({}, x));
+  const prevCur = nbCurrentFolder(scopeCourse === '__all' ? '' : scopeCourse);
   const now = Date.now();
   P.nbFolders = P.nbFolders || {};
   Object.entries(P.nbFolders).forEach(([k, f]) => {
@@ -13698,36 +13904,49 @@ async function nbDeleteFolder(scopeCourse, folderPath) {
     if (fp === clean || fp.startsWith(clean + '/')) P.nbFolders[k] = { course: f.course || '', path: fp, del: true, t: now };
   });
   saveP();
-  for (const it of affected) {
-    const doc = await nbLoadDoc(it.id);
-    if (!doc) continue;
-    doc.folder = parent;
-    await nbPersistDoc(doc);
-  }
-  if (nbCurrentFolder(scopeCourse === '__all' ? '' : scopeCourse) === clean || nbCurrentFolder(scopeCourse === '__all' ? '' : scopeCourse).startsWith(clean + '/')) {
-    nbSetCurrentFolder(scopeCourse === '__all' ? '' : scopeCourse, parent);
-  }
-  await nbListRefresh();
-  if (affected.length) nbSyncSoon(400);
+  affected.forEach(it => { it.folder = parent; });
+  if (prevCur === clean || prevCur.startsWith(clean + '/')) nbSetCurrentFolder(scopeCourse === '__all' ? '' : scopeCourse, parent);
   nbRefreshCurrentBrowser(scopeCourse);
-  toast('Folder removed');
+  deferUndo(`Removed folder "${clean}"`, async () => {
+    for (const it of affected) {
+      const doc = await nbLoadDoc(it.id);
+      if (!doc) continue;
+      doc.folder = parent;
+      await nbPersistDoc(doc);
+    }
+    if (affected.length) nbSyncSoon(400);
+  }, () => {
+    P.nbFolders = prevFolders; saveP();
+    NB.list = prevList;
+    nbSetCurrentFolder(scopeCourse === '__all' ? '' : scopeCourse, prevCur);
+    nbRefreshCurrentBrowser(scopeCourse);
+  });
 }
 async function nbMoveNotebook(id, targetCourse, targetFolder) {
-  const doc = await nbLoadDoc(id);
-  if (!doc) { toast('Notebook not found'); return; }
   const cleanF = nbNormFolder(targetFolder);
-  const cleanC = targetCourse === '__keep' ? (doc.course || '') : (targetCourse || '');
-  doc.course = cleanC;
-  doc.folder = cleanF;
-  if (cleanF) nbCreateFolder(cleanC, '', cleanF);
-  await nbPersistDoc(doc);
+  const item = (NB.list || []).find(x => x.id === id);
+  const prevC = item ? (item.course || '') : (NB.cur && NB.cur.id === id ? (NB.cur.course || '') : '');
+  const prevF = item ? (item.folder || '') : (NB.cur && NB.cur.id === id ? (NB.cur.folder || '') : '');
+  const cleanC = targetCourse === '__keep' ? prevC : (targetCourse || '');
+  if (cleanC === prevC && cleanF === prevF) return;
+  if (item) { item.course = cleanC; item.folder = cleanF; }
   if (NB.cur && NB.cur.id === id) { NB.cur.course = cleanC; NB.cur.folder = cleanF; nbRefreshBar(); }
-  await nbListRefresh();
-  nbSyncSoon(400);
+  if (cleanF) nbCreateFolder(cleanC, '', cleanF);
   const rt = parseRoute();
   if (rt.name === 'notes' && !rt.nb) renderNbList();
   else if (rt.name === 'course' && rt.course) viewCourse(rt);
   toast(cleanF ? `Moved to ${cleanF}` : (cleanC ? `Moved to ${(getCourse(cleanC) || {}).name || cleanC}` : 'Moved to top level'));
+  try {
+    const doc = await nbLoadDoc(id);
+    if (!doc) return;
+    doc.course = cleanC; doc.folder = cleanF;
+    await nbPersistDoc(doc);
+    nbSyncSoon(400);
+  } catch (e) {
+    if (item) { item.course = prevC; item.folder = prevF; }
+    nbRefreshCurrentBrowser();
+    toast('Could not move notebook: ' + e.message);
+  }
 }
 function nbRefreshCurrentBrowser(scopeCourse) {
   const rt = parseRoute();
@@ -13919,14 +14138,18 @@ async function nbCreate(paper = 'lined', courseOverride, folderOverride) {
 
 async function nbDelete(id) {
   const it = NB.list.find(x => x.id === id);
-  if (!confirm(`Delete "${it ? it.title : id}"?` + (NB.serverOk ? ' It is moved to Notebooks/.trash.' : ''))) return;
-  try {
+  if (!it) return;
+  const prevList = NB.list.slice();
+  NB.list = NB.list.filter(x => x.id !== id);
+  nbRefreshCurrentBrowser();
+  deferUndo(`Deleted "${it.title || id}"`, async () => {
     await nbRemoveLocal(id);
     const dm = nbDelMap(); dm[id] = Date.now(); saveNbDelMap(dm);
-    await nbListRefresh();
-    nbRefreshCurrentBrowser();
     nbSyncSoon(400);
-  } catch (e) { toast('Could not delete: ' + e.message); }
+  }, () => {
+    NB.list = prevList;
+    nbRefreshCurrentBrowser();
+  });
 }
 
 async function nbImportJson(file, courseOverride, folderOverride) {
@@ -15654,6 +15877,22 @@ document.addEventListener('visibilitychange', () => { if (SYNC.on && document.vi
       enc: async b => { const v = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: v }, key, b)), o = new Uint8Array(12 + ct.length); o.set(v); o.set(ct, 12); return o; },
       dec: async b => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12) }, key, b.slice(12))),
       decAad: async (b, aad) => new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: aad }, key, b.slice(12)))
+    };
+    const langLoads = {};
+    window.STUDYHUB_LOAD_LANG = lang => {
+      if (lang !== 'zh' && lang !== 'de') return Promise.resolve();
+      if ((lang === 'zh' && window.STUDYHUB_ZH) || (lang === 'de' && window.STUDYHUB_DE)) return Promise.resolve();
+      if (!langLoads[lang]) {
+        langLoads[lang] = fetch('data-' + lang + '.enc').then(r => {
+          if (!r.ok) throw new Error('could not load ' + lang + ' deck (' + r.status + ')');
+          return r.arrayBuffer();
+        }).then(buf => window.STUDYHUB_CRYPT.dec(new Uint8Array(buf))).then(pt => {
+          const s = document.createElement('script');
+          s.textContent = new TextDecoder().decode(pt);
+          document.body.appendChild(s);
+        }).catch(err => { delete langLoads[lang]; throw err; });
+      }
+      return langLoads[lang];
     };
     window.STUDYHUB_OPENPDF = async name => {
       const r = await fetch(name); if (!r.ok) throw new Error('slides not found (' + r.status + ')');
