@@ -925,6 +925,19 @@ blockquote.note p{margin:.3em 0}
 .fmt-card.on .fmt-tag{background:var(--accent);color:#fff;border-color:var(--accent)}
 .fmt-card span{font-size:.8rem;color:var(--muted);line-height:1.35}
 .c-add-panel{margin:0 0 18px;border:1.5px solid color-mix(in srgb,var(--c,var(--accent)) 35%,var(--border))}
+.nb-crumbs{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:0 0 10px;font-size:.86rem}
+.nb-crumb{border:1px solid transparent;background:transparent;color:var(--muted);padding:4px 8px;border-radius:8px;cursor:pointer;font:inherit;font-weight:600;transition:background .12s,border-color .12s}
+.nb-crumb:hover,.nb-crumb.over{background:var(--surface2);color:var(--text);border-color:var(--accent)}
+.nb-crumb.cur{color:var(--text);cursor:default}
+.nb-folder-row{display:flex;align-items:center;gap:12px;padding:11px 16px;border-bottom:1px solid var(--border);cursor:pointer;transition:background .12s,box-shadow .12s}
+.nb-folder-row:last-child{border-bottom:0}
+.nb-folder-row:hover{background:var(--surface2)}
+.nb-folder-row.over{background:color-mix(in srgb,var(--accent) 12%,var(--surface));box-shadow:inset 0 0 0 2px var(--accent)}
+.nb-row-drag{cursor:grab}
+.nb-row-drag.dragging{opacity:.45}
+.nb-course-pills{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.nb-modal-bg{position:fixed;inset:0;z-index:120;background:rgba(15,23,42,.45);display:grid;place-items:center;padding:16px}
+.nb-modal{width:min(460px,100%);background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
 </style>
 </head>
 <body>
@@ -2180,6 +2193,7 @@ function mergeP(a, b) {
   m.de = typeof deMerge === 'function' ? deMerge(a.de, b.de) : a.de || b.de;   // de.js: German flashcards
   m.reading = mergeItems(a.reading, b.reading, x => x.p || 0);                 // Reading library page progress
   m.mocks = mergeItems(a.mocks, b.mocks, x => x.ok || 0);                      // Timed mock exam history
+  m.nbFolders = mergeItems(a.nbFolders, b.nbFolders, x => x.del ? 1 : 0);      // Nested notebook folders
   return m;
 }
 function mergeU(a, b) {
@@ -2811,6 +2825,7 @@ function renderSidebar(r) {
       const collapsed = !!UI.sbLecCollapsed && !r.lec;
       h += `<div class="lec-list">
         <a class="lec-link ${r.name === 'docs' ? 'active' : ''}" href="#/docs/${esc(c.id)}"><span class="code">DOCS</span><span class="t">Documents &amp; LaTeX</span></a>
+        <a class="lec-link ${r.name === 'course' && COURSE_TAB[c.id] === 'notebooks' ? 'active' : ''}" href="#/c/${esc(c.id)}" data-action="c-tab-go" data-c="${esc(c.id)}" data-t="notebooks"><span class="code">NB</span><span class="t">Notebooks</span></a>
         <button class="lec-toggle" data-action="sb-lecs" aria-expanded="${!collapsed}"><span>${collapsed ? '▸' : '▾'}</span><span>Lectures (${totalLecs})</span></button>
         ${collapsed ? '' : `<div class="lec-scroll">${g.lectures.map(link).join('')}${g.other.length ? '<div class="lec-sub">Quizzes &amp; practice</div>' + g.other.map(link).join('') : ''}</div>`}</div>`;
     }
@@ -3519,8 +3534,13 @@ function courseDocCount(cid) {
   const nt = Object.values(DOCGH.tex || {}).filter(f => f && !f.del && f.cid === cid).length;
   return nd + nt;
 }
+function courseNbCount(cid) {
+  const list = (NB && NB.loaded) ? (NB.list || []) : nbLocalIdx();
+  return list.filter(it => it && it.course === cid).length;
+}
 function courseTabsHtml(C, activeTab, rvCount, taskCount) {
   const docN = courseDocCount(C.id);
+  const nbN = courseNbCount(C.id);
   const tabBtn = (k, label, cnt) => activeTab === 'docs'
     ? `<a class="c-tab" href="#/c/${esc(C.id)}" data-action="c-tab-go" data-c="${esc(C.id)}" data-t="${k}">${label}${cnt ? `<span class="cnt">${cnt}</span>` : ''}</a>`
     : `<button class="c-tab ${activeTab === k ? 'on' : ''}" data-action="c-tab" data-c="${esc(C.id)}" data-t="${k}">${label}${cnt ? `<span class="cnt">${cnt}</span>` : ''}</button>`;
@@ -3528,6 +3548,7 @@ function courseTabsHtml(C, activeTab, rvCount, taskCount) {
     ${tabBtn('lectures', 'Lectures', C.lectures.length)}
     ${tabBtn('practice', 'Review & Practice', rvCount)}
     <a class="c-tab doc-only-tab ${activeTab === 'docs' ? 'on' : ''}" href="#/docs/${esc(C.id)}">Documents${docN ? `<span class="cnt">${docN}</span>` : ''}</a>
+    ${tabBtn('notebooks', 'Notebooks', nbN)}
     ${tabBtn('info', 'Tasks & Info', taskCount)}
   </div>`;
 }
@@ -3701,6 +3722,20 @@ function viewCourse(r) {
         ${!unseen.cards.length && !unseen.questions.length ? '<p class="small muted" style="margin-bottom:0">No unseen practice remains in completed lectures. Unfinished lectures unlock when you complete their Study step.</p>' : ''}
       </div>
       ${useBox ? midBox : `<div class="row"><button class="btn sm ghost" data-action="mid-edit">Set a custom midterm scope</button></div>`}`;
+  } else if (tab === 'notebooks') {
+    const curF = nbCurrentFolder(C.id);
+    bodyHtml = `<div class="row" style="align-items:center;gap:6px;margin-bottom:10px;flex-wrap:wrap">
+        <button class="btn sm primary" data-action="nb-new" data-paper="lined" data-c="${esc(C.id)}" data-f="${esc(curF)}">+ New notebook</button>
+        <button class="btn sm" data-action="nb-folder-new" data-c="${esc(C.id)}">+ New folder</button>
+        <button class="btn sm ghost" data-action="nb-new" data-paper="grid" data-c="${esc(C.id)}" data-f="${esc(curF)}">+ Grid</button>
+        <button class="btn sm ghost" data-action="nb-new" data-paper="dotted" data-c="${esc(C.id)}" data-f="${esc(curF)}">+ Dotted</button>
+        <button class="btn sm ghost" data-action="nb-new" data-paper="blank" data-c="${esc(C.id)}" data-f="${esc(curF)}">+ Blank</button>
+        <span class="spacer"></span>
+        ${ghCfg() ? `<button class="btn sm" data-action="nb-sync">Sync</button>` : ''}
+        <button class="btn sm ghost" data-action="nb-import-btn">Import</button>
+        <input type="file" id="nb-import-file" accept=".json,.ink.json,application/json" hidden>
+      </div>
+      <div id="c-nb-wrap">${nbBrowserHtml({ courseId: C.id })}</div>`;
   } else {
     bodyHtml = `${courseTaskPanel(C)}
       ${C.tagline ? dd('topics', 'Course topics', `<p class="small muted" style="margin:0">${esc(C.tagline)}</p>`) : ''}
@@ -3712,6 +3747,13 @@ function viewCourse(r) {
 
   main.innerHTML = `${courseHeaderHtml(r, C, tab, rv.length, openTasks)}${courseAddNotesHtml(C)}${bodyHtml}`;
   bindCourseAdder(C);
+  if (tab === 'notebooks') {
+    const wrap = $('#c-nb-wrap');
+    if (wrap) bindNbBrowser(wrap);
+    const imp = $('#nb-import-file');
+    if (imp) imp.addEventListener('change', ev => { const f = ev.target.files[0]; ev.target.value = ''; if (f) nbImportJson(f, C.id, nbCurrentFolder(C.id)); });
+    if (!NB.loaded) nbListRefresh().then(() => { const rt = parseRoute(); if (rt.name === 'course' && rt.course && rt.course.id === C.id && COURSE_TAB[C.id] === 'notebooks') viewCourse(rt); });
+  }
 }
 
 
@@ -6619,8 +6661,8 @@ function handleClick(ev) {
     case 'lib-ann-sync': libAnnSyncGh(true); break;
     case 'lib-ann-list': libAnnToggleList(); break;
     case 'lib-ann-goto': libAnnGotoPage(+d.p); break;
-    case 'c-tab': COURSE_TAB[d.c] = d.t; viewCourse(parseRoute()); break;
-    case 'c-tab-go': COURSE_TAB[d.c] = d.t; break;
+    case 'c-tab': COURSE_TAB[d.c] = d.t; render(); break;
+    case 'c-tab-go': COURSE_TAB[d.c] = d.t; { const rt = parseRoute(); if (rt.name === 'course' && rt.course && rt.course.id === d.c) render(); } break;
     case 'c-filter': COURSE_FILTER[d.c] = d.f; viewCourse(parseRoute()); break;
     case 'c-desc': UI.cDesc = UI.cDesc || {}; UI.cDesc[d.c] = !UI.cDesc[d.c]; saveUI(); render(); break;
     case 'sb-lecs': UI.sbLecCollapsed = !UI.sbLecCollapsed; saveUI(); renderSidebar(parseRoute()); break;
@@ -6629,8 +6671,35 @@ function handleClick(ev) {
     case 'qk-pick': qkPick(+d.i); break;
     case 'qer-set': qerSet(d.t); break;
     case 'qer-flip': qerFlip(); break;
-    case 'nb-new': nbCreate(d.paper); break;
+    case 'nb-new': nbCreate(d.paper, d.c || undefined, d.f !== undefined ? d.f : undefined); break;
     case 'nb-del': nbDelete(d.id); break;
+    case 'nb-scope': NB_NAV.course = d.c === undefined ? '__all' : d.c; NB_NAV.folder = ''; viewNotes(parseRoute()); break;
+    case 'nb-cd': {
+      const fc = d.c || '';
+      nbSetCurrentFolder(fc, d.f || '');
+      nbRefreshCurrentBrowser(fc);
+      break;
+    }
+    case 'nb-folder-new': {
+      const fc = d.c || '';
+      const parent = nbCurrentFolder(fc);
+      const name = (prompt(parent ? `New subfolder inside "${parent}" (you can also type a/b):` : 'New folder name (use / for nested folders):', '') || '').trim();
+      if (!name) break;
+      const scopeCourse = fc || (NB_NAV.course === '__all' ? '' : NB_NAV.course);
+      const created = nbCreateFolder(scopeCourse, parent, name);
+      if (created) { nbSetCurrentFolder(fc, created); nbRefreshCurrentBrowser(fc); toast('Folder "' + created + '" created'); }
+      break;
+    }
+    case 'nb-folder-ren': {
+      ev.stopPropagation();
+      const curName = (d.f || '').split('/').pop() || '';
+      const nn = (prompt('Rename folder:', curName) || '').trim();
+      if (nn && nn !== curName) nbRenameFolder(d.c || '__all', d.f || '', nn);
+      break;
+    }
+    case 'nb-folder-del': ev.stopPropagation(); nbDeleteFolder(d.c || '__all', d.f || ''); break;
+    case 'nb-move': ev.stopPropagation(); nbOpenMoveDialog(d.id); break;
+    case 'nb-open-from': NB_NAV.returnTo = d.ret || '#/notes'; break;
     case 'nb-import-btn': { const f = $('#nb-import-file'); if (f) f.click(); break; }
     case 'nb-tool': nbSetTool(d.t); break;
     case 'nb-color': nbSetColor(d.c); break;
@@ -13278,7 +13347,7 @@ async function nbSyncNow(manual = false) {
           const b64 = await nbPack(full);
           const blob = await ghApi('git/blobs', { method: 'POST', body: JSON.stringify({ content: b64, encoding: 'base64' }) });
           nextTree.push({ path: 'nb/' + id + '.enc', mode: '100644', type: 'blob', sha: blob.sha });
-          nextIndex[id] = { title: full.title || id, paper: full.paper || 'lined', pages: (full.pages || []).length, updated: full.updated || locT };
+          nextIndex[id] = { title: full.title || id, paper: full.paper || 'lined', pages: (full.pages || []).length, updated: full.updated || locT, folder: full.folder || '', course: full.course || '' };
         }
       } else {
         // In sync -> keep existing remote blob sha without re-uploading
@@ -13308,7 +13377,9 @@ async function nbSyncNow(manual = false) {
     NB.syncAt = Date.now(); NB.syncErr = '';
     if (localChanged) {
       await nbListRefresh();
-      if (parseRoute().name === 'notes' && !parseRoute().nb) renderNbList();
+      const rt = parseRoute();
+      if (rt.name === 'notes' && !rt.nb) renderNbList();
+      else if (rt.name === 'course' && rt.course && COURSE_TAB[rt.course.id] === 'notebooks') viewCourse(rt);
     }
     if (manual) toast('Notebooks synced');
   } catch (e) {
@@ -13341,13 +13412,14 @@ async function nbListRefresh() {
   if (!window.STUDYHUB_STATIC && onServer()) {
     try {
       const j = await nbApi('list');
-      NB.serverOk = true; NB.list = j.items || []; NB.path = j.path || '';
+      NB.serverOk = true; NB.list = j.items || []; NB.path = j.path || ''; NB.loaded = true;
       return;
     } catch (e) { NB.serverOk = false; }
   } else {
     NB.serverOk = false;
   }
   NB.list = nbLocalIdx().slice().sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  NB.loaded = true;
 }
 
 async function nbLoadDoc(id) {
@@ -13366,7 +13438,7 @@ async function nbPersistDoc(nb, preserveUpdated = false) {
   }
   await idb.put('nb:' + nb.id, nb);
   const idx = nbLocalIdx().filter(x => x.id !== nb.id);
-  idx.unshift({ id: nb.id, title: nb.title, paper: nb.paper || 'lined', pages: (nb.pages || []).length, updated: nb.updated });
+  idx.unshift({ id: nb.id, title: nb.title, paper: nb.paper || 'lined', pages: (nb.pages || []).length, updated: nb.updated, folder: nb.folder || '', course: nb.course || '' });
   saveNbLocalIdx(idx);
 }
 
@@ -13406,16 +13478,282 @@ function nbLeave() {
   if (typeof qerRender === 'function') qerRender();
 }
 
+const NB_NAV = { folder: '', course: '__all', byCourse: {}, returnTo: '#/notes' };
+function nbNormFolder(p) {
+  return String(p || '').split('/').map(s => s.trim()).filter(Boolean).join('/');
+}
+function nbFolderKey(course, path) { return (course || '') + '::' + nbNormFolder(path); }
+function nbFolderScope(scopeCourse) {
+  if (scopeCourse !== undefined && scopeCourse !== null) return scopeCourse;
+  return NB_NAV.course === '__all' ? null : NB_NAV.course;
+}
+function nbCurrentFolder(scopeCourse) {
+  if (scopeCourse) return nbNormFolder(NB_NAV.byCourse[scopeCourse] || '');
+  return nbNormFolder(NB_NAV.folder || '');
+}
+function nbSetCurrentFolder(scopeCourse, path) {
+  const clean = nbNormFolder(path);
+  if (scopeCourse) NB_NAV.byCourse[scopeCourse] = clean;
+  else NB_NAV.folder = clean;
+}
+function nbMatchesCourse(itemCourse, scope) {
+  if (scope === null || scope === '__all') return true;
+  return (itemCourse || '') === (scope || '');
+}
+function nbAllFolders(scope) {
+  const set = new Set();
+  const addAncestors = p => {
+    const clean = nbNormFolder(p);
+    if (!clean) return;
+    const parts = clean.split('/');
+    for (let i = 1; i <= parts.length; i++) set.add(parts.slice(0, i).join('/'));
+  };
+  Object.values(P.nbFolders || {}).forEach(f => {
+    if (!f || f.del) return;
+    if (nbMatchesCourse(f.course, scope)) addAncestors(f.path);
+  });
+  (NB.list || []).forEach(it => {
+    if (nbMatchesCourse(it.course, scope)) addAncestors(it.folder);
+  });
+  return [...set].sort((a, b) => a.localeCompare(b));
+}
+function nbCreateFolder(scopeCourse, parentPath, rawName) {
+  const cleanName = nbNormFolder(rawName);
+  if (!cleanName) return null;
+  const full = nbNormFolder((parentPath ? parentPath + '/' : '') + cleanName);
+  const course = scopeCourse === '__all' || scopeCourse === null ? '' : (scopeCourse || '');
+  P.nbFolders = P.nbFolders || {};
+  const parts = full.split('/');
+  const now = Date.now();
+  for (let i = 1; i <= parts.length; i++) {
+    const p = parts.slice(0, i).join('/');
+    P.nbFolders[nbFolderKey(course, p)] = { course, path: p, t: now };
+  }
+  saveP();
+  return full;
+}
+async function nbRenameFolder(scopeCourse, oldPath, newNameRaw) {
+  const oldClean = nbNormFolder(oldPath);
+  const seg = nbNormFolder(newNameRaw).replace(/\//g, ' ').trim();
+  if (!oldClean || !seg) return;
+  const parts = oldClean.split('/');
+  parts[parts.length - 1] = seg;
+  const newClean = parts.join('/');
+  if (newClean === oldClean) return;
+  const scope = scopeCourse === '__all' ? null : scopeCourse;
+  const now = Date.now();
+  P.nbFolders = P.nbFolders || {};
+  Object.entries(P.nbFolders).forEach(([k, f]) => {
+    if (!f || f.del || !nbMatchesCourse(f.course, scope)) return;
+    const fp = nbNormFolder(f.path);
+    if (fp === oldClean || fp.startsWith(oldClean + '/')) {
+      const nextP = newClean + fp.slice(oldClean.length);
+      P.nbFolders[k] = { course: f.course || '', path: fp, del: true, t: now };
+      P.nbFolders[nbFolderKey(f.course || '', nextP)] = { course: f.course || '', path: nextP, t: now + 1 };
+    }
+  });
+  saveP();
+  const affected = (NB.list || []).filter(it => nbMatchesCourse(it.course, scope) && (nbNormFolder(it.folder) === oldClean || nbNormFolder(it.folder).startsWith(oldClean + '/')));
+  for (const it of affected) {
+    const doc = await nbLoadDoc(it.id);
+    if (!doc) continue;
+    const fp = nbNormFolder(doc.folder);
+    doc.folder = newClean + fp.slice(oldClean.length);
+    await nbPersistDoc(doc);
+  }
+  await nbListRefresh();
+  if (affected.length) nbSyncSoon(400);
+  nbRefreshCurrentBrowser(scopeCourse);
+  toast('Folder renamed');
+}
+async function nbDeleteFolder(scopeCourse, folderPath) {
+  const clean = nbNormFolder(folderPath);
+  if (!clean) return;
+  const scope = scopeCourse === '__all' ? null : scopeCourse;
+  const parent = clean.includes('/') ? clean.slice(0, clean.lastIndexOf('/')) : '';
+  const affected = (NB.list || []).filter(it => nbMatchesCourse(it.course, scope) && (nbNormFolder(it.folder) === clean || nbNormFolder(it.folder).startsWith(clean + '/')));
+  const msg = affected.length
+    ? `Remove folder "${clean}"? Its ${pluralize(affected.length, 'notebook')} will be moved ${parent ? 'up to "' + parent + '"' : 'to the top level'}.`
+    : `Remove empty folder "${clean}"?`;
+  if (!confirm(msg)) return;
+  const now = Date.now();
+  P.nbFolders = P.nbFolders || {};
+  Object.entries(P.nbFolders).forEach(([k, f]) => {
+    if (!f || f.del || !nbMatchesCourse(f.course, scope)) return;
+    const fp = nbNormFolder(f.path);
+    if (fp === clean || fp.startsWith(clean + '/')) P.nbFolders[k] = { course: f.course || '', path: fp, del: true, t: now };
+  });
+  saveP();
+  for (const it of affected) {
+    const doc = await nbLoadDoc(it.id);
+    if (!doc) continue;
+    doc.folder = parent;
+    await nbPersistDoc(doc);
+  }
+  if (nbCurrentFolder(scopeCourse === '__all' ? '' : scopeCourse) === clean || nbCurrentFolder(scopeCourse === '__all' ? '' : scopeCourse).startsWith(clean + '/')) {
+    nbSetCurrentFolder(scopeCourse === '__all' ? '' : scopeCourse, parent);
+  }
+  await nbListRefresh();
+  if (affected.length) nbSyncSoon(400);
+  nbRefreshCurrentBrowser(scopeCourse);
+  toast('Folder removed');
+}
+async function nbMoveNotebook(id, targetCourse, targetFolder) {
+  const doc = await nbLoadDoc(id);
+  if (!doc) { toast('Notebook not found'); return; }
+  const cleanF = nbNormFolder(targetFolder);
+  const cleanC = targetCourse === '__keep' ? (doc.course || '') : (targetCourse || '');
+  doc.course = cleanC;
+  doc.folder = cleanF;
+  if (cleanF) nbCreateFolder(cleanC, '', cleanF);
+  await nbPersistDoc(doc);
+  if (NB.cur && NB.cur.id === id) { NB.cur.course = cleanC; NB.cur.folder = cleanF; nbRefreshBar(); }
+  await nbListRefresh();
+  nbSyncSoon(400);
+  const rt = parseRoute();
+  if (rt.name === 'notes' && !rt.nb) renderNbList();
+  else if (rt.name === 'course' && rt.course) viewCourse(rt);
+  toast(cleanF ? `Moved to ${cleanF}` : (cleanC ? `Moved to ${(getCourse(cleanC) || {}).name || cleanC}` : 'Moved to top level'));
+}
+function nbRefreshCurrentBrowser(scopeCourse) {
+  const rt = parseRoute();
+  if (rt.name === 'course' && rt.course) viewCourse(rt);
+  else if (rt.name === 'notes' && !rt.nb) renderNbList();
+}
+function nbOpenMoveDialog(id) {
+  const it = NB.list.find(x => x.id === id) || (NB.cur && NB.cur.id === id ? NB.cur : null);
+  if (!it) return;
+  const old = $('#nb-move-bg'); if (old) old.remove();
+  const curC = it.course || '', curF = nbNormFolder(it.folder || '');
+  const renderModal = (selC, selF) => {
+    const folders = nbAllFolders(selC || null);
+    const bg = document.createElement('div');
+    bg.className = 'nb-modal-bg'; bg.id = 'nb-move-bg';
+    bg.innerHTML = `<div class="nb-modal" role="dialog" aria-label="Organise notebook">
+      <h3 style="margin:0 0 10px">Move “${esc(it.title || id)}”</h3>
+      <div class="field"><label for="nbm-course">Course</label>
+        <select id="nbm-course"><option value="">General (no course)</option>${COURSES.map(c => `<option value="${esc(c.id)}" ${selC === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
+      <div class="field"><label for="nbm-folder">Folder path (use <code>/</code> for nested folders)</label>
+        <input id="nbm-folder" value="${esc(selF)}" placeholder="e.g. Lectures/Midterm (blank = top level)" list="nbm-flist">
+        <datalist id="nbm-flist">${folders.map(f => `<option value="${esc(f)}"></option>`).join('')}</datalist>
+        ${folders.length ? `<div class="row" style="gap:5px;margin-top:6px"><button type="button" class="btn sm ghost" data-nbm-f="">Top level</button>${folders.slice(0, 12).map(f => `<button type="button" class="btn sm ghost" data-nbm-f="${esc(f)}">📁 ${esc(f)}</button>`).join('')}</div>` : ''}
+      </div>
+      <div class="row" style="margin-top:14px;justify-content:flex-end">
+        <button type="button" class="btn ghost" id="nbm-cancel">Cancel</button>
+        <button type="button" class="btn primary" id="nbm-save">Move</button>
+      </div>
+    </div>`;
+    document.body.appendChild(bg);
+    const close = () => bg.remove();
+    bg.addEventListener('click', e => { if (e.target === bg) close(); });
+    bg.querySelector('#nbm-cancel').addEventListener('click', close);
+    bg.querySelector('#nbm-course').addEventListener('change', e => { const nf = bg.querySelector('#nbm-folder').value; close(); renderModal(e.target.value, nf); });
+    bg.querySelectorAll('[data-nbm-f]').forEach(b => b.addEventListener('click', () => { bg.querySelector('#nbm-folder').value = b.dataset.nbmF; }));
+    bg.querySelector('#nbm-save').addEventListener('click', () => {
+      const nc = bg.querySelector('#nbm-course').value, nf = bg.querySelector('#nbm-folder').value;
+      close();
+      nbMoveNotebook(id, nc, nf);
+    });
+  };
+  renderModal(curC, curF);
+}
+function nbBrowserHtml(opts = {}) {
+  const fixedCourse = opts.courseId || '';
+  const scope = fixedCourse ? fixedCourse : (NB_NAV.course === '__all' ? null : NB_NAV.course);
+  const curPath = nbCurrentFolder(fixedCourse);
+  const allF = nbAllFolders(scope);
+  const directFolders = allF.filter(p => {
+    if (!curPath) return !p.includes('/');
+    return p.startsWith(curPath + '/') && !p.slice(curPath.length + 1).includes('/');
+  });
+  const itemsInScope = (NB.list || []).filter(it => nbMatchesCourse(it.course, scope));
+  const itemsHere = itemsInScope.filter(it => nbNormFolder(it.folder) === curPath);
+  const countInside = fPath => {
+    const nbs = itemsInScope.filter(it => { const fp = nbNormFolder(it.folder); return fp === fPath || fp.startsWith(fPath + '/'); }).length;
+    const subs = allF.filter(p => p.startsWith(fPath + '/')).length;
+    return (nbs ? pluralize(nbs, 'notebook') : '') + (nbs && subs ? ' · ' : '') + (subs ? pluralize(subs, 'subfolder') : '') || 'Empty';
+  };
+  const segs = curPath ? curPath.split('/') : [];
+  const rootLbl = fixedCourse ? 'Course notebooks' : (scope === '' ? 'General notebooks' : scope ? ((getCourse(scope) || {}).name || scope).replace(/\s*\(.*\)$/, '') : 'All notebooks');
+  const crumbs = `<div class="nb-crumbs" aria-label="Folder path">
+    <button type="button" class="nb-crumb ${!curPath ? 'cur' : ''}" data-action="nb-cd" data-c="${esc(fixedCourse)}" data-f="" data-nb-drop="">${esc(rootLbl)}</button>
+    ${segs.map((s, i) => {
+      const fp = segs.slice(0, i + 1).join('/');
+      const isLast = i === segs.length - 1;
+      return `<span class="muted">›</span><button type="button" class="nb-crumb ${isLast ? 'cur' : ''}" data-action="nb-cd" data-c="${esc(fixedCourse)}" data-f="${esc(fp)}" data-nb-drop="${esc(fp)}">${esc(s)}</button>`;
+    }).join('')}
+  </div>`;
+  const folderRows = directFolders.map(fp => {
+    const name = fp.split('/').pop();
+    return `<div class="nb-folder-row" data-action="nb-cd" data-c="${esc(fixedCourse)}" data-f="${esc(fp)}" data-nb-drop="${esc(fp)}">
+      <span class="code" style="background:color-mix(in srgb,var(--accent) 12%,var(--surface2));color:var(--accent)">DIR</span>
+      <div style="flex:1;min-width:140px"><b>📁 ${esc(name)}</b><div class="small muted">${countInside(fp)}</div></div>
+      <div class="lib-meta">
+        <button type="button" class="btn sm ghost" data-action="nb-folder-ren" data-c="${esc(fixedCourse || (scope || '__all'))}" data-f="${esc(fp)}">Rename</button>
+        <button type="button" class="btn sm ghost" data-action="nb-folder-del" data-c="${esc(fixedCourse || (scope || '__all'))}" data-f="${esc(fp)}">Remove</button>
+      </div>
+    </div>`;
+  }).join('');
+  const nbRows = itemsHere.map(it => {
+    const cObj = !fixedCourse && it.course ? getCourse(it.course) : null;
+    const cBadge = cObj ? `<span class="pill small" style="--c:${esc(cObj.color)}">${esc(cObj.name.replace(/\s*\(.*\)$/, ''))}</span>` : '';
+    return `<div class="lib-row nb-row-drag" draggable="true" data-nb-drag="${esc(it.id)}">
+      <span class="code">NB</span>
+      <a style="flex:1;min-width:150px" href="#/notes/${encodeURIComponent(it.id)}" data-action="nb-open-from" data-ret="${esc(fixedCourse ? '#/c/' + fixedCourse : '#/notes')}"><b>${esc(it.title)}</b></a>
+      <div class="lib-meta">
+        ${cBadge}
+        <span class="lib-badge">${esc(it.paper || 'lined')}</span>
+        <span>${it.pages || 1} page${(it.pages || 1) === 1 ? '' : 's'}</span>
+        <span>${new Date(it.updated || Date.now()).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+        <button type="button" class="btn sm ghost" data-action="nb-move" data-id="${esc(it.id)}">Move</button>
+        <button type="button" class="btn sm ghost" data-action="nb-del" data-id="${esc(it.id)}">Delete</button>
+      </div>
+    </div>`;
+  }).join('');
+  const empty = !folderRows && !nbRows
+    ? `<div class="empty">${curPath ? `Nothing in <b>${esc(curPath)}</b> yet — create a notebook, add a subfolder, or drag a notebook here.` : 'No notebooks here yet — tap <b>+ New notebook</b> or <b>+ New folder</b> to organise your notes.'}</div>`
+    : '';
+  return `${crumbs}<div class="card list-card" id="nb-browser-list">${folderRows}${nbRows}${empty}</div>`;
+}
+function bindNbBrowser(rootEl) {
+  if (!rootEl) return;
+  let dragId = '';
+  rootEl.querySelectorAll('[data-nb-drag]').forEach(row => {
+    row.addEventListener('dragstart', e => {
+      dragId = row.dataset.nbDrag || '';
+      row.classList.add('dragging');
+      if (e.dataTransfer) { e.dataTransfer.setData('text/plain', dragId); e.dataTransfer.effectAllowed = 'move'; }
+    });
+    row.addEventListener('dragend', () => { dragId = ''; row.classList.remove('dragging'); rootEl.querySelectorAll('.over').forEach(x => x.classList.remove('over')); });
+  });
+  rootEl.querySelectorAll('[data-nb-drop]').forEach(target => {
+    target.addEventListener('dragover', e => { e.preventDefault(); target.classList.add('over'); });
+    target.addEventListener('dragleave', () => target.classList.remove('over'));
+    target.addEventListener('drop', e => {
+      e.preventDefault(); target.classList.remove('over');
+      const id = (e.dataTransfer && e.dataTransfer.getData('text/plain')) || dragId;
+      if (!id) return;
+      nbMoveNotebook(id, '__keep', target.dataset.nbDrop || '');
+    });
+  });
+}
 function viewNotes(r) {
   if (r.nb) return viewNoteOpen(r.nb);
+  const pills = `<div class="nb-course-pills" role="group" aria-label="Filter by course">
+    <button type="button" class="c-fbtn ${NB_NAV.course === '__all' ? 'on' : ''}" data-action="nb-scope" data-c="__all">All</button>
+    <button type="button" class="c-fbtn ${NB_NAV.course === '' ? 'on' : ''}" data-action="nb-scope" data-c="">General</button>
+    ${coursesActiveFirst().map(c => `<button type="button" class="c-fbtn ${NB_NAV.course === c.id ? 'on' : ''}" data-action="nb-scope" data-c="${esc(c.id)}">${esc(c.name.replace(/\s*\(.*\)$/, ''))}</button>`).join('')}
+  </div>`;
   main.innerHTML = `<div class="row" style="align-items:center;margin-bottom:6px">
       <h1 style="margin:.1em 0;flex:1">Notebooks</h1>
       <button class="btn primary" data-action="nb-new" data-paper="lined">+ New notebook</button>
+      <button class="btn" data-action="nb-folder-new" data-c="">+ New folder</button>
       ${ghCfg() ? `<button class="btn" data-action="nb-sync">Sync now</button>` : ''}
       <button class="btn" data-action="nb-import-btn">Import</button>
       <input type="file" id="nb-import-file" accept=".json,.ink.json,application/json" hidden>
     </div>
     <p class="small muted" id="nb-sub" style="margin-top:0">Loading notebooks…</p>
+    ${pills}
     <div class="row" style="gap:6px;margin-bottom:14px;align-items:center">
       <button class="btn sm" data-action="nb-new" data-paper="lined">+ Lined</button>
       <button class="btn sm" data-action="nb-new" data-paper="grid">+ Grid</button>
@@ -13423,7 +13761,7 @@ function viewNotes(r) {
       <button class="btn sm" data-action="nb-new" data-paper="blank">+ Blank</button>
       <span class="small muted" id="nb-sync-msg" style="margin-left:auto">${esc(nbSyncLabel())}</span>
     </div>
-    <div class="card list-card" id="nb-list"><div class="empty small">Loading…</div></div>`;
+    <div id="nb-list"><div class="card list-card"><div class="empty small">Loading…</div></div></div>`;
   const imp = $('#nb-import-file');
   if (imp) imp.addEventListener('change', ev => { const f = ev.target.files[0]; ev.target.value = ''; if (f) nbImportJson(f); });
   nbListRefresh().then(() => {
@@ -13439,31 +13777,24 @@ function renderNbList() {
   if (sub) {
     const syncNote = ghCfg() ? ' Encrypted two-way sync across your iPad and Mac is active.' : '';
     sub.innerHTML = NB.serverOk
-      ? `Handwritten notebooks saved in <code>Notebooks/</code>.${syncNote}`
-      : `Handwritten notebooks stored offline on this device.${syncNote}`;
+      ? `Handwritten notebooks saved in <code>Notebooks/</code>. Drag notebooks onto folders or assign them to a course.${syncNote}`
+      : `Handwritten notebooks stored offline on this device. Drag notebooks onto folders or assign them to a course.${syncNote}`;
   }
   nbUpdateSyncUi();
-  if (!NB.list.length) {
-    list.innerHTML = `<div class="empty">No notebooks yet — tap <b>+ New notebook</b> to start writing.</div>`;
-    return;
-  }
-  list.innerHTML = NB.list.map(it => `<div class="lib-row">
-    <span class="code">NB</span>
-    <a style="flex:1;min-width:160px" href="#/notes/${encodeURIComponent(it.id)}"><b>${esc(it.title)}</b></a>
-    <div class="lib-meta">
-      <span class="lib-badge">${esc(it.paper || 'lined')}</span>
-      <span>${it.pages || 1} page${(it.pages || 1) === 1 ? '' : 's'}</span>
-      <span>${new Date(it.updated || Date.now()).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-      <button class="btn sm ghost" data-action="nb-del" data-id="${esc(it.id)}">Delete</button>
-    </div>
-  </div>`).join('');
+  list.innerHTML = nbBrowserHtml();
+  bindNbBrowser(list);
 }
 
-async function nbCreate(paper = 'lined') {
+async function nbCreate(paper = 'lined', courseOverride, folderOverride) {
   const today = new Date().toLocaleDateString([], { day: 'numeric', month: 'short' });
   const title = (prompt('Notebook title:', 'Notes ' + today) || '').trim();
   if (!title) return;
-  const nb = { id: nbUid(), v: 1, title, paper: paper || 'lined', updated: Date.now(), pages: [{ id: nbUid(), strokes: [] }] };
+  const course = courseOverride !== undefined ? (courseOverride || '') : (NB_NAV.course === '__all' ? '' : (NB_NAV.course || ''));
+  const folder = folderOverride !== undefined ? nbNormFolder(folderOverride) : nbCurrentFolder(courseOverride || '');
+  const nb = { id: nbUid(), v: 1, title, paper: paper || 'lined', course, folder, updated: Date.now(), pages: [{ id: nbUid(), strokes: [] }] };
+  if (folder) nbCreateFolder(course, '', folder);
+  if (courseOverride) NB_NAV.returnTo = '#/c/' + courseOverride;
+  else NB_NAV.returnTo = '#/notes';
   try {
     await nbListRefresh();
     await nbPersistDoc(nb);
@@ -13479,17 +13810,21 @@ async function nbDelete(id) {
     await nbRemoveLocal(id);
     const dm = nbDelMap(); dm[id] = Date.now(); saveNbDelMap(dm);
     await nbListRefresh();
-    renderNbList();
+    nbRefreshCurrentBrowser();
     nbSyncSoon(400);
   } catch (e) { toast('Could not delete: ' + e.message); }
 }
 
-async function nbImportJson(file) {
+async function nbImportJson(file, courseOverride, folderOverride) {
   try {
     const nb = JSON.parse(await file.text());
     if (!nb || !Array.isArray(nb.pages)) throw new Error('not a StudyHub notebook file');
     nb.id = nbUid();
     nb.title = String(nb.title || file.name.replace(/\.ink\.json$|\.json$/i, '') || 'Imported notebook');
+    if (courseOverride !== undefined) nb.course = courseOverride || '';
+    else if (!nb.course && NB_NAV.course !== '__all') nb.course = NB_NAV.course || '';
+    if (folderOverride !== undefined) nb.folder = nbNormFolder(folderOverride);
+    else if (!nb.folder) nb.folder = nbCurrentFolder(courseOverride || '');
     await nbListRefresh();
     await nbPersistDoc(nb);
     nbSyncSoon(600);
@@ -13613,6 +13948,10 @@ function nbMorePopHtml() {
         <button class="nb-tbtn" data-action="nb-zoom" data-z="+" aria-label="Zoom in" style="height:28px;min-width:30px">+</button>
       </div>
     </div>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+      <span class="small muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc((nb.course ? ((getCourse(nb.course) || {}).name || nb.course).replace(/\s*\(.*\)$/, '') : 'General') + (nb.folder ? ' / ' + nb.folder : ''))}</span>
+      <button class="btn sm" data-action="nb-move" data-id="${esc(nb.id)}">Move / Course</button>
+    </div>
     <div style="display:flex;gap:6px;flex-wrap:wrap">
       <button class="btn sm" data-action="nb-print" style="flex:1;justify-content:center">Export PDF</button>
       <button class="btn sm" data-action="nb-export" style="flex:1;justify-content:center">Export JSON</button>
@@ -13632,7 +13971,8 @@ function nbToolbarHtml() {
   const dotPx = Math.min(15, Math.max(5, Math.round(isHi ? curSz * 0.42 : curSz * 2.1)));
   const styleDim = NB.tool === 'eraser' || NB.tool === 'lasso' ? ' style="opacity:.48"' : '';
   const zPct = Math.round((NB.zoom || 1) * 100);
-  return `<a class="nb-back" href="#/notes" title="Back to Notebooks" aria-label="Back to Notebooks">${NB_IC.back}</a>
+  const backHref = NB_NAV.returnTo || (nb.course ? '#/c/' + esc(nb.course) : '#/notes');
+  return `<a class="nb-back" href="${esc(backHref)}" title="Back" aria-label="Back">${NB_IC.back}</a>
     <input class="nb-title" id="nb-title" value="${esc(nb.title)}" aria-label="Notebook title">
     <span class="nb-sep"></span>
     <div class="nb-grp" role="toolbar" aria-label="Drawing and text tools">
@@ -15140,6 +15480,7 @@ try {
 }
 syncNow(true);
 ghStart();
+nbListRefresh().catch(() => {});
 nbSyncStart();
 docsSyncStart();
 setInterval(() => { if (SYNC.on && document.visibilityState === 'visible') syncNow(); }, 30000);
