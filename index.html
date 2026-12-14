@@ -2346,7 +2346,11 @@ function buildCourses() {
   (window.STUDYHUB_DATA || []).forEach(d => {
     const meta = parseCourseMeta(d.course, d.dir);
     const c = Object.assign(meta, { lectures: [], builtin: true, setup: d.setup || '', setupDescribe: d.setup_describe || null, images: d.images || {} });
-    d.lectures.forEach(f => { const L = makeLecture(c, f.raw, f.file.replace(/\.md$/, ''), false); L.slides = f.slides || null; c.lectures.push(L); });
+    d.lectures.forEach(f => {
+      const slug = f.file.replace(/\.md$/, '');
+      if (U.deleted && U.deleted['builtin:' + meta.id + '/' + slug]) return;
+      const L = makeLecture(c, f.raw, slug, false); L.slides = f.slides || null; c.lectures.push(L);
+    });
     out.push(c);
   });
   U.courses.forEach(uc => { if (!out.find(c => c.id === uc.id)) out.push(Object.assign({ lectures: [], builtin: false }, uc)); });
@@ -5085,7 +5089,7 @@ function viewAssessment(r) {
   main.innerHTML = `${courseCrumbs(r)}
     <div class="row" style="align-items:flex-start"><div style="flex:1;min-width:240px"><span class="pill" style="--c:${esc(C.color)}">${esc(C.name)}${L.code ? ' · ' + esc(L.code) : ''}</span><h1 style="margin:.35em 0 0;font-size:1.65rem">${esc(L.title)}</h1>
       <div class="muted small">${isMockExam(L) ? 'Mock exam' : /^HW/i.test(L.code) ? 'Homework' : 'Quiz'} · ${pluralize(n, 'question')}${graded ? ` · graded <b>${esc(graded)}</b>` : ''} · ${s.qOk}/${n} right last time${cov.length ? ` · covers ${cov.map(x => `<a href="#/c/${esc(C.id)}/${esc(x.slug)}" title="${esc(x.title)}">${esc(x.code)}</a>`).join(', ')}` : ''}</div></div>
-      <div class="row"><button class="btn ghost" data-action="notes-md" ${id} title="Download the raw file">${SH_IC.dl} .md</button></div></div>
+      <div class="row"><button class="btn ghost" data-action="notes-md" ${id} title="Download the raw file">${SH_IC.dl} .md</button><button class="btn ghost" data-action="lec-del" data-c="${esc(C.id)}" data-s="${esc(L.slug)}" title="Delete this item from the course">Delete</button></div></div>
     ${L.warnings.length ? `<div class="warn-box small">${L.warnings.map(esc).join('<br>')}</div>` : ''}
     <p class="small muted">${s.qAns}/${n} questions tried · ${progressPct(progressStats([L]).coverage)} question coverage. Coverage counts questions only.</p>
     <div class="tabs" style="margin:14px 0 14px">${tabs.map(([k, t]) => `<a class="tab ${tab === k ? 'active' : ''}" href="${base}/${k}">${t}</a>`).join('')}</div>
@@ -5109,7 +5113,7 @@ function viewCompendium(r) {
   main.innerHTML = `${courseCrumbs(r)}
     <div class="row" style="align-items:flex-start"><div style="flex:1;min-width:240px"><span class="pill" style="--c:${esc(C.color)}">${esc(C.name)} · Compendium</span><h1 style="margin:.35em 0 0;font-size:1.7rem">${esc(L.title)}</h1>
       <div class="muted small">${pluralize(secs.length, 'chapter')} · ~${mins} min read</div></div>
-      <div class="row no-print"><button class="btn" data-action="comp-print">Print / PDF</button><button class="btn ghost" data-action="notes-md" data-id="${esc(L.id)}" title="Download raw markdown">${SH_IC.dl} .md</button></div></div>
+      <div class="row no-print"><button class="btn" data-action="comp-print">Print / PDF</button><button class="btn ghost" data-action="notes-md" data-id="${esc(L.id)}" title="Download raw markdown">${SH_IC.dl} .md</button><button class="btn ghost" data-action="lec-del" data-c="${esc(C.id)}" data-s="${esc(L.slug)}" title="Delete this compendium from the course">Delete</button></div></div>
     ${L.highlights ? `<div class="callout" style="--c:${esc(C.color)};margin-top:14px"><div class="md">${mdBlock(L.highlights)}</div></div>` : ''}
     ${toc}
     ${chapters}
@@ -5165,7 +5169,7 @@ function viewLecture(r) {
   main.innerHTML = `<div class="lec-top">${courseCrumbs(r)}
     <div class="row" style="align-items:flex-start"><div style="flex:1;min-width:240px"><span class="pill" style="--c:${esc(C.color)}">${esc(C.name)}${L.code ? ' · ' + esc(L.code) : ''}</span><h1 style="margin:.35em 0 0;font-size:1.65rem">${esc(L.title)}</h1>
       <div class="muted small">${pluralize(L.cards.length, 'card')} · ${pluralize(L.questions.length, 'question')} · <button class="mastery-pill" data-action="mastery-toggle" aria-expanded="${masteryOpen ? 'true' : 'false'}" title="Coverage, quiz accuracy and delayed recall">${progressPct(progressStats([L]).coverage)} practice covered ${masteryOpen ? '▴' : '▾'}</button></div></div>
-      <div class="row">${exportMenu(L.id)}<button class="btn ghost" data-action="notes-md" data-id="${esc(L.id)}" title="Download the raw lecture file">${SH_IC.dl} .md</button><a class="btn ghost" href="#/manage/${esc(C.id)}~${esc(L.slug)}" title="Upload a PDF or paste new notes to replace this lecture">Replace notes</a></div></div>
+      <div class="row">${exportMenu(L.id)}<button class="btn ghost" data-action="notes-md" data-id="${esc(L.id)}" title="Download the raw lecture file">${SH_IC.dl} .md</button><a class="btn ghost" href="#/manage/${esc(C.id)}~${esc(L.slug)}" title="Upload a PDF or paste new notes to replace this lecture">Replace notes</a><button class="btn ghost" data-action="lec-del" data-c="${esc(C.id)}" data-s="${esc(L.slug)}" title="Delete this lecture from the course">Delete</button></div></div>
     ${L.warnings.length ? `<div class="warn-box small">${L.warnings.map(esc).join('<br>')}</div>` : ''}
     ${masteryOpen ? masteryPanel(L) : ''}
     ${stepper(L, C, tab)}</div>
@@ -5756,7 +5760,7 @@ function viewManage(r) {
     <h2 style="margin-top:28px">Your added and replaced lectures</h2>
     <div class="card list-card">${mine.map(({ l, c }) => `<div class="lec-row"><span class="dot" style="width:10px;height:10px;border-radius:50%;background:${esc(c.color)}"></span><div style="flex:1"><b>${esc((l.raw.match(/^# (.+)$/m) || [, l.uid])[1])}</b><div class="meta">${esc(c.name)}${l.replaces ? ' · <span class="pill">replaces the built-in notes</span>' : ''}</div></div>
       <a class="btn sm" href="#/c/${esc(c.id)}/${esc(l.replaces || l.uid)}">Open</a><button class="btn sm" data-action="mg-edit" data-id="${esc(l.uid)}">Edit</button><button class="btn sm" data-action="mg-del" data-id="${esc(l.uid)}">${l.replaces ? 'Restore original' : 'Delete'}</button></div>`).join('') || '<div class="empty">Nothing added yet.</div>'}</div>
-    <div class="row" style="margin-top:14px"><button class="btn" data-action="mg-export" ${mine.length ? '' : 'disabled'}>${SH_IC.dl} Export my lectures (bundle .md)</button></div>
+    <div class="row" style="margin-top:14px"><button class="btn" data-action="mg-export" ${mine.length ? '' : 'disabled'}>${SH_IC.dl} Export my lectures (bundle .md)</button>${Object.keys(U.deleted || {}).some(k => k.startsWith('builtin:')) ? `<button class="btn ghost" data-action="lec-restore-builtins">Restore deleted built-in lectures</button>` : ''}</div>
     <h2 style="margin-top:28px">Make them permanent / add from files</h2>
     <div class="card md small"><ol>
       <li>Drop a lecture file into <code>content/&lt;course&gt;/</code> (e.g. <code>content/supply-chain/24-new-topic.md</code>), then run <code>python3 build.py</code> and reload.</li>
@@ -6394,6 +6398,15 @@ function handleClick(ev) {
     case 'note-edit': noteEdit(d.l, d.k); break;
     case 'doc-new': docNew(d.c); break;
     case 'doc-del': docDel(d.c, d.n); break;
+    case 'doc-pdf-del': docPdfDel(d.c, d.n); break;
+    case 'tex-del': texDel(d.c, d.p); break;
+    case 'lec-del': deleteLectureFromCourse(d.c, d.s); break;
+    case 'lec-restore-builtins': {
+      if (!U.deleted) break;
+      Object.keys(U.deleted).forEach(k => { if (k.startsWith('builtin:')) delete U.deleted[k]; });
+      saveU(); buildCourses(); render(); toast('Built-in lectures restored');
+      break;
+    }
     case 'doc-export': docExport(d.f); break;
     case 'doc-reload': docOpen(DOC.cid, DOC.name, true); break;
     case 'doc-force': docSave(true); break;
@@ -6640,6 +6653,7 @@ function handleClick(ev) {
     case 'lib-folder-pick': libOpenFolderMenu(d.id, el); break;
     case 'lib-folder-set': libPickFolderChoice(d.id, d.f); break;
     case 'lib-del': libDeleteItem(d.id); break;
+    case 'lib-folder-del': libDeleteFolder(d.f); break;
     case 'lib-local-del': libDeleteLocal(d.id); break;
     case 'lib-toc': libToggleMore(false); libToggleToc(); break;
     case 'lib-toc-go': libJumpPage(+d.p); if (window.innerWidth <= 900) libToggleToc(false); break;
@@ -7522,7 +7536,7 @@ function renderDocGhList(C) {
     const texFiles = Object.values(DOCGH.tex || {}).filter(f => f && !f.del && f.cid === C.id).sort((a, b) => (b.mtime || 0) - (a.mtime || 0));
     if (texFiles.length) texEnsureCm().catch(() => {});
     tl.innerHTML = texFiles.length ? `<h3 style="margin:22px 0 4px">LaTeX files in this course</h3><p class="small muted" style="margin:0 0 8px">Edit the source synced encrypted across your devices, beside the compiled PDF from your Mac.</p>
-      <div class="card list-card">${texFiles.map(f => `<div class="lec-row"><span class="code">TeX</span><a style="flex:1" href="#/docs/${esc(C.id)}/tex/${encodeURIComponent(f.path)}"><b>${esc(f.path.split('/').pop())}</b> <span class="small muted">${esc(f.path)}</span></a><span class="small muted">${new Date(f.mtime || Date.now()).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>`).join('')}</div>` : '';
+      <div class="card list-card">${texFiles.map(f => `<div class="lec-row"><span class="code">TeX</span><a style="flex:1" href="#/docs/${esc(C.id)}/tex/${encodeURIComponent(f.path)}"><b>${esc(f.path.split('/').pop())}</b> <span class="small muted">${esc(f.path)}</span></a><span class="small muted">${new Date(f.mtime || Date.now()).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span><button class="btn sm ghost" data-action="tex-del" data-c="${esc(C.id)}" data-p="${esc(f.path)}" title="Delete from synced LaTeX files">Delete</button></div>`).join('')}</div>` : '';
   }
 }
 function viewDocs(r) {
@@ -7561,7 +7575,7 @@ function viewDocs(r) {
     const el = $('#tex-list'); if (!el || !j.files.length) return;
     texEnsureCm().catch(() => {});
     el.innerHTML = `<h3 style="margin:22px 0 4px">LaTeX files in this course</h3><p class="small muted" style="margin:0 0 8px">Edit the source with a live PDF preview - saved straight into the file, so git and your other tools keep working.</p>
-      <div class="card list-card">${j.files.map(f => `<div class="lec-row"><span class="code">TeX</span><a style="flex:1" href="#/docs/${esc(C.id)}/tex/${encodeURIComponent(f.path)}"><b>${esc(f.path.split('/').pop())}</b> <span class="small muted">${esc(f.path)}</span></a><span class="small muted">${new Date(f.mtime).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span></div>`).join('')}</div>`;
+      <div class="card list-card">${j.files.map(f => `<div class="lec-row"><span class="code">TeX</span><a style="flex:1" href="#/docs/${esc(C.id)}/tex/${encodeURIComponent(f.path)}"><b>${esc(f.path.split('/').pop())}</b> <span class="small muted">${esc(f.path)}</span></a><span class="small muted">${new Date(f.mtime).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span><button class="btn sm ghost" data-action="tex-del" data-c="${esc(C.id)}" data-p="${esc(f.path)}" title="Move to .trash">Delete</button></div>`).join('')}</div>`;
   }).catch(() => {});
   docsApi('list?dir=' + encodeURIComponent(dir)).then(j => {
     const el = $('#doc-list'); if (!el) return;
@@ -7580,7 +7594,7 @@ function viewDocs(r) {
     if (sd) sd.innerHTML = lone.length ? `<h3 style="margin:22px 0 4px">Slide decks</h3><div class="card list-card">${lone.map(x => `<div class="lec-row"><span class="code">SLD</span><a style="flex:1" href="${deckHref(x.name)}"><b>${esc(x.name)}</b></a><a class="btn sm primary" href="${deckHref(x.name)}">Edit slides</a></div>`).join('')}</div>` : '';
     const other = links.filter(l => !pdfNames.has(l.name));
     if (pl && ((j.pdfs || []).length || other.length)) pl.innerHTML = ((j.pdfs || []).length ? `<h3 style="margin:22px 0 4px">PDFs to read</h3><p class="small muted" style="margin:0 0 8px">Papers and handouts in <code>${esc(dir)}/Documents</code> - drop a PDF there to add it. A web link with the same name (drag the address into the folder) adds an Edit button.</p>
-      <div class="card list-card">${j.pdfs.sort((a, b) => a.name.localeCompare(b.name)).map(d => `<div class="lec-row"><span class="code">PDF</span><a style="flex:1" href="#/docs/${esc(C.id)}/pdf/${encodeURIComponent(d.name)}"><b>${esc(d.name)}</b></a>${editBtn(d.name)}<span class="small muted">${Math.max(1, Math.round(d.size / 1e6))} MB</span></div>`).join('')}</div>` : '')
+      <div class="card list-card">${j.pdfs.sort((a, b) => a.name.localeCompare(b.name)).map(d => `<div class="lec-row"><span class="code">PDF</span><a style="flex:1" href="#/docs/${esc(C.id)}/pdf/${encodeURIComponent(d.name)}"><b>${esc(d.name)}</b></a>${editBtn(d.name)}<span class="small muted">${Math.max(1, Math.round(d.size / 1e6))} MB</span><button class="btn sm ghost" data-action="doc-pdf-del" data-c="${esc(C.id)}" data-n="${esc(d.name)}" title="Move to Documents/.trash">Delete</button></div>`).join('')}</div>` : '')
       + (other.length ? `<h3 style="margin:22px 0 4px">Links</h3><div class="card list-card">${other.map(l => `<div class="lec-row"><span class="code">URL</span><a style="flex:1" href="${esc(l.url)}" target="_blank" rel="noopener"><b>${esc(l.name)}</b> <span class="small muted">${esc(l.url.replace(/^https?:\/\//, '').slice(0, 60))}</span></a></div>`).join('')}</div>` : '');
   }).catch(e => { const el = $('#doc-list'); if (el) el.innerHTML = `<div class="empty small">Could not list the documents: ${esc(e.message)}. Restart Start StudyHub if it was running before this update.</div>`; });
 }
@@ -7625,6 +7639,54 @@ async function docDel(cid, name) {
       render();
     }
   } catch (e) { toast('Could not delete: ' + e.message); }
+}
+async function docPdfDel(cid, name) {
+  if (!confirm(`Delete "${name}.pdf"? It is moved to Documents/.trash so you can recover it in Finder.`)) return;
+  try {
+    await docsApi('delete-pdf', 'POST', { dir: courseDir(getCourse(cid)), name });
+    toast('Moved to Documents/.trash');
+    render();
+  } catch (e) { toast('Could not delete PDF: ' + e.message); }
+}
+async function texDel(cid, relPath) {
+  const fn = relPath.split('/').pop();
+  const msg = docsGhMode()
+    ? `Delete "${fn}" from your synced LaTeX files across all devices?`
+    : `Delete "${fn}"? It is moved to .trash so you can recover it in Finder.`;
+  if (!confirm(msg)) return;
+  try {
+    const k = texKey(cid, relPath), now = Date.now();
+    if (docsGhMode()) {
+      const slug = await docSlug(k);
+      await docGhCommit(st => { st.tex[k] = { cid, path: relPath, mtime: now, slug, del: true }; });
+      idb.del('tex:' + k).catch(() => {});
+      renderDocGhList(getCourse(cid));
+      toast('Deleted "' + fn + '"');
+    } else {
+      await docsApi('../tex-api/delete', 'POST', { dir: courseDir(getCourse(cid)), path: relPath });
+      toast('Moved to .trash');
+      render();
+    }
+  } catch (e) { toast('Could not delete LaTeX file: ' + e.message); }
+}
+function deleteLectureFromCourse(cid, slug) {
+  const C = getCourse(cid), L = C && C.lectures.find(x => x.slug === slug);
+  if (!L) return;
+  const msg = L.user
+    ? (L.replaces ? `Remove your replacement for "${L.title}" and restore the original notes?` : `Delete "${L.title}" from ${C.name}?`)
+    : `Delete "${L.title}" from ${C.name}? (You can restore built-in lectures later under Backup & data.)`;
+  if (!confirm(msg)) return;
+  U.deleted = U.deleted || {};
+  if (L.user) {
+    const m = /^pdf:\s*(idb:\S+)/m.exec(L.raw); if (m) idb.del(m[1]).catch(() => {});
+    U.lectures = U.lectures.filter(x => x.uid !== L.uid);
+    U.deleted[L.uid] = Date.now();
+  } else {
+    U.deleted['builtin:' + cid + '/' + slug] = Date.now();
+  }
+  saveU(); buildCourses();
+  toast(L.replaces ? 'Original notes restored' : 'Deleted "' + L.title + '"');
+  go('#/c/' + encodeURIComponent(cid));
 }
 async function docOpen(cid, name, reload) {
   const C = getCourse(cid), ghOnly = docsGhMode();
@@ -10450,15 +10512,16 @@ function libProgress(id) {
 }
 function libAllItems() {
   const ovs = LIB.ghOverrides || {};
+  const delR = id => !!(P.reading && P.reading[id] && P.reading[id].del);
   const base = (LIB.items || []).reduce((acc, x) => {
     const ov = ovs[x.id];
-    if (ov && ov.del) return acc;
+    if ((ov && ov.del) || delR(x.id)) return acc;
     if (ov) acc.push(Object.assign({}, x, { name: ov.name || x.name, folder: ov.folder !== undefined ? ov.folder : x.folder, overridden: true }));
     else acc.push(x);
     return acc;
   }, []);
-  const local = libLocalList().map(x => Object.assign({ local: true }, x));
-  const gh = (LIB.ghItems || []).map(x => Object.assign({ gh: true }, x));
+  const local = libLocalList().filter(x => !delR(x.id)).map(x => Object.assign({ local: true }, x));
+  const gh = (LIB.ghItems || []).filter(x => !delR(x.id)).map(x => Object.assign({ gh: true }, x));
   return [...base, ...gh, ...local];
 }
 function libAllFolders() {
@@ -10895,7 +10958,8 @@ function renderLibList() {
     const pill = (k, label, n, dropFolder) => `<button class="lib-shelf ${LIB.shelf === k ? 'active' : ''}" data-action="lib-shelf" data-k="${esc(k)}"${dropFolder !== undefined ? ` data-drop-folder="${esc(dropFolder)}" title="Click to filter, or drop a PDF here to move it"` : ''}>${esc(label)} <span class="cnt">${n}</span></button>`;
     shelves.innerHTML = pill('all', 'All', counts.all)
       + folders.map(f => pill(f, f, counts[f] || 0, f)).join('')
-      + (all.length > 0 ? pill('__root', 'Unfiled', counts.__root, '') : '');
+      + (all.length > 0 ? pill('__root', 'Unfiled', counts.__root, '') : '')
+      + (LIB.shelf !== 'all' && LIB.shelf !== '__root' && (LIB.serverOk || libGhEnabled()) ? `<button type="button" class="btn sm ghost" data-action="lib-folder-del" data-f="${esc(LIB.shelf)}" style="margin-left:auto" title="Remove this folder (books inside move to Unfiled)">Delete folder</button>` : '');
   }
   // Filtered PDF list
   const q = (LIB.q || '').trim().toLowerCase();
@@ -10919,7 +10983,7 @@ function renderLibList() {
     const pr = libProgress(it.id), pct = pr && pr.n ? Math.min(100, Math.round(100 * pr.p / pr.n)) : 0, done = pr && pr.n && pr.p >= pr.n;
     const unavail = !it.local && !it.gh && window.STUDYHUB_PDFMAP && !STUDYHUB_PDFMAP[it.rel];
     const canManage = it.local || LIB.serverOk || libGhEnabled();
-    const canDelete = it.local || (it.gh ? libGhEnabled() : LIB.serverOk);
+    const canDelete = true;
     const editing = LIB.editingId === it.id;
     const titleHtml = editing
       ? `<input type="text" class="lib-rename-in" id="lib-rename-in" data-id="${esc(it.id)}" value="${esc(it.name)}" aria-label="Rename PDF">`
@@ -11871,23 +11935,55 @@ async function libDeleteItem(id) {
   if (!it) return;
   const msg = it.gh
     ? `Delete "${it.name}" from your synced Reading library on all devices?`
-    : `Delete "${it.name}"? It is moved to Reading/.trash, so you can still recover it in Finder.`;
+    : LIB.serverOk
+      ? `Delete "${it.name}"? It is moved to Reading/.trash, so you can still recover it in Finder.`
+      : `Delete "${it.name}" from your Reading library?`;
   if (!confirm(msg)) return;
   try {
+    P.reading = P.reading || {};
     if (it.gh) {
       await libGhCommit(st => { delete st.index.items[id]; });
       if (it.blob) idb.del('ghpdf:' + it.blob).catch(() => {});
-      if (P.reading && P.reading[id]) { P.reading[id] = { del: true, t: Date.now() }; saveP(); }
+      P.reading[id] = { del: true, t: Date.now() }; saveP();
       toast('Deleted "' + it.name + '"');
       renderLibList();
     } else if (LIB.serverOk) {
       await libApi('delete', 'POST', { id });
-      if (P.reading && P.reading[id]) { P.reading[id] = { del: true, t: Date.now() }; saveP(); }
+      P.reading[id] = { del: true, t: Date.now() }; saveP();
       toast('Moved to Reading/.trash');
       await libRefresh();
       renderLibList();
+    } else {
+      P.reading[id] = { del: true, t: Date.now() }; saveP();
+      if (libGhEnabled()) {
+        await libGhCommit(st => { st.index.overrides = st.index.overrides || {}; st.index.overrides[id] = { del: true, t: Date.now() }; });
+      }
+      toast('Deleted "' + it.name + '"');
+      renderLibList();
     }
   } catch (e) { toast('Could not delete: ' + e.message); }
+}
+async function libDeleteFolder(folder) {
+  const f = (folder || '').trim();
+  if (!f) return;
+  const inside = libAllItems().filter(x => x.folder === f || (x.folder || '').startsWith(f + '/'));
+  const msg = inside.length
+    ? `Delete folder "${f}"? Its ${pluralize(inside.length, 'book')} will be moved to Unfiled.`
+    : `Delete empty folder "${f}"?`;
+  if (!confirm(msg)) return;
+  try {
+    for (const it of inside) await libUpdateItem(it.id, { folder: '' });
+    if (libGhEnabled()) {
+      await libGhCommit(st => {
+        st.index.folders = (st.index.folders || []).filter(x => x !== f && !x.startsWith(f + '/'));
+      });
+    }
+    LIB.folders = (LIB.folders || []).filter(x => x !== f && !x.startsWith(f + '/'));
+    LIB.ghFolders = (LIB.ghFolders || []).filter(x => x !== f && !x.startsWith(f + '/'));
+    LIB.shelf = 'all';
+    renderLibList();
+    toast('Deleted folder "' + f + '"');
+  } catch (e) { toast('Could not delete folder: ' + e.message); }
 }
 
 async function libDeleteLocal(id) {
