@@ -941,6 +941,8 @@ blockquote.note p{margin:.3em 0}
 .nb-course-pills{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
 .nb-modal-bg{position:fixed;inset:0;z-index:120;background:rgba(15,23,42,.45);display:grid;place-items:center;padding:16px}
 .nb-modal{width:min(460px,100%);background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.bulk-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:10px 14px;margin:0 0 10px;border-radius:11px;background:color-mix(in srgb,var(--accent) 10%,var(--surface));border:1.5px solid color-mix(in srgb,var(--accent) 35%,var(--border))}
+.sel-cb{width:18px;height:18px;accent-color:var(--accent);cursor:pointer;flex:none}
 </style>
 </head>
 <body>
@@ -2197,6 +2199,7 @@ function mergeP(a, b) {
   m.reading = mergeItems(a.reading, b.reading, x => x.p || 0);                 // Reading library page progress
   m.mocks = mergeItems(a.mocks, b.mocks, x => x.ok || 0);                      // Timed mock exam history
   m.nbFolders = mergeItems(a.nbFolders, b.nbFolders, x => x.del ? 1 : 0);      // Nested notebook folders
+  m.archived = mergeItems(a.archived, b.archived, x => x.v ? 1 : 0);           // Archived / finished course overrides
   return m;
 }
 function mergeU(a, b) {
@@ -2364,7 +2367,10 @@ function buildCourses() {
     const L = makeLecture(c, ul.raw, at >= 0 ? ul.replaces : ul.uid, true); L.uid = ul.uid; L.replaces = at >= 0 ? ul.replaces : '';
     if (at >= 0) c.lectures[at] = L; else c.lectures.push(L);
   });
-  out.forEach(c => c.lectures.forEach((L, i) => { L.index = i; }));
+  out.forEach(c => {
+    if (P.archived && P.archived[c.id]) c.finished = !!P.archived[c.id].v;
+    c.lectures.forEach((L, i) => { L.index = i; });
+  });
   COURSES = out;
   applyCoreSet();
   // after every lecture exists: a homework's tag may name a section in a lecture built after it
@@ -3811,7 +3817,7 @@ function viewCourse(r) {
       ${dd('progress', 'Progress details', progressBlock(lecs), true)}
       ${dd('grade', 'Your grade', `<div class="gcourse" style="--c:${esc(C.color)}"><div class="row"><span class="spacer"></span><a class="small" href="#/grades">All courses</a></div>${gradesBlock(C.id)}</div>`)}
       ${C.exam ? dd('prof', 'How the professor tests', `<div class="md">${mdBlock(C.exam)}</div>`, true) : ''}
-      ${dd('tools', 'Export & tools', `<div class="row">${exportMenu('c:' + C.id)}<button class="btn ghost" data-action="notes-md" data-id="${esc(C.id)}">${SH_IC.dl} Notes (.md)</button>${useBox ? '' : `<button class="btn sm" data-action="mid-edit">Set a custom midterm scope</button>`}${batchPick()}</div>`)}`;
+      ${dd('tools', 'Export & tools', `<div class="row">${exportMenu('c:' + C.id)}<button class="btn ghost" data-action="notes-md" data-id="${esc(C.id)}">${SH_IC.dl} Notes (.md)</button>${useBox ? '' : `<button class="btn sm" data-action="mid-edit">Set a custom midterm scope</button>`}<button class="btn sm ghost" data-action="c-archive" data-c="${esc(C.id)}" title="${C.finished ? 'Move back into active courses, daily reviews and weak spots' : 'Mark finished: moves to bottom and leaves out of daily reviews and weak spots'}">${C.finished ? 'Reactivate course' : 'Mark course finished'}</button>${batchPick()}</div>`)}`;
   }
 
   main.innerHTML = `${courseHeaderHtml(r, C, tab, rv.length, openTasks)}${courseAddNotesHtml(C)}${bodyHtml}`;
@@ -4986,8 +4992,11 @@ function studyBody(L, C, page, tail = '') {
   const cur = L.pdfs[pdfIdx], isIdb = cur.startsWith('idb:'), base = isIdb ? (blobUrls[cur] || '') : pdfUrl(cur);
   const src = base && page ? base + '#page=' + page : base;
   if (isIdb) ensurePdf(cur);
-  const searchable = L.slides && L.slides.text && pdfIdx === L.slides.pdf && !isIdb;
-  if (searchable) { SLIDE_SRC = base; SLIDE_PDF = pdfIdx; SLIDE_LEC = L; }
+  const searchable = L.slides && (L.slides.text || typeof window.STUDYHUB_LOAD_SLIDES === 'function') && pdfIdx === L.slides.pdf && !isIdb;
+  if (searchable) {
+    SLIDE_SRC = base; SLIDE_PDF = pdfIdx; SLIDE_LEC = L;
+    if (!L.slides.text && typeof window.STUDYHUB_LOAD_SLIDES === 'function') window.STUDYHUB_LOAD_SLIDES().catch(() => {});
+  }
   const usePdfJs = !isIdb && (PDFJS_MODE || /^https?:$/.test(location.protocol));
   const annId = usePdfJs ? 'slide::' + cur : '';
   const sbox = searchable ? `<div class="slide-search"><input type="search" id="slide-q" placeholder="Search these slides…" aria-label="Search these slides" autocomplete="off"><div id="slide-res" class="slide-res" role="list"></div></div>` : '';
@@ -5466,7 +5475,46 @@ function viewSearch(r) {
   const q = (r.arg || '').trim().toLowerCase();
   const input = $('#search'); if (input && document.activeElement !== input) input.value = r.arg || '';
   const hits = [], slides = [];
+  let loadingSlides = false;
   if (q.length >= 2) {
+    if (typeof window.STUDYHUB_LOAD_SLIDES === 'function' && !window.STUDYHUB_SLIDES_LOADED) {
+      loadingSlides = true;
+      window.STUDYHUB_LOAD_SLIDES().then(() => {
+        if (parseRoute().name === 'search' && (parseRoute().arg || '').trim().toLowerCase() === q) viewSearch(parseRoute());
+      }).catch(() => {});
+    }
+    // Notebooks (titles, folders, course names)
+    const nbs = (NB && NB.loaded ? NB.list : nbLocalIdx()) || [];
+    nbs.forEach(nb => {
+      const cName = nb.course ? ((getCourse(nb.course) || {}).name || nb.course) : '';
+      const hay = ((nb.title || '') + ' ' + (nb.folder || '') + ' ' + cName).toLowerCase();
+      if (hay.includes(q)) hits.push({ k: 'Notebook' + (cName ? ' · ' + cName.replace(/\s*\(.*\)$/, '') : ''), t: nb.title || nb.id, s: nb.folder ? '📁 ' + nb.folder : '', href: '#/notes/' + encodeURIComponent(nb.id) });
+    });
+    // Reading library books
+    if (typeof libAllItems === 'function') {
+      libAllItems().forEach(it => {
+        const hay = ((it.name || '') + ' ' + (it.folder || '')).toLowerCase();
+        if (hay.includes(q)) {
+          const pr = typeof libProgress === 'function' ? libProgress(it.id) : null;
+          const sub = [it.folder ? '📁 ' + it.folder : '', pr && pr.p ? `p. ${pr.p}${pr.n ? '/' + pr.n : ''}` : ''].filter(Boolean).join(' · ');
+          hits.push({ k: 'Reading · Book', t: it.name, s: sub, href: libHref(it.id) });
+        }
+      });
+    }
+    // Synced Course Documents & LaTeX
+    if (typeof docGhLoadCache === 'function') {
+      docGhLoadCache();
+      Object.values((DOCGH && DOCGH.docs) || {}).forEach(d => {
+        if (!d || d.del) return;
+        const C = getCourse(d.cid);
+        if ((d.name || '').toLowerCase().includes(q)) hits.push({ k: 'Document' + (C ? ' · ' + C.name.replace(/\s*\(.*\)$/, '') : ''), t: d.name, href: `#/docs/${encodeURIComponent(d.cid)}/${encodeURIComponent(d.name)}` });
+      });
+      Object.values((DOCGH && DOCGH.tex) || {}).forEach(f => {
+        if (!f || f.del) return;
+        const C = getCourse(f.cid);
+        if ((f.path || '').toLowerCase().includes(q)) hits.push({ k: 'LaTeX' + (C ? ' · ' + C.name.replace(/\s*\(.*\)$/, '') : ''), t: f.path.split('/').pop(), s: f.path, href: `#/docs/${encodeURIComponent(f.cid)}/tex/${encodeURIComponent(f.path)}` });
+      });
+    }
     allLectures().forEach(L => {
       const link = `#/c/${L.course.id}/${L.slug}`;
       if (L.title.toLowerCase().includes(q)) hits.push({ k: 'Lecture', t: L.title, s: L.course.name, href: link + '/notes' });
@@ -5479,7 +5527,7 @@ function viewSearch(r) {
   }
   const hl = s => { const t = String(s).slice(0, 260); const i = t.toLowerCase().indexOf(q); return i < 0 ? esc(t) : esc(t.slice(0, i)) + '<mark>' + esc(t.slice(i, i + q.length)) + '</mark>' + esc(t.slice(i + q.length)); };
   main.innerHTML = `<div class="crumbs"><a href="#/">Dashboard</a> › Search</div><h1>Search “${esc(r.arg || '')}”</h1>
-    ${q.length < 2 ? '<div class="empty">Type at least 2 characters.</div>' : `<p class="muted">${hits.length} result${hits.length === 1 ? '' : 's'}${slides.length ? ` - ${slides.length} in the slides, listed last` : ''}${hits.length > 60 ? ' (showing 60)' : ''}</p><div class="card list-card">${hits.slice(0, 60).map(h => `<a class="result" href="${esc(h.href)}"><div class="k">${esc(h.k)}</div><div>${hl(h.t)}</div>${h.s ? `<div class="muted small">${hl(h.s)}</div>` : ''}</a>`).join('') || '<div class="empty">No matches.</div>'}</div>`}`;
+    ${q.length < 2 ? '<div class="empty">Type at least 2 characters.</div>' : `<p class="muted">${hits.length} result${hits.length === 1 ? '' : 's'}${slides.length ? ` - ${slides.length} in the slides, listed last` : ''}${loadingSlides ? ' · loading slide text…' : ''}${hits.length > 60 ? ' (showing 60)' : ''}</p><div class="card list-card">${hits.slice(0, 60).map(h => `<a class="result" href="${esc(h.href)}"><div class="k">${esc(h.k)}</div><div>${hl(h.t)}</div>${h.s ? `<div class="muted small">${hl(h.s)}</div>` : ''}</a>`).join('') || '<div class="empty">No matches.</div>'}</div>`}`;
 }
 
 /* ===================================================================
@@ -6719,6 +6767,29 @@ function handleClick(ev) {
     case 'lib-folder-set': libPickFolderChoice(d.id, d.f); break;
     case 'lib-del': libDeleteItem(d.id); break;
     case 'lib-folder-del': ev.stopPropagation(); libDeleteFolder(d.f); break;
+    case 'lib-sel-mode': LIB.selMode = !LIB.selMode; if (!LIB.selMode && LIB.sel) LIB.sel.clear(); renderLibList(); break;
+    case 'lib-sel-toggle': { LIB.sel = LIB.sel || new Set(); if (LIB.sel.has(d.id)) LIB.sel.delete(d.id); else LIB.sel.add(d.id); renderLibList(); break; }
+    case 'lib-sel-all': {
+      LIB.sel = LIB.sel || new Set();
+      const ids = [...$$('#lib-list [data-action="lib-sel-toggle"]')].map(x => x.dataset.id);
+      const allSel = ids.length && ids.every(id => LIB.sel.has(id));
+      if (allSel) ids.forEach(id => LIB.sel.delete(id)); else ids.forEach(id => LIB.sel.add(id));
+      renderLibList(); break;
+    }
+    case 'lib-bulk-move': {
+      const ids = [...(LIB.sel || [])]; if (!ids.length) break;
+      const target = prompt(`Move ${pluralize(ids.length, 'book')} to folder (leave blank for Unfiled, or use / for nested):`, LIB.shelf !== 'all' && LIB.shelf !== '__root' ? LIB.shelf : '');
+      if (target === null) break;
+      const clean = libCleanFolderName(target);
+      LIB.selMode = false; LIB.sel.clear();
+      Promise.all(ids.map(id => libUpdateItem(id, { folder: clean }))).catch(() => {});
+      break;
+    }
+    case 'lib-bulk-del': {
+      const ids = [...(LIB.sel || [])]; if (!ids.length) break;
+      LIB.selMode = false; LIB.sel.clear();
+      libBulkDelete(ids); break;
+    }
     case 'lib-local-del': libDeleteLocal(d.id); break;
     case 'lib-toc': libToggleMore(false); libToggleToc(); break;
     case 'lib-toc-go': libJumpPage(+d.p); if (window.innerWidth <= 900) libToggleToc(false); break;
@@ -6744,6 +6815,15 @@ function handleClick(ev) {
     case 'c-tab-go': COURSE_TAB[d.c] = d.t; { const rt = parseRoute(); if (rt.name === 'course' && rt.course && rt.course.id === d.c) render(); } break;
     case 'c-filter': COURSE_FILTER[d.c] = d.f; viewCourse(parseRoute()); break;
     case 'c-desc': UI.cDesc = UI.cDesc || {}; UI.cDesc[d.c] = !UI.cDesc[d.c]; saveUI(); render(); break;
+    case 'c-archive': {
+      const C = getCourse(d.c); if (!C) break;
+      const next = !C.finished;
+      P.archived = P.archived || {};
+      P.archived[C.id] = { v: next, t: Date.now() };
+      saveP(); buildCourses(); render();
+      toast(next ? `"${C.name.replace(/\s*\(.*\)$/, '')}" marked as finished` : `"${C.name.replace(/\s*\(.*\)$/, '')}" reactivated`);
+      break;
+    }
     case 'sb-lecs': UI.sbLecCollapsed = !UI.sbLecCollapsed; saveUI(); renderSidebar(parseRoute()); break;
     case 'qk-open': qkOpen(); break;
     case 'qk-close': qkClose(); break;
@@ -6778,6 +6858,25 @@ function handleClick(ev) {
     }
     case 'nb-folder-del': ev.stopPropagation(); nbDeleteFolder(d.c || '__all', d.f || ''); break;
     case 'nb-move': ev.stopPropagation(); nbOpenMoveDialog(d.id); break;
+    case 'nb-sel-mode': NB_NAV.selMode = !NB_NAV.selMode; if (!NB_NAV.selMode && NB_NAV.sel) NB_NAV.sel.clear(); nbRefreshCurrentBrowser(); break;
+    case 'nb-sel-toggle': { NB_NAV.sel = NB_NAV.sel || new Set(); if (NB_NAV.sel.has(d.id)) NB_NAV.sel.delete(d.id); else NB_NAV.sel.add(d.id); nbRefreshCurrentBrowser(); break; }
+    case 'nb-sel-all': {
+      NB_NAV.sel = NB_NAV.sel || new Set();
+      const ids = [...$$('#nb-browser-list [data-action="nb-sel-toggle"]')].map(x => x.dataset.id);
+      const allSel = ids.length && ids.every(id => NB_NAV.sel.has(id));
+      if (allSel) ids.forEach(id => NB_NAV.sel.delete(id)); else ids.forEach(id => NB_NAV.sel.add(id));
+      nbRefreshCurrentBrowser(); break;
+    }
+    case 'nb-bulk-move': {
+      const ids = [...(NB_NAV.sel || [])]; if (!ids.length) break;
+      NB_NAV.selMode = false; NB_NAV.sel.clear(); nbRefreshCurrentBrowser();
+      nbOpenMoveDialog(ids); break;
+    }
+    case 'nb-bulk-del': {
+      const ids = [...(NB_NAV.sel || [])]; if (!ids.length) break;
+      NB_NAV.selMode = false; NB_NAV.sel.clear();
+      nbBulkDelete(ids); break;
+    }
     case 'nb-open-from': NB_NAV.returnTo = d.ret || '#/notes'; break;
     case 'nb-import-btn': { const f = $('#nb-import-file'); if (f) f.click(); break; }
     case 'nb-tool': nbSetTool(d.t); break;
@@ -10926,6 +11025,7 @@ function viewRead(r) {
       <h1 style="margin:.1em 0;flex:1">Reading</h1>
       <button class="btn primary" data-action="lib-upload">+ Upload PDF</button>
       <button class="btn" id="lib-newfolder-btn" data-action="lib-folder-new" hidden>+ New folder</button>
+      <button class="btn" id="lib-sel-btn" data-action="lib-sel-mode">Select</button>
       <button class="btn" id="lib-boox-btn" data-action="lib-boox" hidden>Boox sync</button>
       ${libGhEnabled() ? `<button class="btn" data-action="lib-sync">Sync now</button>` : ''}
       <input type="file" id="lib-file" accept=".pdf,application/pdf" multiple hidden>
@@ -11182,7 +11282,18 @@ function renderLibList() {
     list.innerHTML = `<div class="empty">${all.length ? 'No PDFs in this folder yet — drop a book above, add a subfolder, or drag a book onto this folder.' : 'No PDFs yet — drop a book or paper above, or put PDFs in the <code>Reading/</code> folder.'}</div>`;
     return;
   }
-  list.innerHTML = subFolderRows + shown.map(it => {
+  const selBtn = $('#lib-sel-btn');
+  if (selBtn) { selBtn.textContent = LIB.selMode ? 'Done' : 'Select'; selBtn.classList.toggle('primary', !!LIB.selMode); }
+  const selSet = LIB.sel || (LIB.sel = new Set());
+  const selCount = shown.filter(x => selSet.has(x.id)).length;
+  const bulkBar = LIB.selMode ? `<div class="bulk-bar">
+    <b>${selCount} selected</b>
+    <button type="button" class="btn sm ghost" data-action="lib-sel-all">${selCount === shown.length && shown.length ? 'Clear' : 'Select all'}</button>
+    <span class="spacer"></span>
+    <button type="button" class="btn sm" data-action="lib-bulk-move" ${selCount ? '' : 'disabled'}>Move to folder…</button>
+    <button type="button" class="btn sm bad" data-action="lib-bulk-del" ${selCount ? '' : 'disabled'}>Delete (${selCount})</button>
+  </div>` : '';
+  list.innerHTML = bulkBar + subFolderRows + shown.map(it => {
     const pr = libProgress(it.id), pct = pr && pr.n ? Math.min(100, Math.round(100 * pr.p / pr.n)) : 0, done = pr && pr.n && pr.p >= pr.n;
     const unavail = !it.local && !it.gh && window.STUDYHUB_PDFMAP && !STUDYHUB_PDFMAP[it.rel];
     const canManage = it.local || LIB.serverOk || libGhEnabled();
@@ -11209,8 +11320,8 @@ function renderLibList() {
     const acts = it.local
       ? `<span class="lib-badge" title="Saved in this browser only">This device</span><button class="btn sm ghost" data-action="lib-rename" data-id="${esc(it.id)}" title="Rename">✎</button><button class="btn sm ghost" data-action="lib-local-del" data-id="${esc(it.id)}">Remove</button>`
       : `${canManage ? `<button class="btn sm ghost" data-action="lib-rename" data-id="${esc(it.id)}" title="Rename (or double-tap title)">✎</button>` : ''}${canDelete ? `<button class="btn sm ghost" data-action="lib-del" data-id="${esc(it.id)}" title="${it.gh ? 'Remove from synced library' : 'Move to Reading/.trash'}">Delete</button>` : ''}`;
-    return `<div class="lib-row" data-id="${esc(it.id)}"${canManage && !editing ? ' draggable="true"' : ''}>
-      ${canManage ? `<span class="lib-grip" title="Drag onto a folder above to move">⋮⋮</span>` : ''}
+    return `<div class="lib-row" data-id="${esc(it.id)}"${canManage && !editing && !LIB.selMode ? ' draggable="true"' : ''}>
+      ${LIB.selMode ? `<input type="checkbox" class="sel-cb" data-action="lib-sel-toggle" data-id="${esc(it.id)}" ${selSet.has(it.id) ? 'checked' : ''} aria-label="Select ${esc(it.name)}">` : (canManage ? `<span class="lib-grip" title="Drag onto a folder above to move">⋮⋮</span>` : '')}
       <span class="code">PDF</span>
       ${titleHtml}
       <div class="lib-meta">
@@ -12202,6 +12313,39 @@ async function libDeleteFolder(folder) {
   });
 }
 
+function libBulkDelete(ids) {
+  const all = libAllItems(), items = ids.map(id => all.find(x => x.id === id)).filter(Boolean);
+  if (!items.length) return;
+  const now = Date.now(), idSet = new Set(items.map(x => x.id));
+  const prevRead = {}; P.reading = P.reading || {};
+  items.forEach(it => { prevRead[it.id] = P.reading[it.id]; P.reading[it.id] = { del: true, t: now }; });
+  saveP();
+  const prevGhItems = (LIB.ghItems || []).slice(), prevItems = (LIB.items || []).slice();
+  const prevLocal = libLocalList().slice(), prevOv = Object.assign({}, LIB.ghOverrides || {});
+  LIB.ghItems = (LIB.ghItems || []).filter(x => !idSet.has(x.id));
+  LIB.items = (LIB.items || []).filter(x => !idSet.has(x.id));
+  saveLibLocal(prevLocal.filter(x => !idSet.has(x.id)));
+  LIB.ghOverrides = LIB.ghOverrides || {};
+  items.forEach(it => { if (!it.gh && !it.local && !LIB.serverOk) LIB.ghOverrides[it.id] = { del: true, t: now }; });
+  renderLibList();
+  deferUndo(`Deleted ${pluralize(items.length, 'book')}`, async () => {
+    const ghDel = items.filter(x => x.gh), srvDel = items.filter(x => !x.gh && !x.local && LIB.serverOk), bunDel = items.filter(x => !x.gh && !x.local && !LIB.serverOk), locDel = items.filter(x => x.local);
+    locDel.forEach(it => idb.del('idb:' + it.id).catch(() => {}));
+    if (ghDel.length || (bunDel.length && libGhEnabled())) {
+      await libGhCommit(st => {
+        ghDel.forEach(it => { delete st.index.items[it.id]; if (it.blob) idb.del('ghpdf:' + it.blob).catch(() => {}); });
+        if (bunDel.length) { st.index.overrides = st.index.overrides || {}; bunDel.forEach(it => { st.index.overrides[it.id] = { del: true, t: now }; }); }
+      });
+    }
+    for (const it of srvDel) await libApi('delete', 'POST', { id: it.id });
+    if (srvDel.length) libRefresh().then(() => { if (parseRoute().name === 'read' && !parseRoute().item) renderLibList(); }).catch(() => {});
+  }, () => {
+    items.forEach(it => { if (prevRead[it.id] === undefined) delete P.reading[it.id]; else P.reading[it.id] = prevRead[it.id]; });
+    saveP();
+    LIB.ghItems = prevGhItems; LIB.items = prevItems; saveLibLocal(prevLocal); LIB.ghOverrides = prevOv;
+    if (parseRoute().name === 'read' && !parseRoute().item) renderLibList();
+  });
+}
 async function libDeleteLocal(id) {
   const arr = libLocalList(), it = arr.find(x => x.id === id);
   if (!it) return;
@@ -13799,7 +13943,7 @@ function nbLeave() {
   if (typeof qerRender === 'function') qerRender();
 }
 
-const NB_NAV = { folder: '', course: '__all', byCourse: {}, returnTo: '#/notes' };
+const NB_NAV = { folder: '', course: '__all', byCourse: {}, returnTo: '#/notes', selMode: false, sel: new Set() };
 function nbNormFolder(p) {
   return String(p || '').split('/').map(s => s.trim()).filter(Boolean).join('/');
 }
@@ -13953,17 +14097,20 @@ function nbRefreshCurrentBrowser(scopeCourse) {
   if (rt.name === 'course' && rt.course) viewCourse(rt);
   else if (rt.name === 'notes' && !rt.nb) renderNbList();
 }
-function nbOpenMoveDialog(id) {
-  const it = NB.list.find(x => x.id === id) || (NB.cur && NB.cur.id === id ? NB.cur : null);
-  if (!it) return;
+function nbOpenMoveDialog(idOrIds) {
+  const ids = Array.isArray(idOrIds) ? idOrIds : [idOrIds];
+  if (!ids.length) return;
+  const first = NB.list.find(x => x.id === ids[0]) || (NB.cur && NB.cur.id === ids[0] ? NB.cur : null);
+  if (!first) return;
   const old = $('#nb-move-bg'); if (old) old.remove();
-  const curC = it.course || '', curF = nbNormFolder(it.folder || '');
+  const curC = first.course || '', curF = nbNormFolder(first.folder || '');
+  const heading = ids.length > 1 ? `Move ${pluralize(ids.length, 'notebook')}` : `Move “${first.title || ids[0]}”`;
   const renderModal = (selC, selF) => {
     const folders = nbAllFolders(selC || null);
     const bg = document.createElement('div');
     bg.className = 'nb-modal-bg'; bg.id = 'nb-move-bg';
     bg.innerHTML = `<div class="nb-modal" role="dialog" aria-label="Organise notebook">
-      <h3 style="margin:0 0 10px">Move “${esc(it.title || id)}”</h3>
+      <h3 style="margin:0 0 10px">${esc(heading)}</h3>
       <div class="field"><label for="nbm-course">Course</label>
         <select id="nbm-course"><option value="">General (no course)</option>${COURSES.map(c => `<option value="${esc(c.id)}" ${selC === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
       <div class="field"><label for="nbm-folder">Folder path (use <code>/</code> for nested folders)</label>
@@ -13985,10 +14132,26 @@ function nbOpenMoveDialog(id) {
     bg.querySelector('#nbm-save').addEventListener('click', () => {
       const nc = bg.querySelector('#nbm-course').value, nf = bg.querySelector('#nbm-folder').value;
       close();
-      nbMoveNotebook(id, nc, nf);
+      ids.forEach(id => nbMoveNotebook(id, nc, nf));
     });
   };
   renderModal(curC, curF);
+}
+function nbBulkDelete(ids) {
+  const idSet = new Set(ids), prevList = (NB.list || []).slice();
+  const count = prevList.filter(x => idSet.has(x.id)).length;
+  if (!count) return;
+  NB.list = prevList.filter(x => !idSet.has(x.id));
+  nbRefreshCurrentBrowser();
+  deferUndo(`Deleted ${pluralize(count, 'notebook')}`, async () => {
+    const dm = nbDelMap(), now = Date.now();
+    for (const id of idSet) { await nbRemoveLocal(id); dm[id] = now; }
+    saveNbDelMap(dm);
+    nbSyncSoon(400);
+  }, () => {
+    NB.list = prevList;
+    nbRefreshCurrentBrowser();
+  });
 }
 function nbBrowserHtml(opts = {}) {
   const fixedCourse = opts.courseId || '';
@@ -14015,7 +14178,17 @@ function nbBrowserHtml(opts = {}) {
       const isLast = i === segs.length - 1;
       return `<span class="muted">›</span><button type="button" class="nb-crumb ${isLast ? 'cur' : ''}" data-action="nb-cd" data-c="${esc(fixedCourse)}" data-f="${esc(fp)}" data-nb-drop="${esc(fp)}">${esc(s)}</button>`;
     }).join('')}
+    ${itemsHere.length ? `<button type="button" class="btn sm ${NB_NAV.selMode ? 'primary' : 'ghost'}" data-action="nb-sel-mode" style="margin-left:auto">${NB_NAV.selMode ? 'Done' : 'Select'}</button>` : ''}
   </div>`;
+  const selSet = NB_NAV.sel || (NB_NAV.sel = new Set());
+  const selCount = itemsHere.filter(x => selSet.has(x.id)).length;
+  const bulkBar = NB_NAV.selMode ? `<div class="bulk-bar">
+    <b>${selCount} selected</b>
+    <button type="button" class="btn sm ghost" data-action="nb-sel-all">${selCount === itemsHere.length && itemsHere.length ? 'Clear' : 'Select all'}</button>
+    <span class="spacer"></span>
+    <button type="button" class="btn sm" data-action="nb-bulk-move" ${selCount ? '' : 'disabled'}>Move / Course…</button>
+    <button type="button" class="btn sm bad" data-action="nb-bulk-del" ${selCount ? '' : 'disabled'}>Delete (${selCount})</button>
+  </div>` : '';
   const folderRows = directFolders.map(fp => {
     const name = fp.split('/').pop();
     return `<div class="nb-folder-row" data-action="nb-cd" data-c="${esc(fixedCourse)}" data-f="${esc(fp)}" data-nb-drop="${esc(fp)}">
@@ -14030,7 +14203,8 @@ function nbBrowserHtml(opts = {}) {
   const nbRows = itemsHere.map(it => {
     const cObj = !fixedCourse && it.course ? getCourse(it.course) : null;
     const cBadge = cObj ? `<span class="pill small" style="--c:${esc(cObj.color)}">${esc(cObj.name.replace(/\s*\(.*\)$/, ''))}</span>` : '';
-    return `<div class="lib-row nb-row-drag" draggable="true" data-nb-drag="${esc(it.id)}">
+    return `<div class="lib-row nb-row-drag" ${NB_NAV.selMode ? '' : 'draggable="true"'} data-nb-drag="${esc(it.id)}">
+      ${NB_NAV.selMode ? `<input type="checkbox" class="sel-cb" data-action="nb-sel-toggle" data-id="${esc(it.id)}" ${selSet.has(it.id) ? 'checked' : ''} aria-label="Select ${esc(it.title)}">` : ''}
       <span class="code">NB</span>
       <a style="flex:1;min-width:150px" href="#/notes/${encodeURIComponent(it.id)}" data-action="nb-open-from" data-ret="${esc(fixedCourse ? '#/c/' + fixedCourse : '#/notes')}"><b>${esc(it.title)}</b></a>
       <div class="lib-meta">
@@ -14046,7 +14220,7 @@ function nbBrowserHtml(opts = {}) {
   const empty = !folderRows && !nbRows
     ? `<div class="empty">${curPath ? `Nothing in <b>${esc(curPath)}</b> yet — create a notebook, add a subfolder, or drag a notebook here.` : 'No notebooks here yet — tap <b>+ New notebook</b> or <b>+ New folder</b> to organise your notes.'}</div>`
     : '';
-  return `${crumbs}<div class="card list-card" id="nb-browser-list">${folderRows}${nbRows}${empty}</div>`;
+  return `${crumbs}${bulkBar}<div class="card list-card" id="nb-browser-list">${folderRows}${nbRows}${empty}</div>`;
 }
 function bindNbBrowser(rootEl) {
   if (!rootEl) return;
@@ -15893,6 +16067,29 @@ document.addEventListener('visibilitychange', () => { if (SYNC.on && document.vi
         }).catch(err => { delete langLoads[lang]; throw err; });
       }
       return langLoads[lang];
+    };
+    let slidesLoad = null;
+    window.STUDYHUB_LOAD_SLIDES = () => {
+      if (window.STUDYHUB_SLIDES_LOADED) return Promise.resolve();
+      if (!slidesLoad) {
+        slidesLoad = fetch('data-slides.enc').then(r => {
+          if (!r.ok) throw new Error('could not load slide text (' + r.status + ')');
+          return r.arrayBuffer();
+        }).then(buf => window.STUDYHUB_CRYPT.dec(new Uint8Array(buf))).then(pt => {
+          const s = document.createElement('script');
+          s.textContent = new TextDecoder().decode(pt);
+          document.body.appendChild(s);
+          const map = window.STUDYHUB_SLIDES_TEXT || {};
+          if (typeof allLectures === 'function') {
+            allLectures().forEach(L => {
+              const tx = map[L.course.id + '/' + L.slug];
+              if (tx && L.slides) L.slides.text = tx;
+            });
+          }
+          window.STUDYHUB_SLIDES_LOADED = true;
+        }).catch(err => { slidesLoad = null; throw err; });
+      }
+      return slidesLoad;
     };
     window.STUDYHUB_OPENPDF = async name => {
       const r = await fetch(name); if (!r.ok) throw new Error('slides not found (' + r.status + ')');
